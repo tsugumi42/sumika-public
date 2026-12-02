@@ -343,7 +343,7 @@ func TestInertKeysAreHonest(t *testing.T) {
 		"memory.idleMinutes", "memory.batchEvents", "memory.topK", "memory.maxChars", // 只在默认值里出现；整理批大小写死 200（memory/summary.go）
 		"expression.learnGroups", "expression.learnPrivate", "expression.learnHome", "expression.autoApprove", "expression.reviewHours", "expression.reviewBatches",
 		"vision.enabled", "vision.concurrency", "vision.backfillLanes", "vision.model", // vision.model 只在模型页作只读展示（app/models.go:266）
-		"console.host", "charactersDir", "characters.*.groupReminder", "characters.*.topic",
+		"console.host", "console.port", "charactersDir", "characters.*.groupReminder", "characters.*.topic",
 		"qq.qqDir", "qq.qqDataDir", "qq.protocolDir", "qq.protocolLogDir",
 		"agent.lifecycle.recoverInputs", "agent.advisor.mode", "agent.budget.maxCostMicros", "agent.context.topicCompactAt",
 		"trace.debug", "desktop.autostart", "desktop.closeBehavior", "card.*.avatar", "desktop.newInterface", "platform.connection",
@@ -366,7 +366,7 @@ func TestInertKeysAreHonest(t *testing.T) {
 		"vision.direct", "vision.directMax", // app/images.go:130,134
 		"tools.workdir", "tools.approvalMinutes", "tools.approvalMode", "tools.lineEnding", "tools.autoApproveDirs", // app/app.go:476-489、974
 		"memory.write.characters", "memory.write.places", "memory.write.quarantineSince", "memory.rerank.model", "memory.rerank.k", "memory.rerank.timeoutSeconds",
-		"embed.backend", "embed.enabled", "dataDir", "console.port", "group.frequency", "agent.maxLive",
+		"embed.backend", "embed.enabled", "dataDir", "group.frequency", "agent.maxLive",
 	}
 	for _, key := range live {
 		e, ok := byKey[key]

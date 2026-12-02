@@ -121,10 +121,9 @@ func phaseLocalOptions(t *testing.T, initialized bool) backend.Options {
 		set.Close()
 		copyPhaseLocalExampleCard(t, root, data)
 	}
-	port := phaseLocalClosedPort(t)
 	return backend.Options{
 		Root: root, DataDir: data, Logf: t.Logf, LLM: llm.New(llm.Magpie(srv.URL)),
-		ProbePorts: []int{port}, DialContext: (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
+		DialContext:    (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
 		SharedAnalyzer: testAnalyzer(),
 	}
 }
@@ -338,7 +337,7 @@ func TestHostAutoReceiveStaysLocalWhenPeerDown(t *testing.T) {
 	if log.last().Phase != phaseLocal {
 		t.Fatalf("%+v", log.last())
 	}
-	writePhaseLocalConfig(t, opt.DataDir, "http://127.0.0.1:1/v1", fmt.Sprintf("ws://127.0.0.1:%d/", opt.ProbePorts[0]), "编的令牌")
+	writePhaseLocalConfig(t, opt.DataDir, "http://127.0.0.1:1/v1", fmt.Sprintf("ws://127.0.0.1:%d/", phaseLocalClosedPort(t)), "编的令牌")
 	sh.host.account, sh.host.qqCount, sh.host.noRecv = "100", 1, ""
 	sh.autoRecv.Store(true)
 	sh.maybeAutoReceive()

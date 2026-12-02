@@ -20,9 +20,6 @@ func (b *ctlBackend) Chat(ctx context.Context, req ctlserver.ChatRequest) (ctlpr
 	if err != nil {
 		return ctlproto.ChatResult{}, err
 	}
-	if link, archive, on := b.bunMode(); on { // 本地私聊交给了 Bun：执行体在 Bun，这里只翻译（规格-本地私聊切到Bun 第十一节）；绝不调 Go 的 SelftestChat
-		return b.chatViaBun(ctx, r, link, archive, req)
-	}
 	return chatReply(r.SelftestChat(ctx, backend.SelftestRequest{Character: req.Character, New: req.New, Text: req.Text, Timeout: req.Timeout}))
 }
 

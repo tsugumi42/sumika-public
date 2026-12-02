@@ -355,8 +355,6 @@ type Config struct {
 	FreeAPI FreeAPI `yaml:"freeApi"`
 	// 提醒（规格-提醒）：她自己建、到点找主人；发 QQ 默认关
 	Reminders Reminders `yaml:"reminders"`
-	// Backend：本地私聊由 Go 还是 Bun 管（规格-本地私聊切到Bun）；默认 go
-	Backend Backend `yaml:"backend"`
 	// Notifications 是桌面系统通知按类的开关，默认全开
 	Notifications Notifications `yaml:"notifications"`
 	// Calendar 是日历工具的设置
@@ -446,7 +444,6 @@ func Defaults() Config {
 	c.ModelMeta = DefaultModelMeta()
 	c.Proactive = DefaultProactive()
 	c.Reminders = DefaultReminders()
-	c.Backend = DefaultBackend()
 	c.Notifications = DefaultNotifications()
 	c.Calendar.HolidayURL = DefaultHolidayURL
 	c.FreeAPI = DefaultFreeAPI()
@@ -587,8 +584,8 @@ func Parse(b []byte, file string) (Config, error) {
 	if explicitNull(raw, "memory", "write", "summarize") {
 		c.Memory.Write.Summarize = []string{}
 	}
-	// 删掉的嵌入键：读得进来、不用；宿主启动时警告一次，别让主人以为还在用
-	for _, k := range []string{"embed.python", "embed.serverDir"} {
+	// 删掉的旧键：读得进来、不用；宿主启动时警告一次，别让主人以为还在用
+	for _, k := range []string{"embed.python", "embed.serverDir", "backend.local", "backend.bun", "backend.server"} {
 		if c.Present[k] {
 			c.RemovedKeys = append(c.RemovedKeys, k)
 		}
@@ -701,7 +698,6 @@ func (c Config) check(raw map[string]any) error {
 	bad = append(bad, c.ModelMeta.check()...)
 	bad = append(bad, c.Proactive.check()...)
 	bad = append(bad, c.Reminders.check()...)
-	bad = append(bad, c.Backend.check()...)
 	bad = append(bad, c.checkLife()...)
 	bad = append(bad, c.FreeAPI.check()...)
 	bad = append(bad, c.Hooks.check()...)

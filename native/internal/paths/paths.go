@@ -196,13 +196,6 @@ func (p Paths) join(parts ...string) string {
 	return filepath.Join(append([]string{p.Root}, parts...)...)
 }
 
-// RPCRunFile 是 Bun 后台的界面协议开着时写的地址和令牌（规格-Bun后台第1批 第三节），后台退出时删。
-// 归 Bun：Go 的 -rpc-listen 写 RPCGoRunFile，两边不抢同一个文件（规格-本地私聊切到Bun 第一节第 2 条）
-func (p Paths) RPCRunFile() string { return p.join("run", "rpc.json") }
-
-// RPCGoRunFile 是 Go 的 -rpc-listen 写的地址和令牌（只读的界面协议）
-func (p Paths) RPCGoRunFile() string { return p.join("run", "rpc-go.json") }
-
 func (p Paths) ConfigDir() string             { return p.join("config") }
 func (p Paths) ConfigFile() string            { return p.join("config", "sumika.yml") }
 func (p Paths) MCPConfigFile() string         { return p.join("config", "mcp.json") }

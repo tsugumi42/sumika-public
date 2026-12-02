@@ -4,7 +4,7 @@ package settingsreg
 // 加新键只在这里加一条；readers 指向的函数必须真的读它（registry_test 核对）。
 var records = []record{
 	{key: "console.host", name: "控制台监听地址", effect: fxNone, cat: catAbout},
-	{key: "console.port", name: "控制台端口", effect: fxRestartApp, cat: catAbout, rng: between(1, 65535), readers: []string{"internal/app:App.checkLegacyListeners#Console.Port"}},
+	{key: "console.port", name: "控制台端口", effect: fxNone, cat: catAbout, rng: between(1, 65535)},
 	{key: "magpie.baseUrl", name: "模型网关地址", effect: fxRestartReceive, cat: catModel, writable: true, desc: "模型请求使用的网关地址，必须以 http:// 或 https:// 开头。", aliases: []string{"模型接口地址", "大模型网关"}, ui: &Label{Name: "模型网关地址", Help: "所有模型请求都从这里出去"}, readers: []string{"internal/config:Config.MagpieBaseURL#BaseURL"}},
 	// 模型服务商（规格-模型配置，ADR-390）。M1 只读形状：地址会用来连 magpie，别的字段还没接进请求；
 	// 界面和写接口在 M4/M6，先都登记成只读、不写设置页标签。
@@ -382,9 +382,6 @@ var records = []record{
 	{key: "desktop.appearance", name: "外观", effect: fxNow, cat: catAppearance, storage: stDesktop, kind: tyObject, def: appearanceDefault, writable: true, desc: "设置主题、字号和窗口外观。", aliases: []string{"主题外观"}, readers: []string{".:shell.loadAppearance#Appearance"}},
 	{key: "desktop.panes", name: "分栏布局", effect: fxNow, cat: catAppearance, storage: stDesktop, kind: tyObject, def: panesDefault, reason: "请通过拖动窗口分栏修改。", desc: "拖动分栏后自动保存栏宽和展开状态。", aliases: []string{"栏宽", "侧栏布局"}, readers: []string{".:shell.loadPanes#Panes"}},
 	{key: "data.root", name: "数据根目录", effect: fxRestartApp, cat: catData, storage: stHost, kind: tyPath, reason: "当前数据根由宿主提供，请在数据位置页修改。", desc: "程序启动时使用的数据根目录，由宿主读取根文件。", aliases: []string{"数据位置", "数据存放目录"}, readers: []string{".:resolveDataDir#DataDir"}},
-	{key: "backend.local", name: "本地私聊后台", effect: fxRestartApp, cat: catAbout, reason: "试用阶段只在 sumika.yml 里改，改完重启 sumika.exe。", desc: "本地私聊和本地群聊由哪个后台写：go（默认）或 bun；QQ 一直由 Go 管。", aliases: []string{"本地后台", "切到 Bun"}, readers: []string{"internal/app:Open#Backend.Local"}},
-	{key: "backend.bun", name: "Bun 程序位置", effect: fxRestartApp, cat: catAbout, kind: tyPath, reason: "试用阶段只在 sumika.yml 里改，改完重启 sumika.exe。", desc: "本地私聊交给 Bun 时用的 bun 可执行文件；留空自动找。", aliases: []string{"bun 路径"}, readers: []string{".:host.prepareBun#Backend"}},
-	{key: "backend.server", name: "Bun 后台目录", effect: fxRestartApp, cat: catAbout, kind: tyPath, reason: "试用阶段只在 sumika.yml 里改，改完重启 sumika.exe。", desc: "Bun 后台的 server/ 目录；留空从 sumika.exe 所在目录往上找。", aliases: []string{"server 目录"}, readers: []string{".:host.prepareBun#Backend"}},
 	{key: "trace.debug", name: "调试全文日志", effect: fxNone, cat: catAbout, kind: tySwitch, def: false, reason: "此配置已退役，Go 不读取也不生效。", desc: "旧版默认关闭；配置键已经退役，Go 不读取，也不会生效。", aliases: []string{"模型调用全文日志"}},
 	{key: "desktop.autostart", name: "开机自动启动", effect: fxNone, cat: catGeneral, storage: stPlanned, kind: tyUnavailable, reason: "设置页尚未接入系统登录项。", desc: "设置页尚未接入系统登录项。"},
 	{key: "desktop.closeBehavior", name: "关闭窗口行为", effect: fxNone, cat: catGeneral, storage: stPlanned, kind: tyUnavailable, reason: "关闭窗口行为尚不能配置。", desc: "关闭窗口行为尚不能配置。"},

@@ -167,7 +167,7 @@ test('verify 把调用方给的名字（--by nightly）写进验证记录', () =
 // 执行测试的脚本也算进指纹：改了它们，同一份 Go 代码上的旧记录不再认；而且 go-affected 会把它们判成整套（两边口径一致）
 // 名单写死一份：有人从 RUNNERS 删掉一项，下面的循环跟着变短，测试照样绿；这里直接对比
 test('RUNNERS 就是这几个；FULL 里的每个 scripts/ 文件都在 RUNNERS 里', () => {
-  expect([...RUNNERS].sort()).toEqual(['scripts/gen-rpc.ts', 'scripts/go-affected.ts', 'scripts/go-shard.cmd', 'scripts/go-shard.ts', 'scripts/go-verify.ts', 'scripts/merge-queue.ts', 'scripts/nightly.ts', 'scripts/pre-push.ts', 'scripts/run-low.ps1', 'scripts/server-verify.ts'])
+  expect([...RUNNERS].sort()).toEqual(['scripts/go-affected.ts', 'scripts/go-shard.cmd', 'scripts/go-shard.ts', 'scripts/go-verify.ts', 'scripts/merge-queue.ts', 'scripts/nightly.ts', 'scripts/pre-push.ts', 'scripts/run-low.ps1', 'scripts/server-verify.ts'])
   const scripts = readdirSync(join(import.meta.dir)).map((f) => `scripts/${f}`)
   const inFull = scripts.filter((f) => FULL.some((re) => re.test(f)))
   expect(inFull.length).toBeGreaterThan(0)

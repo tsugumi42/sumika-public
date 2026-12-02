@@ -43,18 +43,13 @@ const (
 )
 
 type shell struct {
-	a    *app
-	opt  backend.Options
-	demo bool
-	// remote 不空：不开本地后台，只当界面连协议后台（remote.go）；rpcListen：本地后台开着时也开协议入口
-	remote    string
-	rpcListen bool
-	// inprocRPC：主窗口默认经进程内协议客户端（-inproc-rpc，默认开）
-	inprocRPC bool
-	host      *host
-	tray      *mygo.Tray
-	lg        atomic.Pointer[applog.Root] // 日志出口（desklog.go）；演示数据、没开成时是 nil
-	unroute   atomic.Pointer[func()]      // openLogAndRoute 接的 slog/log 默认值的还原函数；closeLog 先还原再关文件
+	a       *app
+	opt     backend.Options
+	demo    bool
+	host    *host
+	tray    *mygo.Tray
+	lg      atomic.Pointer[applog.Root] // 日志出口（desklog.go）；演示数据、没开成时是 nil
+	unroute atomic.Pointer[func()]      // openLogAndRoute 接的 slog/log 默认值的还原函数；closeLog 先还原再关文件
 	// noHostRedact 是没有宿主（托盘建不出来）时外壳自己的打码：照 s.opt 读一次令牌，别让令牌只靠正则猜
 	noHostRedact     backend.LogRedactor
 	noHostRedactOnce sync.Once
@@ -101,7 +96,7 @@ type shell struct {
 }
 
 func newShell(a *app, opt backend.Options, demo bool) *shell {
-	return &shell{a: a, opt: opt, demo: demo, inprocRPC: true, openAtLogin: mygo.App.OpenAtLogin, setOpenAtLogin: mygo.App.SetOpenAtLogin, quitApp: mygo.App.Quit}
+	return &shell{a: a, opt: opt, demo: demo, openAtLogin: mygo.App.OpenAtLogin, setOpenAtLogin: mygo.App.SetOpenAtLogin, quitApp: mygo.App.Quit}
 }
 
 // fitWindow 把默认窗口大小缩进屏幕可用区：四周留一点，别贴满。
@@ -123,8 +118,6 @@ func (s *shell) ready() {
 	title := "Sumika"
 	if s.demo {
 		title = "Sumika（演示数据）"
-	} else if s.remote != "" {
-		title = "Sumika（远端后台）"
 	}
 	// 第一次打开的大小不超过屏幕（标题栏是自己画的，窗口比屏幕高就够不到顶行了）；之后记住上次的位置和大小
 	w, h, stateKey := 1640, 900, "main"
@@ -182,7 +175,7 @@ func (s *shell) ready() {
 		return
 	}
 	s.tray.OnClick(s.showMain)
-	if !s.demo && s.remote == "" {
+	if !s.demo {
 		st := &shellStats{s: s}
 		a.attachStats(st, st) // 运行页读数：请求时才看数据目录就绪没有，没就绪回"不可用"
 	}
@@ -202,17 +195,10 @@ func (s *shell) ready() {
 		go s.startCtl() // 演示也开管道（名字带 -demo），receive、gate 回 demo
 		return
 	}
-	if s.remote != "" {
-		s.tray.SetToolTip("Sumika · 远端后台")
-		go s.connectRemote()
-		return
-	}
 	s.opt.Attention = s.attention                                                  // 需要主人看的事：窗口不在前台就弹系统通知（attention.go）
 	s.opt.WindowForeground = func() bool { return s.a != nil && s.a.rm.fg.Load() } // 主动联系的导演：主人是不是正看着窗口
 	s.host = newHost(s.opt, func(st hostState) { a.post(func() { s.applyHost(st) }) })
 	s.host.onEnv = func(snap envcheck.Snapshot) { a.post(func() { s.a.host.Env = snap }) }
-	s.host.rpcListen = s.rpcListen
-	s.host.inprocRPC = s.inprocRPC
 	go func() {
 		s.initDataLocation()
 		s.openLogAndRoute() // 先开日志、再起宿主：宿主和后台的第一行就进文件
@@ -367,7 +353,7 @@ func (s *shell) menu() *mygo.Menu {
 		{Label: "打开主窗口", Click: func(*mygo.MenuItem, *mygo.Window) { s.showMain() }},
 		{Label: "查看后台状态", Click: func(*mygo.MenuItem, *mygo.Window) { s.a.rail = 3; s.showMain() }},
 	}
-	if !s.demo && s.remote == "" {
+	if !s.demo {
 		busy := s.quit != quitRunning || st.Phase == phaseStarting || st.Phase == phaseSwitching
 		if st.Phase == phaseReceiving {
 			items = append(items, &mygo.MenuItem{Label: "停止接收 QQ", Disabled: busy, Click: func(*mygo.MenuItem, *mygo.Window) { go s.host.stopReceive() }})

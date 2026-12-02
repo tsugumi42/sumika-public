@@ -140,7 +140,7 @@ func newFx(t *testing.T, mut ...func(*Options)) *fx {
 	// 不带的
 	write(t, filepath.Join(p.CacheDir(), "c.bin"), "cache")
 	write(t, filepath.Join(p.LogsDir(), "l.log"), "log")
-	write(t, p.RPCGoRunFile(), `{"token":"运行时样本"}`)
+	write(t, filepath.Join(p.Root, "run", "rpc-go.json"), `{"token":"运行时样本"}`)
 	write(t, filepath.Join(p.DevDir(), "screens", "s.png"), "png")
 	write(t, filepath.Join(p.DevDir(), "test-runs", "full-output.txt"), "测试完整输出")
 	write(t, filepath.Join(p.DevDir(), "handoff", "分支.md"), "交接")

@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,15 @@ import (
 
 	"sumika-native/internal/ctlproto"
 )
+
+func ctlErr(t *testing.T, err error) *ctlproto.Error {
+	t.Helper()
+	var ce *ctlproto.Error
+	if !errors.As(err, &ce) {
+		t.Fatalf("该是控制接口的错：%T %v", err, err)
+	}
+	return ce
+}
 
 func TestCtlSecretsSetThenListOverPipe(t *testing.T) {
 	t.Parallel()

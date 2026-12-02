@@ -67,10 +67,6 @@ func TestSelectTable(t *testing.T) {
 		{"test/ 下的 tsx", []string{"test/a/b.tsx"}, []string{"类型检查"}},
 		{"friction-report 的测试", []string{"scripts/friction-report.test.ts"}, []string{"扫描自测", "类型检查"}},
 		{"friction-report 的 js 不挑", []string{"scripts/friction-report.js"}, nil},
-		{"协议定义", []string{"protocol/x/y.json"}, []string{"协议生成检查"}},
-		{"gen-rpc 生成器", []string{"scripts/gen-rpc.ts"}, []string{"类型检查", "协议生成检查"}},
-		{"Go 生成文件 wire_gen.go", []string{"native/internal/rpcwire/wire_gen.go"}, []string{"协议生成检查", "Go格式", "Go检查"}},
-		{"TS 生成文件 server/src/protocol/gen.ts", []string{"server/src/protocol/gen.ts"}, []string{"协议生成检查"}},
 		{"界面技能入口页", []string{".claude/skills/mygo-ui/SKILL.md"}, []string{"界面技能核对"}},
 		{"go.mod：vet 整个模块并核对 mygo 版本，没有 gofmt", []string{"native/go.mod"}, []string{"界面技能核对", "Go检查"}},
 		{"go.sum：只 vet", []string{"native/go.sum"}, []string{"Go检查"}},
@@ -78,7 +74,7 @@ func TestSelectTable(t *testing.T) {
 		{"检查 uiskill 自己", []string{"native/internal/devtools/uiskill/x.go"}, []string{"界面技能核对", "Go格式", "Go检查"}},
 		{"别的 Go 包", []string{"native/internal/turn/a.go"}, []string{"Go格式", "Go检查"}},
 		{"根包的 Go 文件", []string{"native/main.go"}, []string{"Go格式", "Go检查"}},
-		{"一次改好几类", []string{"docs/a.md", "scripts/a.ts", "native/internal/turn/a.go", "protocol/p.json"}, []string{"类型检查", "协议生成检查", "Go格式", "Go检查"}},
+		{"一次改好几类", []string{"docs/a.md", "scripts/a.ts", "native/internal/turn/a.go"}, []string{"类型检查", "Go格式", "Go检查"}},
 	}
 	for _, c := range cases {
 		want := append(append([]string{}, always...), c.extra...)

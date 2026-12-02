@@ -51,9 +51,6 @@ func (a *app) statusBody(c *ui.Context) {
 			if rt.Connection != "" {
 				row(c, "QQ 连接", rt.Connection, func() {})
 			}
-			if h.LocalByBun { // 本地私聊交给了 Bun 子进程（backend.local: bun）：它在不在、为什么不在
-				row(c, "本地私聊", h.LocalLine, func() {})
-			}
 		})
 		if len(h.StoreUnavailable) > 0 {
 			group(c, "平台库没打开", "", func() {
