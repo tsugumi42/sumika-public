@@ -347,7 +347,7 @@ func pickerGrid(c *ui.Context, state *PickerState, tab PickerTab, page PickerPag
 							if tab == GIFTab {
 								ui.Image(c, item.Image).Fill().Fit(ui.Cover)
 							} else if tab == EmojiTab && item.Image == nil {
-								ui.Text(c, item.Emoji).FontSize(imageSize).SingleLine()
+								ui.Text(c, item.Emoji).FontSize(imageSize).NoWrap()
 							} else {
 								ui.Image(c, item.Image).Size(imageSize, imageSize).Fit(ui.Contain)
 							}

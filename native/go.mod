@@ -11,7 +11,8 @@ require (
 	github.com/JohannesKaufmann/html-to-markdown v1.6.0
 	github.com/Microsoft/go-winio v0.6.4
 	github.com/coder/websocket v1.8.15
-	github.com/egoist/mygo v0.10.0
+	github.com/editorconfig/editorconfig-core-go/v2 v2.6.5
+	github.com/egoist/mygo v0.11.1
 	github.com/gen2brain/pngn v0.1.3
 	github.com/gen2brain/vpx v0.2.2
 	github.com/goccy/go-yaml v1.19.2
@@ -38,7 +39,6 @@ require (
 	github.com/cloudflare/circl v1.6.2 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/ebitengine/purego v0.11.1 // indirect
-	github.com/editorconfig/editorconfig-core-go/v2 v2.6.5 // indirect
 	github.com/go-shiori/dom v0.0.0-20230515143342-73569d674e1c // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/gogs/chardet v0.0.0-20211120154057-b7413eaefb8f // indirect
