@@ -62,18 +62,18 @@ func (r *regReader) snapshot() (bool, []string) {
 	return r.on, append([]string(nil), r.writes...)
 }
 
-// remoteUIApp 是停在“设置 → 平台账号”、后台带设置注册表的新界面。post 进队列，由测试在界面线程上放行。
+// remoteUIApp 是停在“设置 → 工具与实验”、后台带设置注册表的新界面。post 进队列，由测试在界面线程上放行。
 func remoteUIApp(t *testing.T, reader *regReader) (*app, *ui.Tester, func()) {
 	t.Helper()
 	a := shellApp()
-	a.rail, a.realTab, a.demoMode = 4, tabAccounts, false
+	a.rail, a.realTab, a.demoMode = 4, tabTools, false
 	a.set = nil
 	a.real = realSettingsOf(t, nil)
 	a.reader = reader
 	var mu sync.Mutex
 	var queue []func()
 	a.postFn = func(f func()) { mu.Lock(); queue = append(queue, f); mu.Unlock() }
-	tt := shellTester(a, 2048, 1030)
+	tt := shellTester(a, 2048, 2400)
 	pump := func() {
 		for range 50 {
 			mu.Lock()
@@ -188,10 +188,10 @@ func TestRemoteApprovalSwitchReadOnly(t *testing.T) {
 // 后台没有设置注册表（旧数据源）：退回只读的普通行，不摆假开关。
 func TestRemoteApprovalSwitchWithoutRegistry(t *testing.T) {
 	a := shellApp()
-	a.rail, a.realTab, a.demoMode = 4, tabAccounts, false
+	a.rail, a.realTab, a.demoMode = 4, tabTools, false
 	a.set = nil
 	a.real = realSettingsOf(t, nil)
-	tt := shellTester(a, 2048, 1030)
+	tt := shellTester(a, 2048, 2400)
 	if !tt.HasText("在 QQ 私聊里批准") {
 		t.Fatalf("只读行也要在：%q", tt.Texts())
 	}

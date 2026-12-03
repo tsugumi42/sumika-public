@@ -31,6 +31,9 @@ func (s *shell) initSettings() {
 	}
 	s.recvMu.Lock()
 	s.autoRecv.Store(on)
+	if s.a != nil {
+		s.a.post(func() {})
+	}
 	s.recvMu.Unlock()
 	s.settings.Store(st)
 	s.loadPanes(st)
@@ -129,6 +132,9 @@ func (s *shell) setAutoReceive(on bool) error {
 		return err
 	}
 	s.autoRecv.Store(on)
+	if s.a != nil {
+		s.a.post(func() {})
+	}
 	if on {
 		s.logf("启动后自动接收 QQ：已打开")
 	} else {

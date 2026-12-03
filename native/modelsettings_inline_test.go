@@ -32,6 +32,15 @@ func newWorkbenchModelHarness(t *testing.T) *modelHarness {
 	return h
 }
 
+func (h *modelHarness) openAdvanced(t *testing.T) {
+	t.Helper()
+	if !h.a.models.advancedOpen {
+		clickKey(t, h.tt, "models-advanced-toggle")
+		h.tt.Frame()
+		h.tt.Frame()
+	}
+}
+
 func (h *modelHarness) numberKey(f config.ModelField) string { return fmt.Sprint("model-number-", f) }
 
 // typeInto 点进某个数字框的输入、全选、打字、回车。输入框和行名同名，所以按键找位置。
@@ -61,6 +70,7 @@ func TestWorkbenchModelNumbersSaveInline(t *testing.T) {
 	} {
 		t.Run(string(tc.field), func(t *testing.T) {
 			h := newWorkbenchModelHarness(t)
+			h.openAdvanced(t)
 			h.click(t, tc.label+" "+tc.button)
 			h.wait(t)
 			if len(h.fake.calls) != 1 {
@@ -87,6 +97,7 @@ func TestWorkbenchModelNumbersSaveInline(t *testing.T) {
 // 打字也是改完即存；不合法的不写入，原因写在行下面；退回原值。
 func TestWorkbenchModelNumbersRejectInvalid(t *testing.T) {
 	h := newWorkbenchModelHarness(t)
+	h.openAdvanced(t)
 	h.typeInto(t, h.numberKey(config.ContextKeepTokens), "999")
 	h.tt.Frame()
 	if len(h.fake.calls) != 0 || !h.tt.HasText("最少保留 1000 token") {
@@ -105,6 +116,7 @@ func TestWorkbenchModelNumbersRejectInvalid(t *testing.T) {
 // 软比例不能超过硬比例：加到顶那一下被拒，不写入，行内说明；硬比例往下减到软比例时同理。
 func TestWorkbenchModelRatiosStayOrdered(t *testing.T) {
 	h := newWorkbenchModelHarness(t)
+	h.openAdvanced(t)
 	for range 3 { // 0.70 → 0.75 → 0.80 → 0.85，和强制压缩的 0.85 并齐
 		h.click(t, "开始压缩的比例 加")
 		h.wait(t)
@@ -131,6 +143,7 @@ func TestWorkbenchModelRatiosStayOrdered(t *testing.T) {
 // 后台一次只收一个写：保存在途时加减钮灰掉，连点第二下不会被悄悄丢掉也不会重复写。
 func TestWorkbenchModelNumbersDisabledWhileSaving(t *testing.T) {
 	h := newWorkbenchModelHarness(t)
+	h.openAdvanced(t)
 	h.fake.gate = make(chan struct{})
 	h.click(t, "压缩后保留的原文 加")
 	h.click(t, "压缩后保留的原文 加")
@@ -152,6 +165,7 @@ func TestWorkbenchModelNumbersDisabledWhileSaving(t *testing.T) {
 // 各模型的窗口和输出覆盖：平时折叠，点开是两个加减行，加一步就存成手填；有手填才有“恢复”，恢复写 0。
 func TestWorkbenchModelLimitsInline(t *testing.T) {
 	h := newWorkbenchModelHarness(t)
+	h.openAdvanced(t)
 	if h.tt.HasText("单次输出上限") {
 		t.Fatalf("平时该折叠：%q", h.tt.Texts())
 	}
@@ -189,6 +203,7 @@ func TestWorkbenchModelLimitsInline(t *testing.T) {
 // 模型页的加减行满足几何规矩，并且和页上别的行同高。
 func TestWorkbenchModelNumberRowsGeometry(t *testing.T) {
 	h := newWorkbenchModelHarness(t)
+	h.openAdvanced(t)
 	h.click(t, "demo/model-00")
 	root := uitest.Tree(h.tt)
 	k := h.a.workbench.shell.kit

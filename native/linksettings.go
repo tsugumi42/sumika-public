@@ -45,13 +45,17 @@ type linkPageState struct {
 	site, editSite, tplKey, tpl string
 	tplBox                      overlay.BoxState
 	// 新界面的“网站与页面类型”：展开的网站、展开的页面类型（同一时间一个，共用一个模板缓冲区）、编辑的是不是合并转发里的模板
-	platOpen   map[string]bool
-	kindOpen   string
-	tplForward bool
-	free       freeAPIPageState // “免费接口”一组（freeapisettings.go）
-	fwd        linkForwardState // “合并转发”分组：节点名和卡片文字的草稿
-	tplOpen    bool             // 展开面板里的“通配符模板”折叠区
-	styleAsk   string           // 当前是自定义模板时，点了哪个样式（站点键/样式 ID），等第二次点击确认
+	platOpen            map[string]bool
+	kindOpen            string
+	tplForward          bool
+	siteFilter          string           // 新界面“网站与页面类型”快速筛选词
+	advancedOpen        bool             // 新界面“进阶：发送策略、表情反馈与合并转发”折叠区
+	translateModelOpen  bool             // 新界面“翻译用的模型”带搜索下拉开关
+	translateModelQuery string           // 新界面“翻译用的模型”下拉搜索词
+	free                freeAPIPageState // “免费接口”一组（freeapisettings.go）
+	fwd                 linkForwardState // “合并转发”分组：节点名和卡片文字的草稿
+	tplOpen             bool             // 展开面板里的“通配符模板”折叠区
+	styleAsk            string           // 当前是自定义模板时，点了哪个样式（站点键/样式 ID），等第二次点击确认
 }
 
 func (a *app) linkJob(change *api.LinkSettingsChange) {
@@ -123,14 +127,18 @@ func (a *app) enterLinks() {
 	}
 	a.linkJob(nil)
 }
-func (s *linkPageState) leave() {
+func (s *linkPageState) leaveLinks() {
 	s.entered = false
 	s.load.Cancel()
 	s.chooser.Open = false
+	s.translateModelOpen = false
 	s.listBox.Open = false
 	s.confirmBox.Open = false
 	s.editBox.Open = false
 	s.tplBox.Open = false
+}
+func (s *linkPageState) leave() {
+	s.leaveLinks()
 	s.free.leave()
 }
 func (a *app) linkToggle(c *ui.Context, title string, key config.LinkKey, value bool) {

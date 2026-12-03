@@ -4,13 +4,13 @@ import "testing"
 
 func TestMainViewRoundTrip(t *testing.T) {
 	s := New(newDir(t))
-	if got, err := s.MainView(); err != nil || got != MainViewLegacy {
+	if got, err := s.MainView(); err != nil || got != MainViewWorkbench {
 		t.Fatalf("default: %q %v", got, err)
 	}
 	if err := s.SetAutoReceive(true); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{MainViewWorkbench, MainViewLegacy} {
+	for _, want := range []string{MainViewLegacy, MainViewWorkbench} {
 		if err := s.SetMainView(want); err != nil {
 			t.Fatal(err)
 		}
@@ -25,7 +25,7 @@ func TestMainViewRoundTrip(t *testing.T) {
 		t.Fatal("invalid view accepted")
 	}
 	writeFile(t, s, `{"mainView":"unknown"}`)
-	if got, err := s.MainView(); err == nil || got != MainViewLegacy {
+	if got, err := s.MainView(); err == nil || got != MainViewWorkbench {
 		t.Fatalf("invalid value: %q %v", got, err)
 	}
 }

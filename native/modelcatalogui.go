@@ -34,7 +34,7 @@ func (s hostState) catalogLine() string {
 // 只在能发消息、又没有“只能看 / 已停止”这类更高优先级的说明时调用（workbench_composer.go）。
 func (a *app) workbenchCatalogNote(c *ui.Context) {
 	text := a.host.catalogLine()
-	open := func() { a.rail, a.realTab = 4, tabModels }
+	open := func() { a.openWorkbenchSettings(wbCatModels) }
 	if kit := a.workbench.shell.kit; kit != nil {
 		kit.NoteBarAction(c, "composer-note", text, "去设置", open)
 		return

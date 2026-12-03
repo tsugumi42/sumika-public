@@ -197,7 +197,9 @@ type app struct {
 	pastePane pasteView   // 输入框里折叠的粘贴内容的查看框（workbench_paste.go）
 	away      atomic.Bool // 主窗口隐藏或最小化着：记忆页的订阅不跑（shell.go 的窗口事件设）
 
-	realDetail bool // 后台配置项：显示键名和来源路径
+	realDetail      bool           // 后台配置项：显示键名和来源路径
+	showUnsupported bool           // 开发者调试开关：显示尚未启用 / 未接上的设置项
+	deskToggles     desktopToggles // 与托盘菜单同步的桌面运行开关（启动后自动接收 QQ、开机自动启动）
 
 	// ctx 是进程寿命（退出时取消）；convCtx 是当前会话的订阅，换会话就取消。测试里可以不设
 	ctx        context.Context
@@ -268,7 +270,7 @@ func runMain() int {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &app{ctx: ctx, cancel: cancel, auto: os.Getenv("SUMIKA_DEMO"), started: time.Now(), demoMode: demo, recalled: map[string]bool{}, speakers: map[string]bool{}, keys: map[string]api.ConversationKey{}}
+	a := &app{ctx: ctx, cancel: cancel, auto: os.Getenv("SUMIKA_DEMO"), started: time.Now(), demoMode: demo, mainView: desksettings.MainViewWorkbench, recalled: map[string]bool{}, speakers: map[string]bool{}, keys: map[string]api.ConversationKey{}}
 	a.applyMainViewEnv()
 	if os.Getenv("SUMIKA_TAB") == "stats" {
 		a.tab = 2

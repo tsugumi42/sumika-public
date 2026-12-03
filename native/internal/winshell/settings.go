@@ -15,19 +15,30 @@ import (
 type Category struct {
 	ID, Label string
 	Icon      *ui.SVG
+	Group     string // 可选分组名；同组连续项共享顶上的分组小标题，空时沿用 SettingsSpec.Group
+}
+
+// SettingsSearchResult 是跨分类设置搜索在左栏展示的一条匹配项。
+type SettingsSearchResult struct {
+	ID       string // 唯一键（供元素 Key 用）
+	Title    string // 设置项或网站名
+	Category string // 所属分类标签
+	Snippet  string // 可选一行说明
+	OnSelect func() // 点击后跳转目标分类、展开折叠区或预筛站点
 }
 
 // SettingsSpec 是设置页要的东西。布局照 Codex、Claude 桌面版（主人 2026-11-05 定）并复用聊天页的结构：
-// 左栏是分类（顶上一行搜索设置，下面一组“通用”分类行），右边是内容（最宽 756 居中）；窄窗口分两层，
+// 左栏是分类（顶上一行搜索设置，下面分组分类行或跨页搜索结果），右边是内容（最宽 756 居中）；窄窗口分两层，
 // 先看到分类，点进去看内容，有返回钮。内容由宿主画。
 type SettingsSpec struct {
-	Group      string // 分类的组名，灰色小字
-	Categories []Category
-	Selected   string
-	OnSelect   func(id string)
-	Search     *string // 搜索设置：按分类名过滤
-	Title      string  // 内容顶上的标题（当前分类名）
-	Content    func()
+	Group         string // 单组时的组名，灰色小字；当 Categories 填了各自的 Group 时忽略
+	Categories    []Category
+	Selected      string
+	OnSelect      func(id string)
+	Search        *string                                   // 搜索设置：输入非空时实时搜索
+	SearchResults func(query string) []SettingsSearchResult // 非 nil 时按跨页索引展示真实搜索结果；nil 时退回按分类名过滤
+	Title         string                                    // 内容顶上的标题（当前分类名）
+	Content       func()
 }
 
 // settings 是设置页的整体：导航 | 分类 | 内容（宽窗口并排，窄窗口两层）。
@@ -69,7 +80,7 @@ func (k *Kit) settings(c *ui.Context, s *State, sp *Spec, w float32) {
 	})
 }
 
-// categories 是左栏：搜索设置、组名、分类行（图标 + 文字，左对齐，选中是浅灰底圆角）。
+// categories 是左栏：搜索设置、分组分类行或跨页搜索结果（图标 + 文字，左对齐，选中是浅灰底圆角）。
 func (k *Kit) categories(c *ui.Context, s *State, st *SettingsSpec, narrow bool) {
 	g, p := k.G, k.P
 	k.surface(c, ui.Column(c.Key("sidebar")).Fill().Background(p.Pane), "sidebar", "pane", 0, g.SpacePanel).Children(func() {
@@ -81,20 +92,66 @@ func (k *Kit) categories(c *ui.Context, s *State, st *SettingsSpec, narrow bool)
 				k.searchShaped(c, "search", st.Search, "搜索设置", &s.SearchField, g.SearchHeight, g.SearchInset).Grow(1)
 			}
 		})
-		ui.Column(c.Key("sidebar-tools")).FillWidth().Padding(g.ListInset).Gap(g.SpaceTight).Children(func() {
-			if st.Group != "" {
-				ui.Text(c, st.Group).FontSize(g.MetaSize).FixedLineHeight(g.MetaLine).TextColor(p.Meta).Padding(0, g.SpaceMedium)
-			}
-			query := ""
-			if st.Search != nil {
-				query = strings.TrimSpace(*st.Search)
-			}
-			k.categoryRows(c, "settings", st.Categories, st.Selected, query, func(id string) {
-				s.OpenChat()
-				st.OnSelect(id)
+		query := ""
+		if st.Search != nil {
+			query = strings.TrimSpace(*st.Search)
+		}
+		ui.Scroll(c.Key("sidebar-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c.Key("sidebar-tools")).FillWidth().Padding(g.ListInset).Gap(g.SpaceTight).Children(func() {
+				if query != "" && st.SearchResults != nil {
+					k.settingsSearchResults(c, s, st.SearchResults(query))
+					return
+				}
+				hasGroups := false
+				for _, cat := range st.Categories {
+					if cat.Group != "" {
+						hasGroups = true
+						break
+					}
+				}
+				if !hasGroups && st.Group != "" {
+					ui.Text(c, st.Group).FontSize(g.MetaSize).FixedLineHeight(g.MetaLine).TextColor(p.Meta).Padding(0, g.SpaceMedium)
+				}
+				k.categoryRows(c, "settings", st.Categories, st.Selected, query, func(id string) {
+					s.OpenChat()
+					st.OnSelect(id)
+				})
 			})
 		})
 	})
+}
+
+// settingsSearchResults 画跨分类设置搜索的命中结果列表：每项写标题、分类标签和可选一行说明，点一下直达目标。
+func (k *Kit) settingsSearchResults(c *ui.Context, s *State, results []SettingsSearchResult) {
+	g, p := k.G, k.P
+	if len(results) == 0 {
+		ui.Text(c.Key("search-empty"), "没有找到设置，换个词试试").FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).TextColor(p.Muted).Padding(g.SpaceSmall, g.SpaceMedium)
+		return
+	}
+	ui.Text(c.Key("search-count"), fmt.Sprintf("找到 %d 项", len(results))).FontSize(g.MetaSize).FixedLineHeight(g.MetaLine).TextColor(p.Meta).Padding(0, g.SpaceMedium)
+	for _, r := range results {
+		r := r
+		btn := ui.ButtonBase(c.Key("search-result-"+r.ID)).Label(r.Title).FillWidth().Padding(g.SpaceSmall, g.SpaceMedium).Radius(g.RadiusSegment).TextColor(p.Ink).OnClick(func() {
+			s.OpenChat()
+			if r.OnSelect != nil {
+				r.OnSelect()
+			}
+		})
+		k.Flat(btn, ui.Transparent, btn.Pressed(), btn.Hovered())
+		btn.Children(func() {
+			ui.Column(c.Key("body")).FillWidth().Gap(g.SpaceMicro).Children(func() {
+				ui.Row(c.Key("top")).FillWidth().Gap(g.SpaceSmall).AlignItems(ui.Center).Children(func() {
+					ui.Text(c.Key("title"), r.Title).FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).TextColor(p.Ink).SingleLine().Grow(1).MinWidth(0)
+					if r.Category != "" {
+						ui.Text(c.Key("cat"), r.Category).FontSize(g.MetaSize).FixedLineHeight(g.MetaLine).TextColor(p.Meta).SingleLine().Shrink(0)
+					}
+				})
+				if r.Snippet != "" {
+					ui.Text(c.Key("snippet"), r.Snippet).FontSize(g.MetaSize).FixedLineHeight(g.MetaLine).TextColor(p.Muted).SingleLine()
+				}
+			})
+		})
+	}
 }
 
 // settingsMain 是右边内容：56 高的标题行 + 滚动区，内容最宽 756 居中。back 为真（窄窗口）时标题行左边有“返回分类”。
@@ -707,9 +764,18 @@ func (k *Kit) categoryRows(c *ui.Context, key string, cats []Category, selected,
 	own := k.SlideIndicator(c, host, st, selected, SlideOptions{Radius: g.Pill(g.HitRegular), ClipRadius: 0})
 	host.Children(func() {
 		shown := 0
+		lastGroup := ""
 		for _, cat := range cats {
 			if query != "" && !strings.Contains(cat.Label, query) {
 				continue
+			}
+			if cat.Group != "" && cat.Group != lastGroup {
+				top := float32(0)
+				if shown > 0 {
+					top = g.SpaceMedium
+				}
+				ui.Text(c.Key("group-"+cat.Group), cat.Group).FontSize(g.MetaSize).FixedLineHeight(g.MetaLine).TextColor(p.Meta).Padding(top, g.SpaceMedium, g.SpaceMicro, g.SpaceMedium)
+				lastGroup = cat.Group
 			}
 			shown++
 			isSel := selected == cat.ID

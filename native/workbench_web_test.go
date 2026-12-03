@@ -102,8 +102,9 @@ func (r *webRegReader) snapshot() (map[string][]string, []string) {
 func webUIApp(t *testing.T, reg *webRegReader) (*app, *ui.Tester, func()) {
 	t.Helper()
 	a, tt, pump := remoteUIApp(t, &regReader{})
-	a.realTab = tabTools
+	a.selectWorkbenchSettingsTab(wbCatTools)
 	a.reader = reg
+	a.srcGen++
 	pump()
 	pump()
 	// 设置是后台线程读回来再排进界面队列的：机器忙时两次 pump 可能还没等到，别在“找不到元素”上随机红。

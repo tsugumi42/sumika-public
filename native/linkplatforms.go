@@ -46,28 +46,126 @@ func platformSummary(p linktemplate.CatalogPlatform) string {
 	return fmt.Sprintf("%d 种页面，都不支持", len(p.Kinds))
 }
 
+// linkPlatformPriority 是高频网站置顶顺序：B站 / X / Pixiv / YouTube / 抖音排在最前，其余按清单顺序。
+var linkPlatformPriority = []string{"bilibili", "x", "pixiv", "youtube", "douyin"}
+
+// linkPlatformAliasMap 是站点的常见中英文简称，给网站筛选和跨页搜索共用。
+var linkPlatformAliasMap = map[string][]string{
+	"bilibili":    {"B站", "b站", "bili", "bilibili", "BV", "av", "番剧", "专栏", "动态"},
+	"x":           {"X", "推特", "twitter", "推文", "tweet"},
+	"pixiv":       {"P站", "p站", "pixiv", "插画", "画师"},
+	"youtube":     {"油管", "yt", "youtube", "YouTube"},
+	"douyin":      {"抖音", "douyin"},
+	"github":      {"github", "gh", "仓库", "代码"},
+	"netease":     {"网易云", "云音乐", "netease", "音乐"},
+	"steam":       {"steam", "游戏", "创意工坊"},
+	"booth":       {"booth", "BOOTH", "商品"},
+	"afdian":      {"爱发电", "afdian"},
+	"bluesky":     {"bluesky", "bsky", "蓝天"},
+	"telegram":    {"telegram", "tg", "电报"},
+	"misskey":     {"misskey"},
+	"mastodon":    {"mastodon", "长毛象", "嘟文"},
+	"spotify":     {"spotify", "音乐", "播客"},
+	"tiktok":      {"tiktok", "国际版抖音"},
+	"xiaohongshu": {"小红书", "xhs", "xiaohongshu"},
+	"xiaoheihe":   {"小黑盒", "heybox", "xiaoheihe"},
+}
+
+// linkPlatformAliases 返回站点的常见搜索简称。
+func linkPlatformAliases(id string) []string {
+	return linkPlatformAliasMap[id]
+}
+
+// linkCatalogOrdered 返回高频优先排序后的 18 个网站列表。
+func linkCatalogOrdered() []linktemplate.CatalogPlatform {
+	all := linktemplate.Catalog()
+	byID := make(map[string]linktemplate.CatalogPlatform, len(all))
+	for _, p := range all {
+		byID[p.ID] = p
+	}
+	out := make([]linktemplate.CatalogPlatform, 0, len(all))
+	seen := make(map[string]bool, len(all))
+	for _, id := range linkPlatformPriority {
+		if p, ok := byID[id]; ok {
+			out = append(out, p)
+			seen[id] = true
+		}
+	}
+	for _, p := range all {
+		if !seen[p.ID] {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// linkPlatformMatches 判断网站或它的页面类型是否命中筛选词（支持多词、大小写无关及常见简称）。
+func linkPlatformMatches(p linktemplate.CatalogPlatform, query string) bool {
+	q := strings.TrimSpace(strings.ToLower(query))
+	if q == "" {
+		return true
+	}
+	var hay strings.Builder
+	hay.WriteString(strings.ToLower(p.ID))
+	hay.WriteByte(' ')
+	hay.WriteString(strings.ToLower(p.Label))
+	for _, al := range linkPlatformAliases(p.ID) {
+		hay.WriteByte(' ')
+		hay.WriteString(strings.ToLower(al))
+	}
+	for _, kind := range p.Kinds {
+		hay.WriteByte(' ')
+		hay.WriteString(strings.ToLower(kind.ID))
+		hay.WriteByte(' ')
+		hay.WriteString(strings.ToLower(kind.Label))
+	}
+	full := hay.String()
+	for _, term := range strings.Fields(q) {
+		if !strings.Contains(full, term) {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *app) linkPlatformsPage(c *ui.Context, k *winshell.Kit, e config.LinkExpand) {
 	s := &a.linkSettings
 	if s.platOpen == nil {
 		s.platOpen = map[string]bool{}
 	}
 	a.modelNote(c, "关掉的网站或页面类型不会自动展开，不影响给她看。", false)
-	for _, p := range linktemplate.Catalog() {
-		open := s.platOpen[p.ID]
-		on := e.PlatformEnabled(p.ID)
-		k.DisclosureRow(c, "plat-"+p.ID, p.Label, platformSummary(p), open, false, func() { s.platOpen[p.ID] = !open }, func() {
-			k.SwitchValue(c, "plat-switch-"+p.ID, p.Label+"整站展开", on, s.busy, func(v bool) {
-				a.linkJob(&api.LinkSettingsChange{Key: config.LinkPlatformEnabled, Site: p.ID, Bool: v})
-			})
-		})
-		k.Disclose(c, "plat-body-"+p.ID, open, k.G.PaneInset, func() { // 展开收起：高度弹簧加淡变（设置页内容列的间距）
-			a.linkImageModeRow(c, e, p)
-			a.linkTranslateRow(c, k, e, p)
-			for _, kind := range p.Kinds {
-				a.linkKindRow(c, k, e, p, kind, on)
+	ui.Row(c.Key("link-site-filter-row")).FillWidth().Gap(k.G.SpaceSmall).AlignItems(ui.Center).Children(func() {
+		k.SearchField(c, "link-site-filter", &s.siteFilter, "筛选网站或页面类型（如 B站、X、Pixiv）", nil).Grow(1)
+		if strings.TrimSpace(s.siteFilter) != "" {
+			k.FieldButton(c, "link-site-filter-clear", "清空", false, false, func() { s.siteFilter = "" })
+		}
+	})
+	ui.Column(c.Key("link-platforms-list")).FillWidth().Gap(k.G.SpaceSmall).Children(func() {
+		shown := 0
+		for _, p := range linkCatalogOrdered() {
+			if !linkPlatformMatches(p, s.siteFilter) {
+				continue
 			}
-		})
-	}
+			shown++
+			open := s.platOpen[p.ID]
+			on := e.PlatformEnabled(p.ID)
+			k.DisclosureRow(c, "plat-"+p.ID, p.Label, platformSummary(p), open, false, func() { s.platOpen[p.ID] = !open }, func() {
+				k.SwitchValue(c, "plat-switch-"+p.ID, p.Label+"整站展开", on, s.busy, func(v bool) {
+					a.linkJob(&api.LinkSettingsChange{Key: config.LinkPlatformEnabled, Site: p.ID, Bool: v})
+				})
+			})
+			k.Disclose(c, "plat-body-"+p.ID, open, k.G.SpaceSmall, func() { // 展开收起：高度弹簧加淡变
+				a.linkImageModeRow(c, e, p)
+				a.linkTranslateRow(c, k, e, p)
+				for _, kind := range p.Kinds {
+					a.linkKindRow(c, k, e, p, kind, on)
+				}
+			})
+		}
+		if shown == 0 {
+			a.modelNote(c, "没有匹配的网站，换个词试试。", false)
+		}
+	})
 }
 
 // linkImageModeRow 是网站的发图方式（ADR-333）：普通优先 / 转图优先 / 合并转发转图优先。
@@ -145,7 +243,7 @@ func (a *app) linkKindRow(c *ui.Context, k *winshell.Kit, e config.LinkExpand, p
 		s.tplForward, s.tplOpen = false, false
 		a.linkLoadTemplate(e, kind.Site)
 	}, control)
-	k.Disclose(c, "kind-body-"+id, open, k.G.PaneInset, func() {
+	k.Disclose(c, "kind-body-"+id, open, k.G.SpaceSmall, func() {
 		site, _, _ := linktemplate.SiteByKey(kind.Site)
 		a.linkKindPanel(c, k, e, site)
 	})

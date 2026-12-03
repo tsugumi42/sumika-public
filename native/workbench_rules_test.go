@@ -75,7 +75,7 @@ func rulesPage(t *testing.T, f *fakeRules) (*app, *ui.Tester, func(func() bool))
 	posted := make(chan func(), 16)
 	a.postFn = func(fn func()) { posted <- fn }
 	tt := shellTester(a, 2048, 1030)
-	click(t, tt, "工具与审批")
+	click(t, tt, "工具与实验")
 	// pump 放行后台回投的结果、画帧，直到条件成立；不按“安静了多久”判断，机器忙时后台协程可能晚很久才回来
 	pump := func(cond func() bool) {
 		t.Helper()

@@ -51,6 +51,7 @@ type modelPageState struct {
 	numberBox             overlay.BoxState
 	numberError           string
 	limitOpen             map[string]bool // “模型的上下文和输出”里展开了哪几个模型（按模型 ID）
+	advancedOpen          bool            // 新界面“进阶：上下文阈值与模型参数覆盖”折叠区
 }
 
 // 所有读写共用一个在途槽；保存版本来自最后一次接受的视图，不让并发写互相冲突。

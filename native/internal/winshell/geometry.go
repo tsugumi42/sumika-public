@@ -101,7 +101,8 @@ func NewGeometry(t chatui.Tokens) Geometry {
 	g.ComposerMin = chatui.ComposerMinHeight(t) // 胶囊输入框的高（ADR-351），外壳按它预留消息列底下的位置
 	g.IconSmall = m.SizeIconSm
 	g.ControlWide, g.ValueWidth = 280*kt, 40*kt
-	g.SettingsGroupWidth, g.SettingsSelectWidth, g.SettingsDot = 640*kt, 160*kt, 6*kt
+	// 分组面最宽 640 不跟字号缩放（同 SettingsWidth / NavWidth）：拖字号滑块时卡片不能横向挪动把滑块从手底下拽走
+	g.SettingsGroupWidth, g.SettingsSelectWidth, g.SettingsDot = 640, 160*kt, 6*kt
 	g.SettingsInsetX = g.SpaceMedium
 	g.ConversationAvatar, g.ConversationInset = 46*kt, g.SpaceSmall
 	if os.Getenv("DL_AVATAR") == "40" { // 临时：设计专场并排图

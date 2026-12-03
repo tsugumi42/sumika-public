@@ -64,59 +64,48 @@ func TestSettingPageKeepsRemovedKeysOffEveryPage(t *testing.T) {
 	}
 }
 
-// 新外壳里点左栏每一页：选中的下标就是页名的下标，内容是这一页自己的行，别的页的行不出现，撤掉的两页的行哪页都没有。
+// 新外壳里点左栏 7 个新分类：选中的 ID 就是该页，内容是这一页自己的有效行，别页的行和已撤掉的两页不出现。
 func TestShellSettingsEveryCategoryOpensItsOwnPage(t *testing.T) {
 	r := realSettingsOf(t, nil)
-	nameCount := map[string]int{}
+	var gone []string // 不属于任何一页的行
 	for _, it := range r.Value.Items.Items {
-		nameCount[it.Value.Name]++
-	}
-	marker := map[int]string{} // 每个靠注册表行画出来的页挑一行名字全局唯一的当记号
-	var gone []string          // 不属于任何一页的行
-	for _, it := range r.Value.Items.Items {
-		p := settingPage(it.Value.Key)
-		if p == noSettingsPage {
+		if settingPage(it.Value.Key) == noSettingsPage {
 			gone = append(gone, it.Value.Name)
-			continue
-		}
-		if p == tabLook || p == tabModels || p == tabPlugins || nameCount[it.Value.Name] != 1 || slices.Contains(settingsTabs, it.Value.Name) {
-			continue
-		}
-		if _, ok := marker[p]; !ok {
-			marker[p] = it.Value.Name
-		}
-	}
-	rowTabs := []int{tabMemory, tabTools, tabAccounts, tabNotify, tabData}
-	for _, tab := range rowTabs {
-		if marker[tab] == "" {
-			t.Fatalf("%s 页在注册表里一行也没有：没有空页（挑记号失败）", settingsTabs[tab])
 		}
 	}
 	if len(gone) == 0 {
 		t.Fatal("注册表里应还有不属于任何页的行（职业、快捷键的占位），这个测试没查到东西")
 	}
+	marker := map[string]string{
+		wbCatQQ:         "群白名单",
+		wbCatAppearance: "主题与文字",
+		wbCatMemory:     "记忆检索用的向量后端",
+		wbCatData:       "备份放在哪",
+		wbCatTools:      "在 QQ 私聊里批准",
+	}
 
 	a := shellApp()
-	a.rail = 4
+	a.rail, a.demoMode = 4, false
+	a.set = nil
 	a.real = r
-	tt := shellTester(a, 2048, 1030)
-	for i, name := range settingsTabs {
-		clickKey(t, tt, categoryKey(i))
-		if a.realTab != i {
-			t.Fatalf("点左栏“%s”后 realTab=%d，应为 %d", name, a.realTab, i)
+	tt := shellTester(a, 2048, 2400)
+	for _, def := range wbSettingsDefs {
+		clickKey(t, tt, "category-"+def.id)
+		if a.activeWorkbenchSettingsTab() != def.id {
+			t.Fatalf("点左栏“%s”后 tab=%q，应为 %q", def.label, a.activeWorkbenchSettingsTab(), def.id)
 		}
-		for _, tab := range rowTabs {
-			has := tt.HasText(marker[tab])
-			if tab == i && !has {
-				t.Errorf("“%s”页里没有它自己的行 %q：%v", name, marker[tab], tt.Texts())
+		for catID, m := range marker {
+			has := tt.HasText(m)
+			if catID == def.id && !has {
+				t.Errorf("“%s”页里没有它自己的行 %q：%v", def.label, m, tt.Texts())
 			}
-			if tab != i && has {
-				t.Errorf("“%s”页里出现了“%s”页的行 %q", name, settingsTabs[tab], marker[tab])
+			if catID != def.id && has {
+				t.Errorf("“%s”页里出现了“%s”页的行 %q", def.label, wbCategoryLabel(catID), m)
 			}
 		}
 		for _, g := range gone {
 			if tt.HasText(g) {
-				t.Errorf("“%s”页里出现了没有页面的行 %q", name, g)
+				t.Errorf("“%s”页里出现了没有页面的行 %q", def.label, g)
 			}
 		}
 	}

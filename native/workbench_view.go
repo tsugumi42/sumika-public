@@ -94,7 +94,7 @@ func (a *app) workbenchAnchor(c *ui.Context, i int, row ui.Element) {
 func (s *shell) loadMainView(st *desksettings.Store) {
 	view, err := st.MainView()
 	if err != nil {
-		s.logf("读界面开关出错，按旧界面：%v", err)
+		s.logf("读界面开关出错，按新界面：%v", err)
 	}
 	material, merr := st.PanelMaterial()
 	if merr != nil {

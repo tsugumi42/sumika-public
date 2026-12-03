@@ -141,6 +141,7 @@ var _ = fmt.Sprint
 func TestShellAppearanceSwitchesDoNotShiftRows(t *testing.T) {
 	a := shellApp()
 	a.rail = 4
+	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.initLook()
 	tt := shellTester(a, 2048, 1030)
 	below := []string{"look-radius", "look-density", "look-neutral-row", "look-wallpaper-row", "look-material-row", "look-ligatures-row", "look-preview"}
@@ -171,9 +172,9 @@ func TestShellSettingsCategorySwitchDoesNotShiftFrame(t *testing.T) {
 	a.rail = 4
 	a.initLook()
 	tt := shellTester(a, 2048, 1030)
-	stable := []string{"navigation", "sidebar", "settings-header", "search-row", categoryKey(tabLook), categoryKey(tabNotify)}
-	assertNoLayoutShift(t, tt, stable, func() { click(t, tt, "通知") }, 15)
+	stable := []string{"navigation", "sidebar", "settings-header", "search-row", "category-" + wbCatLinks, "category-" + wbCatAppearance}
 	assertNoLayoutShift(t, tt, stable, func() { click(t, tt, "外观") }, 15)
+	assertNoLayoutShift(t, tt, stable, func() { click(t, tt, "链接解析") }, 15)
 }
 
 // 会话列表切私聊 / 群聊：导航、搜索行、分段本身、聊天标题栏一帧也不动。

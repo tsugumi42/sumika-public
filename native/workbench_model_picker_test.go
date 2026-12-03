@@ -34,11 +34,13 @@ func TestWorkbenchModelPage(t *testing.T) {
 		tt.Frame()
 		return a.models.loaded && !a.models.busy
 	})
-	if len(keysLike(tt, "-switch")) == 0 {
-		t.Fatalf("模型页没有用标准开关：%v", keysLike(tt, "setting"))
-	}
 	if len(keysLike(tt, "model-picker-")) == 0 {
 		t.Fatalf("模型页没有下拉：%q", tt.Texts())
+	}
+	clickKey(t, tt, "models-advanced-toggle")
+	tt.Frame()
+	if len(keysLike(tt, "-switch")) == 0 {
+		t.Fatalf("模型页展开进阶后没有标准开关：%v", keysLike(tt, "setting"))
 	}
 	if dir := os.Getenv("LOOK_SHOT"); dir != "" {
 		save := func(name string) {

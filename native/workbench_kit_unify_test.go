@@ -206,8 +206,6 @@ func TestWorkbenchLinkPage(t *testing.T) {
 		t.Fatalf("滚不到 %s", label)
 	}
 	drain(func() bool { return a.linkSettings.loaded && !a.linkSettings.busy })
-	click("链接解析（link-reader）")
-	drain(func() bool { return len(keysLike(tt, "link-list-mode")) > 0 && !a.linkSettings.busy })
 	if len(keysLike(tt, "link-list-mode")) == 0 {
 		t.Fatalf("名单方式没用分段：%q", tt.Texts())
 	}
@@ -241,6 +239,7 @@ func TestWorkbenchLinkPage(t *testing.T) {
 		t.Fatalf("勾选没存：%v", got)
 	}
 	click("完成")
+	click("进阶：发送策略、表情反馈与合并转发")
 	click("私聊开始状态")
 	save("链接页-编辑.png")
 	if len(keysLike(tt, "link-text-input")) == 0 {
@@ -358,7 +357,7 @@ func TestWorkbenchSideContext(t *testing.T) {
 	}
 }
 
-// 新界面的后台配置页：开关是标准开关，行是外壳的行，打开后显示键名。
+// 新界面的后台配置页：行是外壳的行，未启用死项默认隐藏，开启开发者调试开关后出现；显示键名开关在数据与系统 → 诊断与开发者里。
 func TestWorkbenchSettingRows(t *testing.T) {
 	a := shellApp()
 	a.rail, a.realTab, a.demoMode = 4, tabTools, false
@@ -379,20 +378,21 @@ func TestWorkbenchSettingRows(t *testing.T) {
 	}}}}
 	tt := shellTester(a, 2048, 1030)
 	tt.Frame()
-	if len(keysLike(tt, "setting-detail")) == 0 {
-		t.Fatalf("开关不是外壳的：%q", tt.Texts())
+	if !tt.HasText("编造的配置项") {
+		t.Fatalf("有效配置行没画出来：%q", tt.Texts())
 	}
-	if !tt.HasText("编造的配置项") || !tt.HasText("还没启用") {
-		t.Fatalf("配置行不对：%q", tt.Texts())
+	if tt.HasText("没接上的项") || tt.HasText("还没启用") {
+		t.Fatalf("未启用死项默认应隐藏：%q", tt.Texts())
 	}
 	if tt.HasText(key) {
 		t.Fatal("键名默认不显示")
 	}
 	a.realDetail = true
+	a.showUnsupported = true
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText(key) {
-		t.Fatalf("打开后要显示键名：%q", tt.Texts())
+	if !tt.HasText(key) || !tt.HasText("还没启用") {
+		t.Fatalf("打开调试与键名开关后应显示键名和未启用项：%q", tt.Texts())
 	}
 	if dir := os.Getenv("LOOK_SHOT"); dir != "" {
 		out, err := os.Create(filepath.Join(dir, "配置行.png"))

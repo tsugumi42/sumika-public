@@ -10,7 +10,7 @@ import (
 	"sumika-native/internal/winshell"
 )
 
-// H：设置页在新外壳里：导航 | 分类 | 内容，不再整页跳旧界面；各个分类都在左栏，点哪个内容区标题就是哪个。
+// H：设置页在新外壳里：导航 | 双分组分类 | 内容，不再整页跳旧界面；默认落在第一页“链接解析”，点哪个内容区标题就是哪个。
 func TestShellSettingsLayoutAndCategories(t *testing.T) {
 	a := shellApp()
 	a.rail = 4
@@ -19,9 +19,14 @@ func TestShellSettingsLayoutAndCategories(t *testing.T) {
 	if !closeTo(nav.Box.W, 64) || !closeTo(cats.Box.W, 275) || main.Box.X < cats.Box.X+cats.Box.W-1 {
 		t.Fatalf("设置页分栏：导航 %+v 分类 %+v 内容 %+v，应为 64 / 275 / 其余", nav.Box, cats.Box, main.Box)
 	}
-	for _, n := range settingsTabs {
-		if !tt.HasText(n) {
-			t.Fatalf("左栏缺分类 %s：%v", n, tt.Texts())
+	for _, g := range []string{"常用", "系统与更多"} {
+		if !tt.HasText(g) {
+			t.Fatalf("左栏缺分组 %s：%v", g, tt.Texts())
+		}
+	}
+	for _, d := range wbSettingsDefs {
+		if !tt.HasText(d.label) {
+			t.Fatalf("左栏缺分类 %s：%v", d.label, tt.Texts())
 		}
 	}
 	if b := boxOf(t, tt, "search-row"); !closeTo(b.Box.H, 48) || !closeTo(b.Box.Y, 16) {
@@ -31,17 +36,18 @@ func TestShellSettingsLayoutAndCategories(t *testing.T) {
 	if b := boxOf(t, tt, "settings-header"); !closeTo(b.Box.H, 64) || !closeTo(b.Box.Y, 0) {
 		t.Fatalf("settings-header：y=%v 高=%v，应为 0 和 64", b.Box.Y, b.Box.H)
 	}
-	click(t, tt, "通知")
-	if a.realTab != tabNotify {
-		t.Fatalf("点“通知”后 realTab=%d", a.realTab)
+	if got := a.activeWorkbenchSettingsTab(); got != wbCatLinks {
+		t.Fatalf("默认应停在链接解析，实际 %q", got)
 	}
-	tt.Advance(3 * time.Second) // 读配置的占位按 loadstate 延迟出现：刚点开什么都不写，慢了才写
-	tt.Frame()
-	if !tt.HasText("正在读配置…") { // 旧组件库画的分类内容装进了外壳（没有读到配置时的样子）
-		t.Fatalf("外观以外的分类内容没出来：%v", tt.Texts())
+	click(t, tt, "QQ 与接入")
+	if a.activeWorkbenchSettingsTab() != wbCatQQ {
+		t.Fatalf("点“QQ 与接入”后 tab=%q", a.activeWorkbenchSettingsTab())
+	}
+	if !tt.HasText("启动后自动接收 QQ") || !tt.HasText("开机自动启动") {
+		t.Fatalf("QQ 与接入页缺桌面开关：%v", tt.Texts())
 	}
 	click(t, tt, "外观")
-	for _, label := range []string{"外观模式", "字号", "字体", "圆角", "疏密", "底色", "聊天背景图案", "面板材质", "等宽字连字", "预览"} {
+	for _, label := range []string{"主题与文字", "聊天宽度", "材质与预览", "外观模式", "字号", "字体", "圆角", "疏密", "底色", "聊天背景图案", "面板材质", "等宽字连字", "预览"} {
 		if !tt.HasText(label) {
 			t.Fatalf("外观页缺“%s”：%v", label, tt.Texts())
 		}
@@ -51,17 +57,22 @@ func TestShellSettingsLayoutAndCategories(t *testing.T) {
 	}
 }
 
-// H：搜索设置按分类名过滤，没结果写空态。
+// H：搜索设置做真实跨页搜索，没结果写空态。
 func TestShellSettingsSearch(t *testing.T) {
 	a := shellApp()
 	a.rail = 4
 	tt := shellTester(a, 2048, 1030)
 	click(t, tt, "搜索设置")
-	tt.Type("通")
+	tt.Type("字号")
 	tt.Frame()
-	if !hasKey(tt, categoryKey(tabNotify)) || hasKey(tt, categoryKey(tabLook)) {
-		t.Fatalf("按名字过滤：%v", tt.Texts())
+	if !hasKey(tt, "search-result-look-text") {
+		t.Fatalf("跨页搜索应命中字号：%v", tt.Texts())
 	}
+	clickKey(t, tt, "search-result-look-text")
+	if a.activeWorkbenchSettingsTab() != wbCatAppearance {
+		t.Fatalf("点搜索结果应跳到外观，实际 %q", a.activeWorkbenchSettingsTab())
+	}
+	click(t, tt, "搜索设置")
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("没有这个")
 	tt.Frame()
@@ -75,10 +86,10 @@ func TestShellSettingsNarrowLayers(t *testing.T) {
 	a := shellApp()
 	a.rail = 4
 	tt := shellTester(a, 640, 900)
-	if !hasKey(tt, "list-layer") || !tt.HasText("通知") {
+	if !hasKey(tt, "list-layer") || !tt.HasText("外观") {
 		t.Fatalf("窄窗口应先是分类层：%v", tt.Texts())
 	}
-	click(t, tt, "通知")
+	click(t, tt, "外观")
 	if hasKey(tt, "list-layer") || !tt.HasText("返回分类") {
 		t.Fatalf("点分类后应进内容层：%v", tt.Texts())
 	}
@@ -93,6 +104,7 @@ func TestShellAppearanceControlsWork(t *testing.T) {
 	st := desksettings.New(hostFixture(t).DataDir)
 	a := shellApp()
 	a.rail = 4
+	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.desktop = st
 	a.postFn = func(f func()) { f() }
 	a.initLook()
@@ -162,6 +174,7 @@ func TestShellAppearanceControlsWork(t *testing.T) {
 func TestShellAppearanceFontDropdown(t *testing.T) {
 	a := shellApp()
 	a.rail = 4
+	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.initLook()
 	tt := shellTester(a, 2048, 1030)
 	click(t, tt, "文渊圆体（默认）") // 下拉的触发钮里显示的是当前字体
@@ -195,10 +208,10 @@ func TestShellHoverBlocksStayInsideTheirColumns(t *testing.T) {
 	a.rail = 4
 	tt := shellTester(a, 2048, 1030)
 	cats := boxOf(t, tt, "sidebar")
-	for i := range settingsTabs {
-		row := boxOf(t, tt, categoryKey(i))
+	for _, d := range wbSettingsDefs {
+		row := boxOf(t, tt, "category-"+d.id)
 		if !closeTo(row.Box.X, cats.Box.X+8) || !closeTo(row.Box.W, cats.Box.W-16) {
-			t.Fatalf("分类行 %d：x=%v 宽=%v，栏 x=%v 宽=%v；应离栏边 8、宽 = 栏宽 − 16", i, row.Box.X, row.Box.W, cats.Box.X, cats.Box.W)
+			t.Fatalf("分类行 %s：x=%v 宽=%v，栏 x=%v 宽=%v；应离栏边 8、宽 = 栏宽 − 16", d.id, row.Box.X, row.Box.W, cats.Box.X, cats.Box.W)
 		}
 	}
 	nav := boxOf(t, tt, "navigation")
@@ -247,6 +260,7 @@ func TestSettingsBreakIsAThinLine(t *testing.T) {
 func TestShellTextSizeSlider(t *testing.T) {
 	a := shellApp()
 	a.rail = 4
+	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.initLook()
 	saves := 0
 	a.look.save = func(desksettings.Appearance, uint64) { saves++ }
@@ -312,6 +326,7 @@ func TestShellTextSizeSlider(t *testing.T) {
 func TestShellTextSliderDoesNotShiftWhileDragging(t *testing.T) {
 	a := shellApp()
 	a.rail = 4
+	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.initLook()
 	tt := shellTester(a, 2048, 1030)
 	slider := boxOf(t, tt, "look-text-slider")

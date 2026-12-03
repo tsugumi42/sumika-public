@@ -11,25 +11,25 @@ const (
 	MainViewWorkbench = "workbench"
 )
 
-// MainView 读桌面用哪套界面。没有这项、文件不存在，都是旧界面。
-// 值不是 legacy / workbench 时返回旧界面和错误，调用方记一行日志，不让坏值把界面切走。
+// MainView 读桌面用哪套界面。没有这项、文件不存在，都是新界面（workbench）。
+// 值不是 legacy / workbench 时返回新界面和错误，调用方记一行日志，不让坏值把界面切走。
 func (s *Store) MainView() (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m, err := s.load()
 	if err != nil {
-		return MainViewLegacy, err
+		return MainViewWorkbench, err
 	}
 	raw, ok := m[keyMainView]
 	if !ok {
-		return MainViewLegacy, nil
+		return MainViewWorkbench, nil
 	}
 	var view string
 	if err := json.Unmarshal(raw, &view); err != nil {
-		return MainViewLegacy, fmt.Errorf("%s 里的 %s 不是字符串", s.File(), keyMainView)
+		return MainViewWorkbench, fmt.Errorf("%s 里的 %s 不是字符串", s.File(), keyMainView)
 	}
 	if view != MainViewLegacy && view != MainViewWorkbench {
-		return MainViewLegacy, fmt.Errorf("%s 里的 %s 不是 %s 或 %s", s.File(), keyMainView, MainViewLegacy, MainViewWorkbench)
+		return MainViewWorkbench, fmt.Errorf("%s 里的 %s 不是 %s 或 %s", s.File(), keyMainView, MainViewLegacy, MainViewWorkbench)
 	}
 	return view, nil
 }

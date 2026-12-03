@@ -15,6 +15,7 @@ import (
 func TestForwardGroupEditSaveAndReset(t *testing.T) {
 	p := newPlatformHarness(t, 2048, 1030, false)
 	p.openLinks(t)
+	p.click(t, "进阶：发送策略、表情反馈与合并转发")
 	p.click(t, "节点名和卡片文字")
 	for _, n := range []string{"节点名（留空用她的 QQ 名字）", "卡片标题", "预览第一行", "预览第二行", "底部摘要", "插入占位符", "$标题", "$字数", "$图片数", "$UP主", "$站点", "保存合并转发"} {
 		if _, ok := p.tt.Find(n); !ok {
@@ -139,6 +140,7 @@ func TestForwardGroupScreenshots(t *testing.T) {
 func TestForwardTypingSurvivesFrames(t *testing.T) {
 	p := newPlatformHarness(t, 2048, 1030, false)
 	p.openLinks(t)
+	p.click(t, "进阶：发送策略、表情反馈与合并转发")
 	p.click(t, "节点名和卡片文字")
 	f := &p.a.linkSettings.fwd
 	r, ok := p.tt.Find("卡片标题") // 框上方的小标题；文本框就在它下面

@@ -66,6 +66,8 @@ type shell struct {
 	// 开机自动启动的读写：默认是 mygo 的（它们要等界面线程的主循环转起来，所以不能在界面线程等自己）；测试里换掉
 	openAtLogin    func() bool
 	setOpenAtLogin func(bool) error
+	loginOn        atomic.Bool // 开机自动启动的缓存，设置页每帧读它不重复碰系统注册表；托盘和设置页共用 toggleOpenAtLogin 同步更新
+	loginLoaded    atomic.Bool
 	// autostart 是正式运行时开机自启的实现（watch.go 的 useWatchedAutostart）：Run 项启动守护进程；演示、远端界面和测试是 nil
 	autostart *watchdog.Autostart
 	// beat 是写心跳的（watch.go 的 startHeartbeat）；没开时是 nil
@@ -95,8 +97,76 @@ type shell struct {
 	hostState hostState
 }
 
+// desktopToggles 把托盘菜单里的桌面开关同步给设置页（QQ 与接入）：启动后自动接收 QQ、开机自动启动。
+type desktopToggles struct {
+	autoReceive    func() (on, available bool)
+	setAutoReceive func(on bool)
+	openAtLogin    func() (on, available bool)
+	setOpenAtLogin func(on bool)
+}
+
 func newShell(a *app, opt backend.Options, demo bool) *shell {
-	return &shell{a: a, opt: opt, demo: demo, openAtLogin: mygo.App.OpenAtLogin, setOpenAtLogin: mygo.App.SetOpenAtLogin, quitApp: mygo.App.Quit}
+	s := &shell{a: a, opt: opt, demo: demo, openAtLogin: mygo.App.OpenAtLogin, setOpenAtLogin: mygo.App.SetOpenAtLogin, quitApp: mygo.App.Quit}
+	if a != nil {
+		a.deskToggles = desktopToggles{
+			autoReceive: func() (bool, bool) {
+				return s.autoRecv.Load(), !s.demo && s.settings.Load() != nil
+			},
+			setAutoReceive: func(on bool) {
+				if s.demo {
+					return
+				}
+				go s.setAutoReceive(on)
+			},
+			openAtLogin: func() (bool, bool) {
+				if s.demo || s.openAtLogin == nil || s.setOpenAtLogin == nil {
+					return false, false
+				}
+				return s.cachedOpenAtLogin(), true
+			},
+			setOpenAtLogin: func(on bool) {
+				if s.demo || s.setOpenAtLogin == nil {
+					return
+				}
+				s.toggleOpenAtLogin(on)
+			},
+		}
+	}
+	return s
+}
+
+func (s *shell) refreshOpenAtLogin() bool {
+	if s.openAtLogin == nil {
+		return false
+	}
+	on := s.openAtLogin()
+	s.loginOn.Store(on)
+	s.loginLoaded.Store(true)
+	return on
+}
+
+func (s *shell) cachedOpenAtLogin() bool {
+	if !s.loginLoaded.Load() {
+		return s.refreshOpenAtLogin()
+	}
+	return s.loginOn.Load()
+}
+
+func (s *shell) toggleOpenAtLogin(on bool) {
+	if s.setOpenAtLogin == nil {
+		return
+	}
+	if err := s.setOpenAtLogin(on); err != nil {
+		if s.a != nil {
+			s.a.status = "改开机启动失败：" + err.Error()
+		}
+		return
+	}
+	s.loginOn.Store(on)
+	s.loginLoaded.Store(true)
+	if s.a != nil {
+		s.a.post(func() {})
+	}
 }
 
 // fitWindow 把默认窗口大小缩进屏幕可用区：四周留一点，别贴满。
@@ -370,10 +440,8 @@ func (s *shell) menu() *mygo.Menu {
 	}
 	// 开机启动默认不勾（ADR-209）；只有用户点了才写系统设置
 	items = append(items,
-		&mygo.MenuItem{Label: "开机自动启动", Type: mygo.MenuItemCheckbox, Checked: s.openAtLogin(), Click: func(it *mygo.MenuItem, _ *mygo.Window) {
-			if err := s.setOpenAtLogin(it.Checked); err != nil {
-				s.a.status = "改开机启动失败：" + err.Error()
-			}
+		&mygo.MenuItem{Label: "开机自动启动", Type: mygo.MenuItemCheckbox, Checked: s.refreshOpenAtLogin(), Click: func(it *mygo.MenuItem, _ *mygo.Window) {
+			s.toggleOpenAtLogin(it.Checked)
 		}},
 		mygo.Separator(),
 		&mygo.MenuItem{Label: "退出 Sumika（后台和界面一起退出）", Click: func(*mygo.MenuItem, *mygo.Window) { s.quitApp() }},
