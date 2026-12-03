@@ -21,9 +21,7 @@ type Kit struct {
 	Wall      chatui.Wallpaper // 聊天区背景图案：只给一个元素用
 	Win       *WindowControls  // 自己画的窗口按钮；没有真窗口时为 nil
 	menuTheme ui.Theme
-	anchors   map[string]*ui.Handle        // 下拉入口：面板跟它同宽
-	searches  map[string]*ui.Handle        // 带搜索下拉的搜索框
-	ddUp      map[string]bool              // 下拉朝上长（下面放不下），收起时定，长的过程中不变
+	choices   map[string]*choiceState      // 下拉族（Dropdown、Picker、RemotePicker）各自的记忆，按键记
 	waits     map[string]*searchWait       // 防抖搜索框
 	steppers  map[string]*stepperState     // 加减框的文字草稿
 	sliders   map[string]*sliderState      // 滑块拖动时的本地预览草稿（CommitOnRelease）

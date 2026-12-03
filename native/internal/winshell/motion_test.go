@@ -190,7 +190,7 @@ func TestDropdownPopMotion(t *testing.T) {
 		step(tt, 40*time.Millisecond)
 		_, still := tt.Find("宋体")
 		if reduce == still {
-			t.Errorf("reduce=%v 收起 40 毫秒后选项在不在：%v（减少动态应直接收回，否则还在缩）", reduce, still)
+			t.Errorf("reduce=%v 收起 40 毫秒后选项在不在：%v（减少动态应直接收回，否则还在淡出）", reduce, still)
 		}
 		settle(tt)
 		if got := lum(tt.Image().RGBAAt(int(rEnd.X)-3, int(rEnd.Y+rEnd.H/2))); got != 0 {

@@ -67,7 +67,7 @@ func edgesMatch(pn, tr ui.Rect) bool {
 }
 
 // 展开是入口自己在长：每一帧面板的上、左、右三条边都和入口重合，高度只增不减、不过冲，最后长到放得下全部选项；
-// 收起时反着缩回入口的大小，放完以后画面和没展开前一样。
+// 收起时面板原样淡出（高度不缩、三条边仍和入口重合，2026-12-03 起），放完以后画面和没展开前一样。
 func TestDropdownGrowsAndShrinksInPlace(t *testing.T) {
 	r := newDDRig(t, false, 0, []string{"甲", "乙", "丙"}, 400)
 	g := r.k.G

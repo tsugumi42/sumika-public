@@ -230,7 +230,8 @@ var (
 	StatusTransition = mo.status
 	ContentFadeAnim  = mo.contentFade
 	DropdownGrow     = mo.ddGrow
-	DropdownShrink   = mo.ddShrink
+	DropdownFade     = mo.ddFade
+	DropdownExit     = mo.ddExit
 )
 
 // popTransition 是进出场用同一个起点的 Transition：in 进、out 出。

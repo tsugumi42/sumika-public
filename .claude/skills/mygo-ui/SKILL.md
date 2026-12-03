@@ -50,7 +50,7 @@ description: 写、改或审查 Sumika native/ 的 mygo 界面时使用；先读
 | 2～4 个互斥选项，名字短 | 分段 | `winshell.Segment` | 下拉 |
 | 2～3 个互斥选项，每个要一句后果说明 | 选项卡片 | 缺 | 分段加一大段说明 |
 | 5 个以上互斥选项 | 下拉 | `winshell.Dropdown` | 一排单选 |
-| 选项很多或要搜（模型、字体、群） | 带搜索的下拉 | `winshell.Picker`、`winshell.RemotePicker` | 长下拉 |
+| 选项很多或要搜（模型、字体、群） | 带搜索的下拉：和下拉同一个控件，搜索就在入口那一格里打 | `winshell.Picker`、`winshell.RemotePicker` | 长下拉；面板里另放搜索框 |
 | 小范围整数，常微调 | 加减框 | `winshell.Stepper`（规则用 `winshell.StepperSpec`） | 滑块 |
 | 连续量 / 有界带单位数值 / 有序档位 | 单位吸附滑块（`CommitOnRelease` 防拖动刷写） | `winshell.SliderControl`、`winshell.SliderRowUnit`、`winshell.SliderRow` | 为单个数值弹窗或做无谓下拉 |
 | 大范围的数（字节、token、毫秒） | 数字输入带单位 | `winshell.NumberField`（单位换算缺） | 让人填毫秒和字节 |
@@ -80,7 +80,7 @@ description: 写、改或审查 Sumika native/ 的 mygo 界面时使用；先读
 - **2～4 项互斥**：优先 `winshell.Segment` / `winshell.SegmentWith`（`Fit: true` 防长中文截断），不用下拉。
 - **有界带单位数值 / 有序档位**（条数、MB、秒、小时、百分比、思考深度）：用 `winshell.SliderControl` / `winshell.SliderRowUnit` 配 `winshell.SliderSpec`（`Step` 或 `Stops` 吸附 + `Unit` / `Format` + `CommitOnRelease`），一步直达，不做下拉或弹窗。
 - **精确整数 / 含 0 不限**：用行内 `winshell.Stepper`；短文本/ID 用行内 `winshell.TextField`（回车或失焦保存）。**严禁为单个数值或短文本弹模态框。**
-- **5+ 项或需搜索**（模型、城市、多字体）：用 `winshell.Picker` / `winshell.RemotePicker`。
+- **5+ 项或需搜索**（模型、城市、多字体）：用 `winshell.Picker` / `winshell.RemotePicker`。它们和 `winshell.Dropdown` 是同一族（`choice.go`）：收起时入口一模一样，展开时入口那一格就是输入框（打开即聚焦，直接打字筛选），面板、选项行、对勾、滚动条通道和收起淡出共用一套；不要在弹出面板里另放搜索框。
 - **精简文案与层级**：标题自解释时说明留空，仅在有副作用或非直觉规则时补一行 ≤15 字短提示；单位与范围进控件读数槽，不写进标题括号。
 
 ## 页面蓝图（动手前填）
