@@ -130,7 +130,7 @@ func (a *app) linkForwardPage(c *ui.Context, e config.LinkExpand) {
 func (a *app) linkForwardBody(c *ui.Context, f *linkForwardState) {
 	s := &a.linkSettings
 	errs, bad := f.errors()
-	a.modelNote(c, "节点名留空用她的 QQ 名字，头像永远是她自己的。卡片文字留空用 QQ 默认；字段取不到整项退回默认，太长自动加省略号。", false)
+	a.modelNote(c, "留空均使用默认样式，超长自动省略", false)
 	a.modelNote(c, "节点名（留空用她的 QQ 名字）", false)
 	a.settingsTextArea(c, "fwd-name", &f.name, "节点名（留空用她的 QQ 名字）", 1, 1)
 	if errs[0] != "" {
@@ -157,7 +157,6 @@ func (a *app) linkForwardBody(c *ui.Context, f *linkForwardState) {
 	})
 	a.settingsHeading(c, "预览（示例数据）")
 	a.linkForwardCard(c, f)
-	a.modelNote(c, "这是示例内容，节点名按设置；留空时发出去是她的 QQ 名字。卡片文字超出 QQ 的显示宽度会被截断。", false)
 	ui.Row(c.Key("fwd-actions")).Gap(8).Children(func() {
 		a.settingsButton(c, "fwd-save", "保存合并转发", true, s.busy || bad, func() {
 			f.dirty = false

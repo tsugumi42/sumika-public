@@ -384,31 +384,37 @@ func (s *modelPageState) modelMenuItems(current string, pick func(id string) fun
 	return items
 }
 
-// modelThinkingDropdown 是思考深度：选项少，普通下拉就够。
-func (a *app) modelThinkingDropdown(c *ui.Context, k *winshell.Kit, title string, target modelTarget, id string) {
+// modelThinkingStops 是按场合思考 7 档的离散滑块刻度。
+var modelThinkingStops = []float64{0, 1, 2, 3, 4, 5, 6}
+
+// modelThinkingSlider 是思考深度：7 档有序强度，用带刻度的行内吸附滑块（关 / 最低 / 低 / 中 / 高 / 很高 / 最高），一步直达不再弹下拉。
+func (a *app) modelThinkingSlider(c *ui.Context, k *winshell.Kit, title string, target modelTarget, id string) {
 	s := &a.models
-	if s.pickers == nil {
-		s.pickers = map[modelTarget]*modelPickerState{}
-	}
-	st := s.pickers[target]
-	if st == nil {
-		st = &modelPickerState{}
-		s.pickers[target] = st
-	}
-	current := -1
-	names := make([]string, len(modelThinking))
+	current := 0
 	for i, level := range modelThinking {
-		names[i] = level.Title
 		if level.ID == id {
 			current = i
+			break
 		}
 	}
 	key := fmt.Sprint("model-thinking-", target.field)
 	k.Row(c, key+"-row", title, "", func() {
-		k.Dropdown(c, key, title, &st.open, current, names, func(i int) {
-			value := modelThinking[i].ID
-			a.modelJob(target, &api.ModelSettingsChange{Field: target.field, String: &value}, false)
-		}, nil)
+		k.SliderControl(c, key, title, float64(current), winshell.SliderSpec{
+			Stops:           modelThinkingStops,
+			Ticks:           true,
+			CommitOnRelease: true,
+			Disabled:        s.busy,
+			Format: func(v float64) string {
+				idx := max(0, min(len(modelThinking)-1, int(math.Round(v))))
+				return modelThinking[idx].Title
+			},
+		}, func(v float64) {
+			idx := max(0, min(len(modelThinking)-1, int(math.Round(v))))
+			value := modelThinking[idx].ID
+			if value != id && !s.busy {
+				a.modelJob(target, &api.ModelSettingsChange{Field: target.field, String: &value}, false)
+			}
+		})
 	})
 	a.modelNote(c, s.reason(target), false)
 	a.modelNote(c, s.notes[target], true)
@@ -429,7 +435,7 @@ func (a *app) modelThinkingRow(c *ui.Context, title string, field config.ModelFi
 		}
 	}
 	if k := a.settingsKit(); k != nil {
-		a.modelThinkingDropdown(c, k, title, target, id)
+		a.modelThinkingSlider(c, k, title, target, id)
 		return
 	}
 	a.modelRow(c, title, label, target, false, func() {

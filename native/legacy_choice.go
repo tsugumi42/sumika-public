@@ -83,7 +83,7 @@ func (a *app) settingsOneOfHint(c *ui.Context, key, title, hint string, labels, 
 	if k := a.settingsKit(); k != nil {
 		k.Row(c, key+"-row", title, hint, func() {
 			v := max(sel, 0)
-			if k.Segment(c, key, &v, labels) && !disabled {
+			if k.SegmentWith(c, key, &v, labels, winshell.SegmentOptions{Fit: true}) && !disabled {
 				onChange(v)
 			}
 		})

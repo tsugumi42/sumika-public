@@ -133,9 +133,9 @@ func (a *app) linkPlatformsPage(c *ui.Context, k *winshell.Kit, e config.LinkExp
 	if s.platOpen == nil {
 		s.platOpen = map[string]bool{}
 	}
-	a.modelNote(c, "关掉的网站或页面类型不会自动展开，不影响给她看。", false)
+	a.modelNote(c, "关闭后仅停用自动展开，不影响给她看", false)
 	ui.Row(c.Key("link-site-filter-row")).FillWidth().Gap(k.G.SpaceSmall).AlignItems(ui.Center).Children(func() {
-		k.SearchField(c, "link-site-filter", &s.siteFilter, "筛选网站或页面类型（如 B站、X、Pixiv）", nil).Grow(1)
+		k.SearchField(c, "link-site-filter", &s.siteFilter, "筛选网站（如 B站、X、Pixiv）", nil).Grow(1)
 		if strings.TrimSpace(s.siteFilter) != "" {
 			k.FieldButton(c, "link-site-filter-clear", "清空", false, false, func() { s.siteFilter = "" })
 		}
@@ -202,11 +202,11 @@ func (a *app) linkTranslateRow(c *ui.Context, k *winshell.Kit, e config.LinkExpa
 func imageModeHint(mode string) string {
 	switch mode {
 	case config.ImageModeRotate:
-		return "图先转 180° 直接发；不成再试合并转发里转图，都不行才发文字。动图、视频不转。"
+		return "图先转 180° 直接发，动图与视频不转"
 	case config.ImageModeForward:
-		return "图先放进合并转发并转 180° 再发；不成才发文字。动图、视频不转。"
+		return "合并转发内转 180° 发送，动图与视频不转"
 	}
-	return "图先照原样发；被拒或查实没发出去，再依次试转 180° 直接发、合并转发里转图，最后才发文字。"
+	return "先发原图，被拒时自动尝试转图"
 }
 
 func (a *app) linkKindRow(c *ui.Context, k *winshell.Kit, e config.LinkExpand, p linktemplate.CatalogPlatform, kind linktemplate.CatalogKind, platformOn bool) {
@@ -288,7 +288,7 @@ func (a *app) linkKindPanel(c *ui.Context, k *winshell.Kit, e config.LinkExpand,
 			if sel < 0 {
 				v = len(styles)
 			}
-			if k.Segment(c, "style-"+site.Key, &v, labels) && v >= 0 && v < len(styles) && !s.busy {
+			if k.SegmentWith(c, "style-"+site.Key, &v, labels, winshell.SegmentOptions{Fit: true}) && v >= 0 && v < len(styles) && !s.busy {
 				ask := site.Key + "/" + styles[v].ID
 				if sel < 0 && s.styleAsk != ask {
 					s.styleAsk = ask // 现在是自定义模板：第一次点只提醒，再点一次才替换
@@ -327,7 +327,7 @@ func (a *app) linkTemplateEditor(c *ui.Context, k *winshell.Kit, e config.LinkEx
 	if s.tplKey != site.Key && s.tplKey != site.Key+"-forward" {
 		a.linkLoadTemplate(e, site.Key) // 面板是别处打开的，缓冲区还是上一个站点的
 	}
-	k.DisclosureRow(c, "tpl-adv-"+site.Key, "通配符模板", "高级：自己排版，改完实时预览", s.tplOpen, false, func() { s.tplOpen = !s.tplOpen }, nil)
+	k.DisclosureRow(c, "tpl-adv-"+site.Key, "通配符模板", "自定义排版与实时预览", s.tplOpen, false, func() { s.tplOpen = !s.tplOpen }, nil)
 	// 展开收起：高度弹簧加淡变；外面是 linkKindPanel 那一列，间距 SpaceSmall
 	k.Disclose(c, "tpl-adv-body-"+site.Key, s.tplOpen, k.G.SpaceSmall, func() { a.linkTemplateBody(c, k, e, site) })
 }
@@ -340,7 +340,7 @@ func (a *app) linkTemplateBody(c *ui.Context, k *winshell.Kit, e config.LinkExpa
 		if s.tplForward {
 			which = 1
 		}
-		if k.Segment(c, "tpl-which-"+site.Key, &which, []string{"消息模板", "合并转发里的模板"}) {
+		if k.SegmentWith(c, "tpl-which-"+site.Key, &which, []string{"消息模板", "合并转发里的模板"}, winshell.SegmentOptions{Fit: true}) {
 			s.tplForward = which == 1
 			a.linkLoadTemplate(e, site.Key)
 		}
@@ -372,7 +372,7 @@ func (a *app) linkTemplateBody(c *ui.Context, k *winshell.Kit, e config.LinkExpa
 			ui.Text(c.Key("preview-"+site.Key), text).Wrap().Selectable()
 		}
 	}
-	a.modelNote(c, "图片类写成 [封面] 之类的方块；$分段 另起一条消息，$合并转发 之后进合并转发，$节点 换下一个节点。", false)
+	a.modelNote(c, "可用 $分段、$合并转发、$节点 控制结构", false)
 	ui.Row(c.Key("tpl-actions-" + site.Key)).Gap(8).Children(func() {
 		a.settingsButton(c, "tpl-save-"+site.Key, "保存模板", true, s.busy || perr != nil, func() {
 			text := s.tpl

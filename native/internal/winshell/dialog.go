@@ -93,23 +93,16 @@ func (k *Kit) ActionDialog(c *ui.Context, key string, open *bool, sp DialogSpec,
 	})
 }
 
-// dialogMorph 是一个对话框的展开收起（主人 2026-11-15“对话框”这批，照 Fluid MorphDialog）：
-// 打开时从打开它的那颗按钮长出来（一秒内按下过的 Kit 按钮；没有就是从面板中间），关掉时缩回去。
-// 关掉以后对话框还多画一小段（closing），这段里整块不收点击、焦点和按键，缩完才真的拿掉。
+// dialogMorph 管理对话框的进出场过渡：
+// 使用克制的淡入淡出 + 轻幅位移与微缩放（不过冲、不裁剪、不从随机按钮飞入），
+// 关闭后保留短暂退场帧，期间屏蔽点击、焦点和按键，收完后移除。
 type dialogMorph struct {
-	from    ui.Rect   // 打开它的按钮（窗口坐标）；W 为 0 时从面板中间长出来
-	at      time.Time // 打开的时刻
 	closing bool
-	done    bool // 缩完了：下一帧不再画
+	done    bool // 退场完成：下一帧不再绘制
 }
 
-// dialogFrom 是面板长出来的起点：按钮的框；没有按钮时是面板中间九成大小的一块（只是轻轻放大，不飞）。
-func dialogFrom(from, r ui.Rect) ui.Rect {
-	if from.W > 0 && from.H > 0 {
-		return from
-	}
-	return ui.Rect{X: r.X + r.W*.05, Y: r.Y + r.H*.05, W: r.W * .9, H: r.H * .9}
-}
+// dialogEnterScale 是对话框进场起始的轻微缩放比：保持克制，不产生夸张弹跳或裁剪变形。
+const dialogEnterScale float32 = .97
 
 func lerp(a, b, t float32) float32 { return a + (b-a)*t }
 
@@ -121,62 +114,53 @@ func (k *Kit) dialogShell(c *ui.Context, open *bool, locked bool, title, closeLa
 	st := k.dialogs[open]
 	switch {
 	case *open && (st == nil || st.done):
-		st = &dialogMorph{at: c.Now()}
+		st = &dialogMorph{}
 		k.dialogs[open] = st
 	case *open:
-		st.closing = false // 收到一半又打开：从当时的样子接着长回去
+		st.closing = false // 退场到一半又打开：平滑回到展开态
 	case st == nil || st.done:
 		delete(k.dialogs, open)
 		return
 	default:
 		st.closing = true
 	}
-	// 起点：打开前一秒内按下、点到的那颗 Kit 按钮。对话框可能比按钮先建（同一帧里按钮还没记下），所以打开后 0.1 秒内还没起点就再取一次
-	if st.from.W == 0 && !k.lastPressAt.IsZero() && k.lastPressAt.After(st.at.Add(-time.Second)) && c.Now().Sub(st.at) < 100*time.Millisecond {
-		st.from, k.lastPressAt = k.lastPress, time.Time{}
-	}
 	show := true
 	ui.DialogBase(c, &show, func(backdrop ui.Element, panel ui.Element) {
 		panel.Width(width).Padding(g.SpacePanel).Gap(g.SpacePanel).Radius(g.RadiusPanel)
 		k.FloatPanel(panel)
-		// 两根通道：morph 是位置和露出来的大小（“柔和”弹簧，减少动态效果时直接到位），fade 是遮罩和面板的透明度（时长淡变，减少动态照常）
+		// 两根通道：morph 控制轻幅位移和微缩放（“利落”临界阻尼弹簧，不过冲；减少动态效果时直接到位），
+		// fade 控制遮罩和面板透明度（时长淡变，减少动态效果时照常淡变）。
 		seen := ui.Local(panel, "morph-seen", func() bool { return false })
 		if !*seen {
 			*seen = true
 			panel.Jump("morph", 0)
 			panel.Jump("fade", 0)
 		}
-		target, fadeFor, spring := float32(1), slowDur(k.T.D.Motion.MotionDialogIn), k.soft()
+		target, fadeFor := float32(1), slowDur(k.T.D.Motion.MotionDialogIn)
 		if st.closing {
-			target, fadeFor, spring = 0, slowDur(k.T.D.Motion.MotionDialogOut), k.firm() // 退场用“利落”：不回弹、快一点
+			target, fadeFor = 0, slowDur(k.T.D.Motion.MotionDialogOut)
 		}
 		reduce := c.Preferences().ReduceMotion
-		v := panel.AnimateTo("morph", target, ui.Animation{Spring: spring})
+		v := max(0, min(1, panel.AnimateTo("morph", target, ui.Animation{Spring: k.firm()})))
 		f := max(0, min(1, panel.AnimateTo("fade", target, ui.Animation{Duration: fadeFor, Ease: ui.EaseOut, NonMotion: true})))
 		scrim, op := f, f
 		if st.closing && !reduce {
-			// 收起时跟着收的进度走：遮罩一路变亮，面板缩到快贴着按钮才淡掉。单用 160 毫秒的淡出，人还没缩回去就看不见了，像飘走
-			scrim, op = max(0, min(1, v)), max(0, min(1, v*4))
-			f = op
+			scrim = max(0, min(1, min(v, f)))
 		}
 		backdrop.Background(p.Ink.Alpha(ScrimAlpha * scrim))
 		if op < 1 {
 			panel.Opacity(op)
 		}
-		// 面板在布局里一直是全尺寸、在正中；露出来的那块从按钮的框走到面板的框：整块平移到那块的中心，四边按大小裁，里面的字不缩放
 		if r := panel.Bounds(); v != 1 && r.W > 0 && !reduce {
-			s := dialogFrom(st.from, r)
-			w, h := lerp(s.W, r.W, v), lerp(s.H, r.H, v)
-			cx, cy := lerp(s.X+s.W/2, r.X+r.W/2, v), lerp(s.Y+s.H/2, r.Y+r.H/2, v)
-			ix, iy := max(0, (r.W-w)/2), max(0, (r.H-h)/2)
-			radius := lerp(min(s.W, s.H)/2, g.RadiusPanel, max(0, min(v, 1)))
-			panel.Translate(cx-(r.X+r.W/2), cy-(r.Y+r.H/2)).ClipInset(iy, ix, iy, ix, radius)
+			travel := g.SpaceMedium
+			sc := lerp(dialogEnterScale, 1, v)
+			panel.TransformOrigin(.5, .5).Translate(0, -travel*(1-v)).Scale(sc, sc)
 		}
 		if st.closing {
-			panel.Disabled(true).DimDisabled(false) // 缩回去的这段不收点击、焦点和按键（Esc、回车）
+			panel.Disabled(true).DimDisabled(false) // 退场期间不收点击、焦点和按键（Esc、回车）
 			if v <= .001 && f <= .001 {
 				st.done = true
-				c.After(time.Millisecond) // 要下一帧把它拿掉
+				c.After(time.Millisecond) // 下一帧彻底移除
 			}
 		}
 

@@ -276,22 +276,33 @@ func (a *app) wbAppearance(c *ui.Context, kit *winshell.Kit) {
 				a.persistLook()
 			}
 			a.wbFontRow(c, kit)
-			changed = kit.SliderRow(c, "look-radius", "圆角", &w.look.Radius, chatui.RadiusMin, chatui.RadiusMax, 1) || changed
+			kit.Row(c, "look-radius-row", "圆角", "", func() {
+				kit.SliderControl(c, "look-radius", "圆角", float64(w.look.Radius), winshell.SliderSpec{
+					Min: float64(chatui.RadiusMin), Max: float64(chatui.RadiusMax), Step: 1, Unit: "px", Width: g.ControlWide,
+				}, func(v float64) {
+					w.look.Radius = float32(v)
+					changed = true
+				})
+			})
 			changed = kit.SliderRow(c, "look-density", "疏密", &w.look.Density, chatui.DensityMin, chatui.DensityMax, 0.5) || changed
 		})
 	})
 
 	kit.SettingGroup(c, "look-group-width", "聊天宽度", func() {
 		wbCardBody(c, kit, "look-width-body", func() {
-			for i, row := range []struct{ key, label string }{{"look-width-private", "私聊区宽度（%）"}, {"look-width-group", "群聊区宽度（%）"}} {
+			for i, row := range []struct{ key, label string }{{"look-width-private", "私聊区宽度"}, {"look-width-group", "群聊区宽度"}} {
 				v := w.widthPct[i]
 				if v == 0 {
 					v = 100
 				}
-				if kit.SliderRow(c, row.key, row.label, &v, 40, 100, 5) {
-					w.widthPct[i] = v
-					changed = true
-				}
+				kit.Row(c, row.key+"-row", row.label, "", func() {
+					kit.SliderControl(c, row.key, row.label, float64(v), winshell.SliderSpec{
+						Min: 40, Max: 100, Step: 5, Unit: "%", Ticks: true, Width: g.ControlWide,
+					}, func(nv float64) {
+						w.widthPct[i] = float32(nv)
+						changed = true
+					})
+				})
 			}
 		})
 	})
@@ -313,7 +324,7 @@ func (a *app) wbAppearance(c *ui.Context, kit *winshell.Kit) {
 				changed = changed || before != w.look.Wallpaper
 			})
 			materialIdx := panelMaterialIndex(w.material)
-			kit.Row(c, "look-material-row", "面板材质", "标题栏、输入框浮在消息上的样子；系统开了降低透明度就用实色", func() {
+			kit.Row(c, "look-material-row", "面板材质", "浮层标题栏与输入框材质", func() {
 				control("look-material-box", func() {
 					if kit.Segment(c, "look-material", &materialIdx, panelMaterialLabels) {
 						a.setPanelMaterial(panelMaterialNames[materialIdx])

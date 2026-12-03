@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"sumika-native/internal/freeapi"
 	"sumika-native/internal/loadstate"
 	"sumika-native/internal/loadui"
+	"sumika-native/internal/winshell"
 )
 
 // 设置 → 插件 → “免费接口”分组（规格-免费接口 第七节）：每类每家的状态、成功率、今日用量，置顶、关闭、立即检测，
@@ -179,15 +181,64 @@ func (a *app) pageFreeAPI(c *ui.Context) {
 func (a *app) freeAPIBody(c *ui.Context, lv loadstate.View) {
 	s := &a.linkSettings.free
 	v := s.view
+	k := a.settingsKit()
 	a.settingsHeading(c, "检测")
 	a.settingsToggle(c, "free-probe-on", "定期检测接口", v.ProbeEnabled, s.busy, func(b bool) { a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPIProbeOn, Bool: b}) })
-	a.freeEdit(c, "检测间隔（小时，1～48）", strconv.Itoa(v.ProbeHours), api.FreeAPIAction{Kind: api.FreeAPIProbeHours, Int: v.ProbeHours})
+	if k != nil {
+		stops := sliderStopsWith([]float64{1, 2, 3, 6, 12, 24, 48}, float64(v.ProbeHours))
+		k.SliderRowUnit(c, "free-probe-hours", "检测间隔", float64(v.ProbeHours), winshell.SliderSpec{
+			Stops:           stops,
+			Unit:            "小时",
+			Ticks:           true,
+			CommitOnRelease: true,
+			Disabled:        s.busy,
+		}, func(nv float64) {
+			n := max(config.FreeAPIMinProbeHours, min(config.FreeAPIMaxProbeHours, int(math.Round(nv))))
+			if n != v.ProbeHours && !s.busy {
+				a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPIProbeHours, Int: n})
+			}
+		})
+	} else {
+		a.freeEdit(c, "检测间隔（小时，1～48）", strconv.Itoa(v.ProbeHours), api.FreeAPIAction{Kind: api.FreeAPIProbeHours, Int: v.ProbeHours})
+	}
 	a.settingsRow(c, "立即检测全部", settings.ButtonOptions{Disabled: s.busy, OnActivate: func() { a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPIProbe}) }})
-	a.settingsBreak(c, "检测只带固定参数，不带你的地点；最近有成功调用的接口会跳过。")
-	a.settingsHeading(c, "次数（0 不限，主人不计）")
-	for _, l := range v.Limits {
-		a.freeEdit(c, l.Name+"每人每天", fmt.Sprintf("%d 次 · 今天共 %d 次", l.PerActorDaily, l.UsedToday), api.FreeAPIAction{Kind: api.FreeAPILimit, Tool: l.Tool, Field: "actor", Int: l.PerActorDaily})
-		a.freeEdit(c, l.Name+"每群每小时", fmt.Sprintf("%d 次", l.PerConversationHourly), api.FreeAPIAction{Kind: api.FreeAPILimit, Tool: l.Tool, Field: "conversation", Int: l.PerConversationHourly})
+	if k != nil {
+		a.settingsBreak(c, "固定参数探测，跳过近期可用接口")
+		a.settingsHeading(c, "调用限额（主人不计）")
+		for _, l := range v.Limits {
+			l := l
+			dailyHint := ""
+			if l.UsedToday > 0 {
+				dailyHint = fmt.Sprintf("今日已用 %d 次", l.UsedToday)
+			}
+			k.Row(c, "free-limit-actor-"+l.Tool, l.Name+"每人每天", dailyHint, func() {
+				k.Stepper(c, "free-limit-actor-step-"+l.Tool, l.Name+"每人每天", float64(l.PerActorDaily), winshell.StepperSpec{
+					Min: 1, Max: 100000, Step: 5, AllowZero: true, ZeroLabel: "不限", Unit: "次", Disabled: s.busy,
+				}, func(nv float64) {
+					n := max(0, min(100000, int(math.Round(nv))))
+					if n != l.PerActorDaily && !s.busy {
+						a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPILimit, Tool: l.Tool, Field: "actor", Int: n})
+					}
+				})
+			})
+			k.Row(c, "free-limit-conv-"+l.Tool, l.Name+"每群每小时", "", func() {
+				k.Stepper(c, "free-limit-conv-step-"+l.Tool, l.Name+"每群每小时", float64(l.PerConversationHourly), winshell.StepperSpec{
+					Min: 1, Max: 100000, Step: 5, AllowZero: true, ZeroLabel: "不限", Unit: "次", Disabled: s.busy,
+				}, func(nv float64) {
+					n := max(0, min(100000, int(math.Round(nv))))
+					if n != l.PerConversationHourly && !s.busy {
+						a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPILimit, Tool: l.Tool, Field: "conversation", Int: n})
+					}
+				})
+			})
+		}
+	} else {
+		a.settingsBreak(c, "检测只带固定参数，不带你的地点；最近有成功调用的接口会跳过。")
+		a.settingsHeading(c, "次数（0 不限，主人不计）")
+		for _, l := range v.Limits {
+			a.freeEdit(c, l.Name+"每人每天", fmt.Sprintf("%d 次 · 今天共 %d 次", l.PerActorDaily, l.UsedToday), api.FreeAPIAction{Kind: api.FreeAPILimit, Tool: l.Tool, Field: "actor", Int: l.PerActorDaily})
+			a.freeEdit(c, l.Name+"每群每小时", fmt.Sprintf("%d 次", l.PerConversationHourly), api.FreeAPIAction{Kind: api.FreeAPILimit, Tool: l.Tool, Field: "conversation", Int: l.PerConversationHourly})
+		}
 	}
 	for _, cat := range v.Categories {
 		a.settingsHeading(c, cat.Name)

@@ -209,18 +209,55 @@ func (k *Kit) dropdownTrigger(c *ui.Context, key, label, value string, m ui.Menu
 	}
 	trigger.Children(func() {
 		ui.Text(c, value).FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).SingleLine().Grow(1).MinWidth(0)
-		ui.Icon(c, chatui.Icon("down", false)).Size(g.IconSmall, g.IconSmall).Rotate(turn)
+		ui.Icon(c, chatui.Icon("down", false)).Size(g.IconSmall, g.IconSmall).Shrink(0).Rotate(turn)
 	})
 	k.surface(c, trigger, key, "choice", g.Pill(g.RowHeight), g.FieldInset)
 	return anchor
 }
 
-// dropdownPanel 是下拉面板的外壳：和入口同宽（主人 2026-11-09）；会滚动时右边留出滚动条的位置，不压着选项。
+// scrollbarGutter 是滚动容器里为竖向滚动条留出的右侧空位（轨道宽 + 呼吸缝），避免滚动条压住选项高亮底、勾选图标或右对齐文字。
+func (k *Kit) scrollbarGutter() float32 {
+	st := ui.ScrollbarStyle{}.Resolve(&k.Theme)
+	return st.TrackWidth + k.G.SpaceMicro
+}
+
+// scrollListBody 在 ui.Scroll 内部排内容：需要滚动时在右侧显式留出滚动条通道，四边 padding 保持同档且选项永不与滚动条重叠。
+func (k *Kit) scrollListBody(c *ui.Context, key string, scrolls bool, items func()) {
+	g := k.G
+	if scrolls {
+		ui.Row(c.Key(key + "-body")).FillWidth().Children(func() {
+			ui.Column(c.Key(key + "-items")).Grow(1).MinWidth(0).Gap(g.SpaceTight).Children(items)
+			ui.Box(c.Key(key + "-gutter")).Width(k.scrollbarGutter()).Shrink(0).PassThrough()
+		})
+		return
+	}
+	ui.Column(c.Key(key + "-items")).FillWidth().Gap(g.SpaceTight).Children(items)
+}
+
+// dropdownFitWidth 计算下拉入口和弹出面板展示全部候选项所需的自然最小宽度，避免选短字时入口过窄、打开后截断较长候选项。
+func (k *Kit) dropdownFitWidth(items []string, scrolls bool) float32 {
+	g := k.G
+	var maxText float32
+	for _, it := range items {
+		if w := labelWidth(it, g.LabelSize); w > maxText {
+			maxText = w
+		}
+	}
+	maxText += g.SpaceTight
+	trigNeed := 2*g.FieldInset + maxText + g.SpaceSmall + g.IconSmall
+	popNeed := 2*g.SpaceTight + 2*g.ControlInset + maxText
+	if scrolls {
+		popNeed += k.scrollbarGutter()
+	}
+	return min(max(trigNeed, popNeed, g.HitRegular*2), g.ControlWide)
+}
+
+// dropdownPanel 是下拉面板的外壳：和入口同宽（主人 2026-11-09）。
 func (k *Kit) dropdownPanel(c *ui.Context, panel ui.Element, anchor *ui.Handle, scrolls bool) {
 	g := k.G
 	right := g.SpaceTight
 	if scrolls {
-		right += g.SpaceSmall
+		right += k.scrollbarGutter()
 	}
 	panel.Padding(g.SpaceTight, right, g.SpaceTight, g.SpaceTight).Radius(g.RadiusControl)
 	k.FloatMenu(c, panel)
@@ -251,15 +288,20 @@ func (k *Kit) Picker(c *ui.Context, key, label, value string, open *bool, query 
 	m.Popup(func(panel ui.Element) {
 		shown := filterMenuItems(items, *query)
 		k.dropdownPanel(c, panel, anchor, false)
-		panel.Gap(g.SpaceTight)
+		panel.Gap(g.SpaceTight).Scrollbars(false)
 		k.surface(c, panel, key+"-popup", "choice-popup", g.RadiusControl, g.SpaceTight)
 		k.searchShaped(c, key+"-search", query, hint, search, g.RowHeight, g.FieldInset).FillWidth().Shrink(0)
-		list := ui.Scroll(c.Key(key + "-list")).FillWidth().MaxHeight(g.HitSmall * dropdownRows).Gap(g.SpaceTight)
+		maxListH := g.HitSmall*dropdownRows + g.SpaceTight*max(dropdownRows-1, 0)
+		list := ui.Scroll(c.Key(key + "-list")).FillWidth().MaxHeight(maxListH)
+		ch := k.menuContentHeight(shown)
+		scrolls := ch > maxListH+.5 || (list.Bounds().H > 0 && ch > list.Bounds().H+.5)
 		list.Children(func() {
-			if len(shown) == 0 {
-				ui.Text(c.Key(key+"-empty"), "没有匹配的选项").FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).TextColor(p.Muted).Padding(g.ControlInset)
-			}
-			k.menuItems(c, m, key, shown)
+			k.scrollListBody(c, key+"-list", scrolls, func() {
+				if len(shown) == 0 {
+					ui.Text(c.Key(key+"-empty"), "没有匹配的选项").FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).TextColor(p.Muted).Padding(g.ControlInset)
+				}
+				k.menuItems(c, m, key, shown)
+			})
 		})
 	})
 }
@@ -524,7 +566,10 @@ func (k *Kit) Slider(c *ui.Context, key string, val *float64, lo, hi, step float
 	s := ui.SliderBase(c.Key(key), val, float64(lo), float64(hi)).Step(float64(step)).Label(label).Width(width).Shrink(1).MinWidth(g.HitRegular * 2).Height(h).Padding(kw / 2).Radius(h / 2)
 	acc := t.AccentOf(chatui.DefaultChar)
 	s.Draw(func(pt *ui.Painter, r ui.Rect) {
-		frac := float32((*val - float64(lo)) / float64(hi-lo))
+		frac := float32(0)
+		if hi > lo {
+			frac = max(0, min(1, float32((*val-float64(lo))/float64(hi-lo))))
+		}
 		track := 6 * t.S.Text / chatui.TextDefault
 		x0, x1 := r.X+kw/2, r.X+r.W-kw/2
 		cy := r.Y + r.H/2
@@ -532,11 +577,12 @@ func (k *Kit) Slider(c *ui.Context, key string, val *float64, lo, hi, step float
 		// 没填满的那段和滑钮的描边用控件边界色（Palette.Edge）：原来借凹块底，对底只有约 1.2:1，看不出还能拖多远（WCAG 1.4.11，2026-11-17 体检）
 		pt.Fill(ui.Rect{X: x0 - track/2, Y: cy - track/2, W: x1 - x0 + track, H: track}, k.P.Edge, track/2)
 		pt.Fill(ui.Rect{X: x0 - track/2, Y: cy - track/2, W: x - x0 + track, H: track}, acc.Base, track/2)
-		if ticks && step > 0 { // 刻度：每一档一个小点，在轨道上；圆钮盖住当前那一档
-			n := int(math.Round(float64((hi - lo) / step)))
-			for i := 0; i <= n; i++ {
-				tx := x0 + (x1-x0)*float32(i)/float32(n)
-				pt.Fill(ui.Rect{X: tx - track/4, Y: cy + track, W: track / 2, H: track}, t.C.Text3, track/4)
+		if ticks && step > 0 && hi > lo { // 刻度：每一档一个小点，在轨道上；圆钮盖住当前那一档
+			if n := int(math.Round(float64((hi - lo) / step))); n > 0 && n <= 24 {
+				for i := 0; i <= n; i++ {
+					tx := x0 + (x1-x0)*float32(i)/float32(n)
+					pt.Fill(ui.Rect{X: tx - track/4, Y: cy + track, W: track / 2, H: track}, t.C.Text3, track/4)
+				}
 			}
 		}
 		k.RaisedPaint(pt, ui.Rect{X: x - kw/2, Y: cy - kw/2, W: kw, H: kw}, kw/2)
@@ -652,6 +698,7 @@ func (k *Kit) Dropdown(c *ui.Context, key, label string, open *bool, current int
 		veil = 1
 	}
 	anchor := k.dropdownTrigger(c, key, label, cur, m, veil, turn)
+	m.Trigger.MinWidth(k.dropdownFitWidth(items, scrolls))
 	if k.ddUp == nil {
 		k.ddUp = map[string]bool{}
 	}
@@ -689,48 +736,45 @@ func (k *Kit) Dropdown(c *ui.Context, key, label string, open *bool, current int
 			}
 			row.Children(func() {
 				ui.Text(c, cur).FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).SingleLine().Grow(1).MinWidth(0)
-				ui.Icon(c, chatui.Icon("down", false)).Size(g.IconSmall, g.IconSmall).Rotate(turn)
+				ui.Icon(c, chatui.Icon("down", false)).Size(g.IconSmall, g.IconSmall).Shrink(0).Rotate(turn)
 			})
 		}
 		list := func() {
 			if rows == 0 {
 				return
 			}
-			right := g.SpaceTight
-			if scrolls {
-				right += g.SpaceSmall // 滚动条的位置，不压着选项
-			}
-			box := ui.Column(c.Key(key+"-opts")).FillWidth().Height(fullH-rowH).Shrink(0).Padding(g.SpaceTight, right, g.SpaceTight, g.SpaceTight)
+			box := ui.Column(c.Key(key + "-opts")).FillWidth().Height(fullH - rowH).Shrink(0).Padding(g.SpaceTight)
 			if grown < 1 {
 				box.Opacity(grown) // 选项的字跟着长出来慢慢显
 			}
 			box.Children(func() {
-				ui.Scroll(c.Key(key + "-list")).FillWidth().Height(listH).Shrink(0).Gap(g.SpaceTight).Children(func() {
-					for i, it := range items {
-						row := item(i)
-						if interactive { // 展开时选项一个接一个淡入（退场摆设不动）
-							k.StaggerIn(c, row, i, len(items), true)
-						}
-						// 选项的字和顶上一行入口的字左边对齐
-						row.Height(g.HitSmall).MinWidth(g.HitSmall).Padding(g.ControlInset, g.ControlInset, g.ControlInset, max(g.FieldInset+g.SpaceSmall-g.SpaceTight, g.ControlInset)).Radius(g.Inner(radius, g.SpaceTight)).TextColor(p.Ink)
-						if i == current {
-							k.selectBg(row, selTag) // 当前项和筛选片的选中同一种强调
-						} else if interactive && row.Highlighted() {
-							row.Background(p.Hover)
-						}
-						row.Children(func() {
-							t := ui.Text(c, it).FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).SingleLine()
-							if itemFont != nil { // 每一项用它自己的字体画，选之前就看得到样子
-								if f := itemFont(i); f != "" {
-									t.Font(f)
-								}
+				ui.Scroll(c.Key(key + "-list")).FillWidth().Height(listH).Shrink(0).Children(func() {
+					k.scrollListBody(c, key+"-list", scrolls, func() {
+						for i, it := range items {
+							row := item(i)
+							if interactive { // 展开时选项一个接一个淡入（退场摆设不动）
+								k.StaggerIn(c, row, i, len(items), true)
 							}
-						})
-						if interactive && row.Clicked() && i != current {
-							onChoose(i)
+							row.Height(g.HitSmall).MinWidth(g.HitSmall).Padding(g.ControlInset).Radius(g.Inner(radius, g.SpaceTight)).TextColor(p.Ink)
+							if i == current {
+								k.selectBg(row, selTag) // 当前项和筛选片的选中同一种强调
+							} else if interactive && row.Highlighted() {
+								row.Background(p.Hover)
+							}
+							row.Children(func() {
+								t := ui.Text(c, it).FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).SingleLine().Grow(1).MinWidth(0)
+								if itemFont != nil { // 每一项用它自己的字体画，选之前就看得到样子
+									if f := itemFont(i); f != "" {
+										t.Font(f)
+									}
+								}
+							})
+							if interactive && row.Clicked() && i != current {
+								onChoose(i)
+							}
+							k.surface(c, row, key+"-"+strconv.Itoa(i), "choice-item", g.Inner(radius, g.SpaceTight), g.ControlInset)
 						}
-						k.surface(c, row, key+"-"+strconv.Itoa(i), "choice-item", g.Inner(radius, g.SpaceTight), g.ControlInset)
-					}
+					})
 				})
 			})
 		}
@@ -958,9 +1002,10 @@ func (k *Kit) SettingLink(c *ui.Context, key, text string, open bool, onClick fu
 	k.surface(c, b, key, "button", g.Pill(g.HitSmall), g.ControlInset)
 }
 
-// SettingSelect 是设置行右边的下拉：入口定宽 SettingsSelectWidth，选了长字短字都不变宽。
+// SettingSelect 是设置行右边的下拉：入口至少宽 SettingsSelectWidth，候选项更长时按内容适度放宽（封顶 ControlWide），切换选项不变宽且不截断。
 func (k *Kit) SettingSelect(c *ui.Context, key, label string, open *bool, current int, items []string, onChoose func(i int)) {
-	k.Dropdown(c, key, label, open, current, items, onChoose, nil).Width(k.G.SettingsSelectWidth)
+	w := max(k.G.SettingsSelectWidth, k.dropdownFitWidth(items, len(items) > dropdownRows))
+	k.Dropdown(c, key, label, open, current, items, onChoose, nil).Width(w)
 }
 
 // SettingCollapsed 是分组里“收起来的一长串”：一行“箭头 + 概述”，点一下展开成紧凑的 cols 列名字列表（只读，纯文字）。

@@ -26,6 +26,7 @@ type Kit struct {
 	ddUp      map[string]bool              // 下拉朝上长（下面放不下），收起时定，长的过程中不变
 	waits     map[string]*searchWait       // 防抖搜索框
 	steppers  map[string]*stepperState     // 加减框的文字草稿
+	sliders   map[string]*sliderState      // 滑块拖动时的本地预览草稿（CommitOnRelease）
 	numbers   map[string]*numberState      // 逐位滚动的数字：上次的值和方向（SettingNumber）
 	morphs    map[string]*chatui.IconMorph // 图标变形的状态（k.IconMorph）
 	dialogs   map[*bool]*dialogMorph       // 对话框的展开收起（按 open 指针记）：开着的、和关了还在缩回去的
@@ -285,10 +286,12 @@ func (k *Kit) SegmentWith(c *ui.Context, key string, value *int, names []string,
 	own := k.SlideIndicator(c, parts.Track, &hs.Slide, slideID(*value), SlideOptions{Radius: cellR, ClipRadius: trackR})
 	hs.IndX, hs.IndW = hs.Slide.Rect.X, hs.Slide.Rect.W
 	parts.Track.Padding(g.SpaceTight).Gap(g.SpaceTight).Background(p.Track).Radius(trackR).Children(func() { // 轨道是“平的”：只有底色
+		padX := min(g.ControlInset, g.SpaceSmall)
 		for i, name := range names {
 			b := parts.Segment(i).Label(name).Height(g.HitSmall).Center().Radius(cellR)
 			if !o.Fit {
-				b.Grow(1)
+				// 按文字自然宽度作基准再平分余量：等长标签保持等宽，长短不一的中文选项不再被均分压成省略号
+				b.Basis(labelWidth(name, g.LabelSize) + 2*padX + g.SpaceTight).Grow(1)
 			}
 			if i < len(hs.Cells) {
 				b.Bind(&hs.Cells[i])
@@ -310,7 +313,7 @@ func (k *Kit) SegmentWith(c *ui.Context, key string, value *int, names []string,
 			}
 			b.TextColor(b.AnimateColor("ink", ink, ControlFade)) // 选中格的字色淡变成正文色，不是一帧换
 			b.Children(func() {
-				ui.Text(c, name).FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).Padding(0, g.ControlInset).SingleLine()
+				ui.Text(c, name).FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).Padding(0, padX).SingleLine()
 			}) // 放窄时字不贴边
 			k.surface(c, b, key+fmt.Sprint(i), "segment", cellR, 0)
 		}
@@ -377,7 +380,7 @@ func (k *Kit) chipRow(c *ui.Context, key string, labels []string, slide bool, is
 	row.Children(func() {
 		for i, name := range labels {
 			selected := isOn(i)
-			b := ui.ButtonBase(c.Key(fmt.Sprint("chip-", i))).Label(name).Height(g.HitSmall).Padding(g.ControlInset).Radius(g.HitSmall / 2).Selected(selected).TextColor(p.Ink)
+			b := ui.ButtonBase(c.Key(fmt.Sprint("chip-", i))).Label(name).Height(g.HitSmall).MinWidth(g.HitSmall + g.SpaceSmall).Padding(g.ControlInset).Radius(g.HitSmall / 2).Selected(selected).TextColor(p.Ink)
 			if slide {
 				b.Bind(st.Item(slideID(i)))
 			}
@@ -409,7 +412,7 @@ func (k *Kit) chipRow(c *ui.Context, key string, labels []string, slide bool, is
 				b.Background(ui.Transparent) // 底由这一排画；不写的话按钮基座会按“选中”自己上一层主题色
 			}
 			b.Children(func() {
-				t := ui.Text(c, name).FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).Padding(0, g.ControlInset).SingleLine() // 字号同分段；左右多留一截，单字的片不会缩成圆球
+				t := ui.Text(c, name).FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).SingleLine()
 				if selected {
 					t.FontWeight(g.StrongWeight)
 				}
@@ -417,4 +420,17 @@ func (k *Kit) chipRow(c *ui.Context, key string, labels []string, slide bool, is
 			k.surface(c, b, fmt.Sprint(key, "-chip-", i), "chip", g.HitSmall/2, g.ControlInset)
 		}
 	})
+}
+
+// labelWidth 按字号估算一行文字的自然宽度，供分段基准宽、下拉最小宽和滑块读数槽定宽使用。
+func labelWidth(s string, fontSize float32) float32 {
+	var w float32
+	for _, r := range s {
+		if r > 0x7f {
+			w += fontSize
+		} else {
+			w += fontSize * .62
+		}
+	}
+	return w
 }

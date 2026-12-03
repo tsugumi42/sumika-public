@@ -74,24 +74,33 @@ func (k *Kit) remotePopup(c *ui.Context, o RemotePicker, cb ui.ComboboxParts) {
 	g, p := k.G, k.P
 	st := o.State
 	cb.Popup(func(panel ui.Element) {
-		panel.Padding(g.SpaceTight).Gap(g.SpaceTight).Radius(g.RadiusControl).MaxHeight(g.HitSmall * remoteRows)
+		maxListH := g.HitSmall*remoteRows + g.SpaceTight*max(remoteRows-1, 0)
+		panel.Padding(g.SpaceTight).Gap(g.SpaceTight).Radius(g.RadiusControl).Scrollbars(false)
 		k.FloatMenu(c, panel)
 		k.surface(c, panel, o.Key+"-popup", "choice-popup", g.RadiusControl, g.SpaceTight)
 		note := func(key, s string, ink ui.Color) {
 			ui.Text(c.Key(o.Key+"-"+key), s).FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).TextColor(ink).Wrap().Padding(g.ControlInset)
 		}
-		for i, cand := range st.Items {
-			item := cb.Item(cand.ID).Label(cand.Label).MinHeight(g.HitSmall).Padding(g.ControlInset).Gap(g.SpaceSmall).AlignItems(ui.Center).Radius(g.RadiusSegment).TextColor(p.Ink)
-			if item.Highlighted() {
-				item.Background(p.Hover)
-			}
-			item.Children(func() {
-				ui.Text(c, cand.Label).FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).SingleLine().Grow(1).MinWidth(0)
-				if cand.Detail != "" {
-					ui.Text(c, cand.Detail).FontSize(g.MetaSize).FixedLineHeight(g.MetaLine).TextColor(p.Meta).SingleLine().Shrink(1)
-				}
+		if len(st.Items) > 0 {
+			scrolls := len(st.Items) > remoteRows
+			list := ui.Scroll(c.Key(o.Key + "-list")).FillWidth().MaxHeight(maxListH)
+			list.Children(func() {
+				k.scrollListBody(c, o.Key+"-list", scrolls, func() {
+					for i, cand := range st.Items {
+						item := cb.Item(cand.ID).Label(cand.Label).MinHeight(g.HitSmall).Padding(g.ControlInset).Gap(g.SpaceSmall).AlignItems(ui.Center).Radius(g.RadiusSegment).TextColor(p.Ink)
+						if item.Highlighted() {
+							item.Background(p.Hover)
+						}
+						item.Children(func() {
+							ui.Text(c, cand.Label).FontSize(g.LabelSize).FixedLineHeight(g.MetaLine).SingleLine().Grow(1).MinWidth(0)
+							if cand.Detail != "" {
+								ui.Text(c, cand.Detail).FontSize(g.MetaSize).FixedLineHeight(g.MetaLine).TextColor(p.Meta).SingleLine().Shrink(1)
+							}
+						})
+						k.surface(c, item, o.Key+"-item-"+strconv.Itoa(i), "menu-item", g.RadiusSegment, g.ControlInset)
+					}
+				})
 			})
-			k.surface(c, item, o.Key+"-item-"+strconv.Itoa(i), "menu-item", g.RadiusSegment, g.ControlInset)
 		}
 		switch {
 		case st.Err != "":

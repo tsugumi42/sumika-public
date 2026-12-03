@@ -24,8 +24,8 @@ import (
 type webOrderKind struct{ key, title, hint string }
 
 var webOrderKinds = []webOrderKind{
-	{"web.searchOrder", "搜索服务的先后", "自动挑选时从上往下取第一个能用的：填了 key 且没用完。"},
-	{"web.fetchOrder", "网页读取的先后", "从上往下试，前一家读不到（报错、没内容、人机校验）就换下一家。"},
+	{"web.searchOrder", "搜索服务的先后", "按序取首个可用项"},
+	{"web.fetchOrder", "网页读取的先后", "按序尝试，失败自动回退下一家"},
 }
 
 // 各家的叫法、key 在设置注册表里的键、不用 key 的家。

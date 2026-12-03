@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+	"sumika-native/internal/config"
 	"sumika-native/internal/desksettings"
 )
 
@@ -73,7 +75,7 @@ func TestWorkbenchSettingsTwoGroupIAAndDefaultLinks(t *testing.T) {
 			t.Fatalf("链接解析页缺 %q：%q", want, tt.Texts())
 		}
 	}
-	if tt.HasText("私聊开始状态") || tt.HasText("群开始表情编号（留空不贴）") {
+	if tt.HasText("私聊开始状态") || tt.HasText("群开始表情编号") {
 		t.Fatal("进阶折叠区默认应收起")
 	}
 
@@ -261,7 +263,7 @@ func TestWorkbenchSettingsRealCrossTabSearch(t *testing.T) {
 	}
 	drain(func() bool { return a.linkSettings.loaded && !a.linkSettings.busy })
 
-	// 1. 搜“翻译”命中链接解析与进阶项，点击“翻译时限（秒）”自动展开进阶折叠区
+	// 1. 搜“翻译”命中链接解析与进阶项，点击“翻译时限”自动展开进阶折叠区
 	a.workbench.shell.settingsSearch = "翻译"
 	tt.Frame()
 	if !hasKey(tt, "search-result-links-translate-on") || !hasKey(tt, "search-result-links-translate-timeout") {
@@ -270,8 +272,8 @@ func TestWorkbenchSettingsRealCrossTabSearch(t *testing.T) {
 	clickKey(t, tt, "search-result-links-translate-timeout")
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
-	if !a.linkSettings.advancedOpen || !tt.HasText("翻译时限（秒，1～60）") {
-		t.Fatalf("点击进阶搜索结果应自动展开进阶区：open=%v", a.linkSettings.advancedOpen)
+	if !a.linkSettings.advancedOpen || !tt.HasText("翻译时限") || !hasKey(tt, "link-translate-timeout-ctl-slider") {
+		t.Fatalf("点击进阶搜索结果应自动展开进阶区并展示翻译时限滑块：open=%v", a.linkSettings.advancedOpen)
 	}
 
 	// 2. 搜“白名单”跨页同时命中链接解析与 QQ 与接入
@@ -429,6 +431,190 @@ func TestWorkbenchModelsFoldedLimitsAndNoDeadRows(t *testing.T) {
 	for _, r := range results {
 		if strings.Contains(r.Title, "话题压缩") {
 			t.Fatalf("未开调试开关时搜索不应返回 fxNone 死项：%v", r)
+		}
+	}
+}
+
+// 回归：链接解析、模型按场合思考、免费接口的所有数值/短文本项改为行内单位滑块 / Stepper / 行内输入框，全程零弹窗。
+func TestWorkbenchSettingsInlineSlidersNoNumericModals(t *testing.T) {
+	lf := &linkPageFake{demoLinkSettings: newDemoLinkSettings()}
+	mf := &modelFake{demoModelSettings: newDemoModelSettings([]character{{ID: "r1", Name: "白羽"}})}
+	ff := newDemoFreeAPI()
+	q := make(chan func(), 64)
+	a := shellApp()
+	a.rail, a.demoMode = 4, false
+	a.set = nil
+	a.linkSettings.writer = lf
+	a.models.writer = mf
+	a.linkSettings.free.writer = ff
+	a.postFn = func(fn func()) { q <- fn }
+	tt := shellTester(a, 2048, 3600)
+
+	drain := func(cond func() bool) {
+		t.Helper()
+		remoteWait(t, "异步设置任务完成", func() bool {
+			for {
+				select {
+				case fn := <-q:
+					fn()
+					continue
+				default:
+				}
+				break
+			}
+			tt.Frame()
+			return cond()
+		})
+	}
+	drain(func() bool { return a.linkSettings.loaded && !a.linkSettings.busy })
+
+	// 1. 链接解析：图片上限、视频上限直接滑块调节，不弹 editBox
+	imgSlider := boxOf(t, tt, "link-image-max-mb-ctl-slider")
+	if !tt.HasText("20 MB") {
+		t.Fatalf("图片上限应显示带单位读数 20 MB：%q", tt.Texts())
+	}
+	tt.ClickAt(imgSlider.Box.X+imgSlider.Box.W*0.25, imgSlider.Box.Y+imgSlider.Box.H/2)
+	tt.Frame()
+	drain(func() bool { return a.linkSettings.view.Configured.Expand.ImageMaxMB != 20 && !a.linkSettings.busy })
+	if a.linkSettings.editBox.Open {
+		t.Fatal("调节图片上限不应弹出数字模态框")
+	}
+
+	// 翻译目标语言行内输入并回车提交，不弹 editBox
+	targetField := boxOf(t, tt, "link-inline-"+string(config.LinkTranslateTarget))
+	tt.ClickAt(targetField.Box.X+targetField.Box.W/2, targetField.Box.Y+targetField.Box.H/2)
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("繁体中文")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	drain(func() bool {
+		return a.linkSettings.view.Configured.Expand.Translate.Target == "繁体中文" && !a.linkSettings.busy
+	})
+	if a.linkSettings.editBox.Open {
+		t.Fatal("修改翻译目标语言不应弹出模态框")
+	}
+
+	// 展开进阶：单条链接上限、翻译时限、视频下载超时均为行内单位滑块，点滑块直接保存且不弹窗
+	clickKey(t, tt, "links-advanced-toggle")
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	for _, k := range []string{"link-max-links-ctl-slider", "link-translate-timeout-ctl-slider", "link-video-timeout-ctl-slider"} {
+		if !hasKey(tt, k) {
+			t.Fatalf("进阶区缺少行内滑块 %s", k)
+		}
+	}
+	maxLinksSlider := boxOf(t, tt, "link-max-links-ctl-slider")
+	tt.ClickAt(maxLinksSlider.Box.X+maxLinksSlider.Box.W*0.5, maxLinksSlider.Box.Y+maxLinksSlider.Box.H/2)
+	tt.Frame()
+	drain(func() bool { return a.linkSettings.view.Configured.Expand.MaxLinks != 3 && !a.linkSettings.busy })
+	if a.linkSettings.editBox.Open {
+		t.Fatal("调节单条链接上限不应弹出数字模态框")
+	}
+
+	// 2. 站点面板内：X 合并转发字节门槛为行内滑块，不弹 editBox
+	clickKey(t, tt, "plat-x")
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("推文、长文和投票"); err != nil {
+		t.Fatalf("展开 X 页面类型失败：%v", err)
+	}
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	if !hasKey(tt, "site-num-x-"+string(config.LinkSiteForwardBytes)+"-slider") || !tt.HasText("16500 字节") {
+		t.Fatalf("X 合并转发字节门槛应为带字节单位的行内滑块：%q", tt.Texts())
+	}
+	if a.linkSettings.editBox.Open {
+		t.Fatal("展开站点面板不应触发旧数字弹窗")
+	}
+
+	// 3. 模型与角色：按场合思考改为 7 档吸附滑块（替代 4 个下拉）
+	clickKey(t, tt, "category-"+wbCatModels)
+	drain(func() bool { return a.models.loaded && !a.models.busy })
+	thinkKey := "model-thinking-" + string(config.ThinkingGroup) + "-slider"
+	thinkSlider := boxOf(t, tt, thinkKey)
+	beforeThink := a.models.view.Configured.Group
+	tt.ClickAt(thinkSlider.Box.X+thinkSlider.Box.W*0.95, thinkSlider.Box.Y+thinkSlider.Box.H/2)
+	tt.Frame()
+	drain(func() bool { return a.models.view.Configured.Group != beforeThink && !a.models.busy })
+	if a.models.view.Configured.Group != "max" {
+		t.Fatalf("拖到最右思考深度应为 max，实际 %q", a.models.view.Configured.Group)
+	}
+
+	// 4. 记忆与提醒 → 免费接口：检测间隔为行内滑块、限额为行内 Stepper，零弹窗
+	clickKey(t, tt, "category-"+wbCatMemory)
+	drain(func() bool { return a.linkSettings.free.loaded && !a.linkSettings.free.busy })
+	clickKey(t, tt, "memory-freeapi-toggle")
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	probeSlider := boxOf(t, tt, "free-probe-hours-ctl-slider")
+	beforeHours := a.linkSettings.free.view.ProbeHours
+	tt.ClickAt(probeSlider.Box.X+probeSlider.Box.W*0.95, probeSlider.Box.Y+probeSlider.Box.H/2)
+	tt.Frame()
+	drain(func() bool { return a.linkSettings.free.view.ProbeHours != beforeHours && !a.linkSettings.free.busy })
+	if a.linkSettings.free.editBox.Open {
+		t.Fatal("调节免费接口检测间隔不应弹出数字模态框")
+	}
+	if !hasKey(tt, "free-limit-actor-step-weather") {
+		t.Fatalf("免费接口调用限额应使用行内 Stepper：%q", tt.Texts())
+	}
+}
+
+// 回归：各设置页的分段候选项切换时文字不截断、且外观滑块显示清晰单位。
+func TestWorkbenchSettingsSegmentedNoTruncationAndUnits(t *testing.T) {
+	lf := &linkPageFake{demoLinkSettings: newDemoLinkSettings()}
+	q := make(chan func(), 32)
+	a := shellApp()
+	a.rail, a.demoMode = 4, false
+	a.set = nil
+	a.linkSettings.writer = lf
+	a.postFn = func(fn func()) { q <- fn }
+	tt := shellTester(a, 1280, 2400)
+
+	remoteWait(t, "链接设置加载", func() bool {
+		for {
+			select {
+			case fn := <-q:
+				fn()
+				continue
+			default:
+			}
+			break
+		}
+		tt.Frame()
+		return a.linkSettings.loaded && !a.linkSettings.busy
+	})
+
+	// 展开 X 检查 7 字分段项「合并转发转图优先」与 5 字分段项「按规则自动」宽度足够不截断
+	clickKey(t, tt, "plat-x")
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	rLong, ok := tt.Find("合并转发转图优先")
+	if !ok {
+		t.Fatalf("找不到分段选项「合并转发转图优先」：%q", tt.Texts())
+	}
+	if rLong.W < 110 {
+		t.Fatalf("「合并转发转图优先」按钮宽 %.1f 过窄，可能截断中文", rLong.W)
+	}
+	if err := tt.Click("推文、长文和投票"); err != nil {
+		t.Fatalf("展开 X 页面类型失败：%v", err)
+	}
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	rAuto, ok := tt.Find("按规则自动")
+	if !ok || rAuto.W < 70 {
+		t.Fatalf("「按规则自动」按钮缺失或过窄：ok=%v rect=%+v", ok, rAuto)
+	}
+
+	// 切换到外观检查圆角/宽度单位读数与外观模式/材质分段不截断
+	clickKey(t, tt, "category-"+wbCatAppearance)
+	tt.Frame()
+	if !tt.HasText("100%") || !tt.HasText("12 px") {
+		t.Fatalf("外观页滑块应显示 %% 与 px 单位：%q", tt.Texts())
+	}
+	for _, seg := range []string{"跟随系统", "液态玻璃"} {
+		if r, ok := tt.Find(seg); !ok || r.W < 64 {
+			t.Fatalf("外观页分段选项 %q 缺失或过窄：ok=%v rect=%+v", seg, ok, r)
 		}
 	}
 }

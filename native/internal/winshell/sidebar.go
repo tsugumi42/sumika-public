@@ -294,7 +294,45 @@ func (k *Kit) menuPanel(c *ui.Context, m ui.MenuParts, panel ui.Element, key str
 	panel.Padding(g.SpaceTight).Gap(g.SpaceTight).Radius(g.RadiusControl)
 	k.FloatMenu(c, panel)
 	k.surface(c, panel, key+"-popup", "menu-popup", g.RadiusControl, g.SpaceTight)
+	_, vh := c.Size()
+	scrolls := vh > 0 && k.menuContentHeight(items) > vh-2*g.SpacePanel
+	if scrolls {
+		k.scrollListBody(c, key+"-menu", true, func() { k.menuItems(c, m, key, items) })
+		return
+	}
 	k.menuItems(c, m, key, items)
+}
+
+// menuContentHeight 估算 menuItems(items) 排开后的总内容高度，用于提前判断是否会溢出并留出滚动条空位。
+func (k *Kit) menuContentHeight(items []MenuItem) float32 {
+	if len(items) == 0 {
+		return 0
+	}
+	g := k.G
+	ordered := menuOrder(items)
+	var h float32
+	children := 0
+	add := func(ch float32) {
+		if children > 0 {
+			h += g.SpaceTight
+		}
+		h += ch
+		children++
+	}
+	group := ""
+	for i, it := range ordered {
+		if i > 0 && (it.Separator || it.Danger && !ordered[i-1].Danger) {
+			add(1)
+		}
+		if it.Group != group {
+			group = it.Group
+			if group != "" {
+				add(g.SpaceTight + g.MetaLine)
+			}
+		}
+		add(g.HitSmall)
+	}
+	return h
 }
 
 // menuOrder 把危险项排到最后（保持各自原来的先后）：删除、丢弃类的项永远在菜单最下面。
@@ -343,6 +381,8 @@ func (k *Kit) menuItems(c *ui.Context, m ui.MenuParts, key string, items []MenuI
 			item.Disabled(true).Opacity(DisabledAlpha)
 		} else if item.Highlighted() {
 			item.Background(p.Selected)
+		} else if it.Checked {
+			k.selectBg(item, selTag)
 		}
 		item.Children(func() {
 			if it.Icon != nil {
@@ -396,9 +436,16 @@ func (k *Kit) PillMenu(c *ui.Context, key, label, hint string, icon *ui.SVG, ope
 	})
 	k.surface(c, trigger, key, "pill", g.Pill(g.HitSmall), g.ControlInset)
 	m.Popup(func(panel ui.Element) {
-		panel.MinWidth(g.ControlWide).MaxHeight(g.ControlWide * 1.4)
-		ui.Scroll(c.Key(key + "-scroll")).FillWidth().Children(func() {
-			ui.Column(c.Key(key + "-items")).FillWidth().Gap(g.SpaceTight).Children(func() { k.menuPanel(c, m, panel, key, items) })
+		maxH := g.ControlWide * 1.4
+		panel.MinWidth(g.ControlWide).MaxHeight(maxH).Padding(g.SpaceTight).Radius(g.RadiusControl).Scrollbars(false)
+		k.FloatMenu(c, panel)
+		k.surface(c, panel, key+"-popup", "menu-popup", g.RadiusControl, g.SpaceTight)
+		listMax := maxH - 2*g.SpaceTight
+		list := ui.Scroll(c.Key(key + "-scroll")).FillWidth().MaxHeight(listMax)
+		ch := k.menuContentHeight(items)
+		scrolls := ch > listMax+.5 || (list.Bounds().H > 0 && ch > list.Bounds().H+.5)
+		list.Children(func() {
+			k.scrollListBody(c, key+"-scroll", scrolls, func() { k.menuItems(c, m, key, items) })
 		})
 	})
 }

@@ -52,7 +52,7 @@ description: 写、改或审查 Sumika native/ 的 mygo 界面时使用；先读
 | 5 个以上互斥选项 | 下拉 | `winshell.Dropdown` | 一排单选 |
 | 选项很多或要搜（模型、字体、群） | 带搜索的下拉 | `winshell.Picker`、`winshell.RemotePicker` | 长下拉 |
 | 小范围整数，常微调 | 加减框 | `winshell.Stepper`（规则用 `winshell.StepperSpec`） | 滑块 |
-| 连续量，要边拖边看效果 | 滑块，旁边显示数值 | `winshell.SliderRow` | 不需要即时预览的数用滑块 |
+| 连续量 / 有界带单位数值 / 有序档位 | 单位吸附滑块（`CommitOnRelease` 防拖动刷写） | `winshell.SliderControl`、`winshell.SliderRowUnit`、`winshell.SliderRow` | 为单个数值弹窗或做无谓下拉 |
 | 大范围的数（字节、token、毫秒） | 数字输入带单位 | `winshell.NumberField`（单位换算缺） | 让人填毫秒和字节 |
 | 比例 | 百分比的加减框或滑块 | 用 `winshell.Stepper` 或 `winshell.SliderRow` 组合 | 让人填 0.85 |
 | 短文字、长文字 | 单行输入、多行输入 | `winshell.TextField`、`winshell.TextArea` | 单行框里塞长文 |
@@ -73,6 +73,15 @@ description: 写、改或审查 Sumika native/ 的 mygo 界面时使用；先读
 | 需要验证的外部地址 | 输入框加“测试”，结果分类报告 | 缺 | 存了才知道错 |
 
 整窗用 `winshell.Frame`，参数是 `winshell.State` 和 `winshell.Spec`；设置页的导航数据是 `winshell.SettingsSpec` 和 `winshell.Category`。
+
+## 设置项控件选型与文案规范
+
+- **二值开关**：改了即生效用 `winshell.SwitchValue`，表单内随提交生效用 `winshell.CheckValue`。
+- **2～4 项互斥**：优先 `winshell.Segment` / `winshell.SegmentWith`（`Fit: true` 防长中文截断），不用下拉。
+- **有界带单位数值 / 有序档位**（条数、MB、秒、小时、百分比、思考深度）：用 `winshell.SliderControl` / `winshell.SliderRowUnit` 配 `winshell.SliderSpec`（`Step` 或 `Stops` 吸附 + `Unit` / `Format` + `CommitOnRelease`），一步直达，不做下拉或弹窗。
+- **精确整数 / 含 0 不限**：用行内 `winshell.Stepper`；短文本/ID 用行内 `winshell.TextField`（回车或失焦保存）。**严禁为单个数值或短文本弹模态框。**
+- **5+ 项或需搜索**（模型、城市、多字体）：用 `winshell.Picker` / `winshell.RemotePicker`。
+- **精简文案与层级**：标题自解释时说明留空，仅在有副作用或非直觉规则时补一行 ≤15 字短提示；单位与范围进控件读数槽，不写进标题括号。
 
 ## 页面蓝图（动手前填）
 

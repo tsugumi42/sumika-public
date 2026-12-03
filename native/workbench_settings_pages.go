@@ -12,8 +12,8 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -61,12 +61,12 @@ func (a *app) wbLinksPage(c *ui.Context, kit *winshell.Kit) {
 	// Card 1：开关与会话名单
 	kit.SettingGroup(c, "links-group-access", "开关与会话名单", func() {
 		wbCardBody(c, kit, "links-access-body", func() {
-			kit.Row(c, "setting-"+string(config.LinkEnabled), "自动展开", "自动展开使用自己的名单，角色接话档位独立", func() {
+			kit.Row(c, "setting-"+string(config.LinkEnabled), "自动展开", "按下方名单自动展开链接", func() {
 				kit.SwitchValue(c, "setting-"+string(config.LinkEnabled)+"-switch", "自动展开", e.Enabled, s.busy, func(v bool) {
 					a.linkJob(&api.LinkSettingsChange{Key: config.LinkEnabled, Bool: v})
 				})
 			})
-			kit.Row(c, "setting-"+string(config.LinkContextEnabled), "给她看", "把链接解析内容加入对话上下文", func() {
+			kit.Row(c, "setting-"+string(config.LinkContextEnabled), "给她看", "解析内容写入对话上下文", func() {
 				kit.SwitchValue(c, "setting-"+string(config.LinkContextEnabled)+"-switch", "给她看", s.view.Configured.ContextEnabled, s.busy, func(v bool) {
 					a.linkJob(&api.LinkSettingsChange{Key: config.LinkContextEnabled, Bool: v})
 				})
@@ -75,11 +75,11 @@ func (a *app) wbLinksPage(c *ui.Context, kit *winshell.Kit) {
 			listHint := "只在所选会话展开"
 			if e.Mode == "blacklist" {
 				listMode = 1
-				listHint = "所选会话不展开，其他合格 QQ 会话会展开"
+				listHint = "排除所选会话，其余展开"
 			}
 			kit.Row(c, "link-list-mode-row", "名单方式", listHint, func() {
 				v := listMode
-				if kit.Segment(c, "link-list-mode", &v, []string{"白名单", "黑名单"}) && !s.busy {
+				if kit.SegmentWith(c, "link-list-mode", &v, []string{"白名单", "黑名单"}, winshell.SegmentOptions{Fit: true}) && !s.busy {
 					if v == 1 {
 						s.confirmBox.Open = true
 						return
@@ -107,15 +107,34 @@ func (a *app) wbLinksPage(c *ui.Context, kit *winshell.Kit) {
 		})
 	})
 
-	// Card 3：翻译与媒体（翻译模型升级为 Kit.Picker 下拉）
+	// Card 3：翻译与媒体（行内滑块/输入 + 翻译模型 Picker，零数字弹窗）
 	kit.SettingGroup(c, "links-group-media", "翻译与媒体", func() {
 		wbCardBody(c, kit, "links-media-body", func() {
 			a.linkToggle(c, "翻译外文正文", config.LinkTranslateEnabled, e.Translate.Enabled)
-			a.linkEdit(c, "翻译成什么语言", config.LinkTranslateTarget, e.Translate.Target, false)
+			a.wbLinkInlineText(c, kit, "翻译目标语言", "", "简体中文", config.LinkTranslateTarget, e.Translate.Target, kit.G.ControlWide*.65)
 			a.wbLinkTranslateModelPicker(c, kit, e)
 			a.linkToggle(c, "下载视频", config.LinkVideoEnabled, e.Video.Enabled)
-			a.linkEdit(c, "单张图片上限（MB，1～20，超过的不发）", config.LinkImageMaxMB, strconv.Itoa(e.ImageMaxMB), true)
-			a.linkEdit(c, "单个视频上限（MB，1～1000）", config.LinkVideoMaxMB, strconv.Itoa(e.Video.MaxMB), true)
+			imgMaxMB := max(1, min(20, e.ImageMaxMB))
+			kit.SliderRowUnit(c, "link-image-max-mb", "单张图片上限", float64(imgMaxMB), winshell.SliderSpec{
+				Min: 1, Max: 20, Step: 1, Unit: "MB", Ticks: true, CommitOnRelease: true, Disabled: s.busy,
+			}, func(v float64) {
+				n := max(1, min(20, int(math.Round(v))))
+				if n != imgMaxMB && !s.busy {
+					a.linkJob(&api.LinkSettingsChange{Key: config.LinkImageMaxMB, Int: n})
+				}
+			})
+			kit.SliderRowUnit(c, "link-video-max-mb", "单个视频上限", float64(e.Video.MaxMB), winshell.SliderSpec{
+				Stops:           sliderStopsWith([]float64{5, 10, 20, 50, 100, 200, 300, 500, 1000}, float64(e.Video.MaxMB)),
+				Unit:            "MB",
+				Ticks:           true,
+				CommitOnRelease: true,
+				Disabled:        s.busy,
+			}, func(v float64) {
+				n := max(1, min(1000, int(math.Round(v))))
+				if n != e.Video.MaxMB && !s.busy {
+					a.linkJob(&api.LinkSettingsChange{Key: config.LinkVideoMaxMB, Int: n})
+				}
+			})
 			a.linkToggle(c, "识别裸 BV / av 号", config.LinkBareBiliID, e.BareBiliID)
 			a.linkToggle(c, "纯文字推文画成卡片", config.LinkTweetTextCard, e.TweetCard.TextOnly)
 		})
@@ -124,19 +143,49 @@ func (a *app) wbLinksPage(c *ui.Context, kit *winshell.Kit) {
 	// Disclose：进阶（发送策略、表情反馈与合并转发）
 	kit.SettingGroup(c, "links-group-advanced", "", func() {
 		wbCardBody(c, kit, "links-advanced-body", func() {
-			kit.DisclosureRow(c, "links-advanced-toggle", "进阶：发送策略、表情反馈与合并转发", "单条上限、转图重发、超时、表情编号、合并转发卡片", s.advancedOpen, false, func() {
+			kit.DisclosureRow(c, "links-advanced-toggle", "进阶：发送策略、表情反馈与合并转发", "上限、超时与合并转发", s.advancedOpen, false, func() {
 				s.advancedOpen = !s.advancedOpen
 			}, nil)
 			kit.Disclose(c, "links-advanced-disc", s.advancedOpen, kit.G.SpaceSmall, func() {
-				a.linkEdit(c, "每条消息最多几个链接", config.LinkMaxLinks, strconv.Itoa(e.MaxLinks), true)
+				maxLinks := max(1, min(20, e.MaxLinks))
+				kit.SliderRowUnit(c, "link-max-links", "单条链接上限", float64(maxLinks), winshell.SliderSpec{
+					Min: 1, Max: 20, Step: 1, Unit: "条", Ticks: true, CommitOnRelease: true, Disabled: s.busy,
+				}, func(v float64) {
+					n := max(1, min(20, int(math.Round(v))))
+					if n != maxLinks && !s.busy {
+						a.linkJob(&api.LinkSettingsChange{Key: config.LinkMaxLinks, Int: n})
+					}
+				})
 				a.linkToggle(c, "图被拒收后旋转重发一次", config.LinkRotateOnReject, e.RotateOnReject)
 				a.linkToggle(c, "拼接后另附原图", config.LinkPanoramaOriginals, e.PanoramaOriginals)
-				a.linkEdit(c, "翻译时限（秒，1～60）", config.LinkTranslateTimeout, strconv.Itoa(e.Translate.TimeoutSeconds), true)
-				a.linkEdit(c, "单个视频超时（秒，1～600）", config.LinkVideoTimeout, strconv.Itoa(e.Video.TimeoutSeconds), true)
-				a.linkEdit(c, "私聊开始状态", config.LinkPrivateStatus, e.PrivateStatus, false)
-				a.linkEdit(c, "群开始表情编号（留空不贴）", config.LinkStartEmoji, e.StartEmoji, false)
-				a.linkEdit(c, "群完成表情编号（留空不贴）", config.LinkDoneEmoji, e.DoneEmoji, false)
-				a.linkEdit(c, "群失败表情编号（留空不贴）", config.LinkFailEmoji, e.FailEmoji, false)
+				kit.SliderRowUnit(c, "link-translate-timeout", "翻译时限", float64(e.Translate.TimeoutSeconds), winshell.SliderSpec{
+					Stops:           sliderStopsWith([]float64{5, 10, 15, 20, 30, 45, 60}, float64(e.Translate.TimeoutSeconds)),
+					Unit:            "秒",
+					Ticks:           true,
+					CommitOnRelease: true,
+					Disabled:        s.busy,
+				}, func(v float64) {
+					n := max(1, min(60, int(math.Round(v))))
+					if n != e.Translate.TimeoutSeconds && !s.busy {
+						a.linkJob(&api.LinkSettingsChange{Key: config.LinkTranslateTimeout, Int: n})
+					}
+				})
+				kit.SliderRowUnit(c, "link-video-timeout", "视频下载超时", float64(e.Video.TimeoutSeconds), winshell.SliderSpec{
+					Stops:           sliderStopsWith([]float64{15, 30, 60, 120, 180, 300, 600}, float64(e.Video.TimeoutSeconds)),
+					Unit:            "秒",
+					Ticks:           true,
+					CommitOnRelease: true,
+					Disabled:        s.busy,
+				}, func(v float64) {
+					n := max(1, min(600, int(math.Round(v))))
+					if n != e.Video.TimeoutSeconds && !s.busy {
+						a.linkJob(&api.LinkSettingsChange{Key: config.LinkVideoTimeout, Int: n})
+					}
+				})
+				a.wbLinkInlineText(c, kit, "私聊开始状态", "", "留空不提示", config.LinkPrivateStatus, e.PrivateStatus, kit.G.ControlWide*.75)
+				a.wbLinkInlineText(c, kit, "群开始表情编号", "", "留空不贴", config.LinkStartEmoji, e.StartEmoji, kit.G.ControlWide*.45)
+				a.wbLinkInlineText(c, kit, "群完成表情编号", "", "留空不贴", config.LinkDoneEmoji, e.DoneEmoji, kit.G.ControlWide*.45)
+				a.wbLinkInlineText(c, kit, "群失败表情编号", "", "留空不贴", config.LinkFailEmoji, e.FailEmoji, kit.G.ControlWide*.45)
 				a.linkForwardPage(c, e)
 			})
 		})
@@ -179,7 +228,7 @@ func (a *app) wbLinkTranslateModelPicker(c *ui.Context, kit *winshell.Kit, e con
 		{Label: "跟后台模型", Checked: cur == "", Action: pick("")},
 	}
 	items = append(items, a.models.modelMenuItems(cur, pick)...)
-	kit.Row(c, "link-translate-model-row", "翻译用的模型", "留空时跟后台模型，翻译固定关思考", func() {
+	kit.Row(c, "link-translate-model-row", "翻译用的模型", "默认跟随后台模型", func() {
 		kit.Picker(c, "link-translate-model-picker", "翻译用的模型", shown, &s.translateModelOpen, &s.translateModelQuery, "搜索名称或供应商", items)
 	})
 }
@@ -218,12 +267,12 @@ func (a *app) wbQQPage(c *ui.Context, kit *winshell.Kit) {
 			if a.deskToggles.autoReceive != nil {
 				autoOn, autoAvail = a.deskToggles.autoReceive()
 			}
-			autoHint := "启动 Sumika 后自动连上 QQ 开始接收，和托盘菜单同步"
+			autoHint := "启动后自动连上 QQ（与托盘同步）"
 			if !autoAvail {
 				if a.demoMode {
-					autoHint = "演示模式下不修改本机配置"
+					autoHint = "演示模式下不改本机配置"
 				} else {
-					autoHint = "未找到数据目录，暂时无法切换"
+					autoHint = "未找到数据目录"
 				}
 			}
 			kit.Row(c, "desktop-auto-receive", "启动后自动接收 QQ", autoHint, func() {
@@ -239,12 +288,12 @@ func (a *app) wbQQPage(c *ui.Context, kit *winshell.Kit) {
 			if a.deskToggles.openAtLogin != nil {
 				loginOn, loginAvail = a.deskToggles.openAtLogin()
 			}
-			loginHint := "登录 Windows 后自动在后台启动，和托盘菜单同步"
+			loginHint := "登录系统后后台自启（与托盘同步）"
 			if !loginAvail {
 				if a.demoMode {
-					loginHint = "演示模式下不修改系统开机启动"
+					loginHint = "演示模式下不改开机自启"
 				} else {
-					loginHint = "当前环境不支持切换开机自动启动"
+					loginHint = "当前环境不支持切换"
 				}
 			}
 			kit.Row(c, "desktop-open-at-login", "开机自动启动", loginHint, func() {
@@ -292,7 +341,7 @@ func (a *app) wbModelsPage(c *ui.Context, kit *winshell.Kit) {
 			if address == "" {
 				address = "未配置"
 			}
-			kit.Row(c, "models-magpie-url", "Magpie 地址", "所有模型请求都从这里出去", func() {
+			kit.Row(c, "models-magpie-url", "Magpie 地址", "", func() {
 				kit.SettingValue(c, address)
 			})
 			status := "还没有读取模型列表"
@@ -365,7 +414,7 @@ func (a *app) wbModelsPage(c *ui.Context, kit *winshell.Kit) {
 	// Disclose：进阶（上下文阈值与模型参数覆盖）
 	kit.SettingGroup(c, "models-group-advanced", "", func() {
 		wbCardBody(c, kit, "models-advanced-body", func() {
-			kit.DisclosureRow(c, "models-advanced-toggle", "进阶：上下文阈值与模型参数覆盖", "6 项压缩阈值、各模型窗口与输出上限", s.advancedOpen, false, func() {
+			kit.DisclosureRow(c, "models-advanced-toggle", "进阶：上下文阈值与模型参数覆盖", "压缩阈值与各模型上限", s.advancedOpen, false, func() {
 				s.advancedOpen = !s.advancedOpen
 			}, nil)
 			kit.Disclose(c, "models-advanced-disc", s.advancedOpen, kit.G.SpaceSmall, func() {
@@ -431,7 +480,7 @@ func (a *app) wbMemoryPage(c *ui.Context, kit *winshell.Kit) {
 				shown = ls.view.Location.Name
 			}
 			if ls.writer != nil {
-				kit.Row(c, "life-location", "所在地", "天气默认查这里，群里只说到城市", func() {
+				kit.Row(c, "life-location", "所在地", "默认天气城市（群内仅露城市）", func() {
 					kit.RemotePicker(c, winshell.RemotePicker{
 						Key: "life-place", State: &ls.pick, Value: shown, Empty: "没有设置", Placeholder: "搜索城市或地区", Busy: ls.busy,
 						OnPick: func(p remotepick.Candidate) {
@@ -448,7 +497,7 @@ func (a *app) wbMemoryPage(c *ui.Context, kit *winshell.Kit) {
 				if val == "" {
 					val = "没有设置"
 				}
-				kit.Row(c, "life-location", "所在地", "天气默认查这里，群里只说到城市", func() {
+				kit.Row(c, "life-location", "所在地", "默认天气城市（群内仅露城市）", func() {
 					kit.SettingValue(c, val)
 				})
 			}
@@ -459,7 +508,7 @@ func (a *app) wbMemoryPage(c *ui.Context, kit *winshell.Kit) {
 			fs := &a.linkSettings.free
 			flv := fs.load.View(c.Now())
 			loadui.Wake(c, flv)
-			kit.DisclosureRow(c, "memory-freeapi-toggle", "免费接口（天气、节假日、汇率）", "状态、成功率、调用上限与健康检测", fs.expanded, false, func() {
+			kit.DisclosureRow(c, "memory-freeapi-toggle", "免费接口（天气、节假日、汇率）", "状态、限额与检测", fs.expanded, false, func() {
 				fs.expanded = !fs.expanded
 			}, nil)
 			kit.Disclose(c, "memory-freeapi-disc", fs.expanded, kit.G.SpaceSmall, func() {
@@ -506,14 +555,14 @@ func (a *app) wbDataPage(c *ui.Context, kit *winshell.Kit) {
 	// Card 3：诊断与开发者（Disclose）
 	kit.SettingGroup(c, "data-group-diag", "", func() {
 		wbCardBody(c, kit, "data-diag-body", func() {
-			kit.DisclosureRow(c, "data-diag-toggle", "诊断与开发者", "配置键名与来源、只读路径、内置插件与未启用项调试", w.diagOpen, false, func() {
+			kit.DisclosureRow(c, "data-diag-toggle", "诊断与开发者", "键名、调试项与内置插件", w.diagOpen, false, func() {
 				w.diagOpen = !w.diagOpen
 			}, nil)
 			kit.Disclose(c, "data-diag-disc", w.diagOpen, kit.G.SpaceSmall, func() {
-				kit.Row(c, "setting-detail-row", "显示配置键名和来源", "对照配置文件时在每行下方显示键名与来源路径", func() {
+				kit.Row(c, "setting-detail-row", "显示配置键名和来源", "行下显示配置键名与来源路径", func() {
 					kit.Switch(c, "setting-detail", "显示配置键名和来源", &a.realDetail)
 				})
-				kit.Row(c, "setting-unsupported-row", "显示尚未启用 / 未接上的设置项", "调试用：在各分类里显示后台暂未读取的占位配置", func() {
+				kit.Row(c, "setting-unsupported-row", "显示尚未启用 / 未接上的设置项", "调试用：显示暂未启用的占位项", func() {
 					kit.Switch(c, "setting-unsupported", "显示尚未启用 / 未接上的设置项", &a.showUnsupported)
 				})
 				if a.real.State == api.Ready {
@@ -545,7 +594,7 @@ func (a *app) wbDataLocation(c *ui.Context, kit *winshell.Kit) {
 	}
 	if p.current.Dir == "" {
 		if a.demoMode {
-			kit.Row(c, "data-root-demo", "当前根目录", "演示数据只保留在内存中，不读写本机数据目录", func() {
+			kit.Row(c, "data-root-demo", "当前根目录", "演示数据仅存内存", func() {
 				kit.SettingValue(c, "演示模式")
 			})
 			return
@@ -566,7 +615,7 @@ func (a *app) wbDataLocation(c *ui.Context, kit *winshell.Kit) {
 	if a.demoMode || p.save == nil {
 		return
 	}
-	kit.Row(c, "data-root-edit-row", "重启后使用的根目录", "绝对或相对程序目录的路径；留空用程序目录，重启生效", func() {
+	kit.Row(c, "data-root-edit-row", "重启后使用的根目录", "留空用程序目录，重启生效", func() {
 		kit.TextField(c, "data-root", &p.edit, "根目录路径").Width(kit.G.ControlWide)
 		kit.Button(c, "data-save", "保存数据位置", true, p.busy, func() {
 			p.busy, p.notice = true, "正在保存…"

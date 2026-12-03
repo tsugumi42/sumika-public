@@ -21,7 +21,7 @@ func limitSourceText(source string) string {
 	case "modelsdev":
 		return "资料库补的"
 	case "default":
-		return "没有数据，先按默认值"
+		return "默认值"
 	}
 	return "服务商报的"
 }
@@ -63,7 +63,7 @@ func (a *app) modelLimitField(c *ui.Context, k *winshell.Kit, m api.ModelOption,
 	target := modelTarget{field: field, model: m.ID}
 	key := fmt.Sprint("model-limit-", m.ID, "-", field)
 	busy := s.busy || !s.view.ModelsEditable
-	k.Row(c, key+"-row", name, "现在的数："+limitSourceText(source), func() {
+	k.Row(c, key+"-row", name, limitSourceText(source), func() {
 		ui.Row(c.Key(key + "-controls")).Gap(g.SpaceSmall).Shrink(0).AlignItems(ui.Center).Children(func() {
 			if user > 0 {
 				k.FieldButton(c, key+"-reset", "恢复", false, busy, func() {

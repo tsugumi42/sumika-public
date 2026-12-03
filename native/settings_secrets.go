@@ -75,7 +75,7 @@ func (a *app) secretsGroup(c *ui.Context) {
 				})
 			})
 		} else {
-			a.secretsRow(c, "secrets-passphrase", "主密码", "换电脑时用主密码或恢复码解开；忘了主密码就用恢复码", func() {
+			a.secretsRow(c, "secrets-passphrase", "主密码", "迁移或恢复密钥库用", func() {
 				a.settingsButton(c, "secrets-set-pass", "改主密码", false, st.busy || st.status.File && !st.status.Unlocked, func() {
 					st.openPassphrase()
 				})
@@ -93,7 +93,7 @@ func (a *app) secretsGroup(c *ui.Context) {
 		if st.status.Unlocked && len(st.names) == 0 {
 			a.secretsNote(c, "还没有存密钥", false)
 		}
-		a.secretsRow(c, "secrets-add-row", "添加一个密钥", "名字和值都只存在这台电脑的密钥库里", func() {
+		a.secretsRow(c, "secrets-add-row", "添加一个密钥", "仅存于本机加密密钥库", func() {
 			a.settingsButton(c, "secrets-add", "添加", false, st.busy || st.status.File && !st.status.Unlocked, func() {
 				st.addName, st.addValue, st.addErr = "", "", ""
 				st.addOpen = true

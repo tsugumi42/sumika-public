@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"sumika-native/internal/config"
 	"sumika-native/internal/loadstate"
 	"sumika-native/internal/loadui"
+	"sumika-native/internal/winshell"
 )
 
 type linkRow struct {
@@ -48,19 +50,82 @@ type linkPageState struct {
 	platOpen            map[string]bool
 	kindOpen            string
 	tplForward          bool
-	siteFilter          string           // 新界面“网站与页面类型”快速筛选词
-	advancedOpen        bool             // 新界面“进阶：发送策略、表情反馈与合并转发”折叠区
-	translateModelOpen  bool             // 新界面“翻译用的模型”带搜索下拉开关
-	translateModelQuery string           // 新界面“翻译用的模型”下拉搜索词
-	free                freeAPIPageState // “免费接口”一组（freeapisettings.go）
-	fwd                 linkForwardState // “合并转发”分组：节点名和卡片文字的草稿
-	tplOpen             bool             // 展开面板里的“通配符模板”折叠区
-	styleAsk            string           // 当前是自定义模板时，点了哪个样式（站点键/样式 ID），等第二次点击确认
+	siteFilter          string                             // 新界面“网站与页面类型”快速筛选词
+	advancedOpen        bool                               // 新界面“进阶：发送策略、表情反馈与合并转发”折叠区
+	translateModelOpen  bool                               // 新界面“翻译用的模型”带搜索下拉开关
+	translateModelQuery string                             // 新界面“翻译用的模型”下拉搜索词
+	free                freeAPIPageState                   // “免费接口”一组（freeapisettings.go）
+	fwd                 linkForwardState                   // “合并转发”分组：节点名和卡片文字的草稿
+	tplOpen             bool                               // 展开面板里的“通配符模板”折叠区
+	styleAsk            string                             // 当前是自定义模板时，点了哪个样式（站点键/样式 ID），等第二次点击确认
+	inlineTexts         map[config.LinkKey]*linkInlineText // 新界面行内短文本框草稿（免弹窗）
+}
+
+type linkInlineText struct {
+	draft   string
+	last    string
+	seen    bool
+	focused bool
+}
+
+// sliderStopsWith 把当前值并入有序离散档位中（若尚未包含），避免旧配置中非标准值在首帧渲染时触发误保存。
+func sliderStopsWith(base []float64, current float64) []float64 {
+	for _, s := range base {
+		if math.Abs(s-current) < 1e-6 {
+			return base
+		}
+	}
+	out := make([]float64, 0, len(base)+1)
+	inserted := false
+	for _, s := range base {
+		if !inserted && current < s {
+			out = append(out, current)
+			inserted = true
+		}
+		out = append(out, s)
+	}
+	if !inserted {
+		out = append(out, current)
+	}
+	return out
+}
+
+// wbLinkInlineText 在新界面行内直接编辑短文本设置（翻译语言、状态语、表情编号），回车或失焦即保存，不弹窗。
+func (a *app) wbLinkInlineText(c *ui.Context, kit *winshell.Kit, title, hint, placeholder string, key config.LinkKey, value string, width float32) {
+	s := &a.linkSettings
+	if s.inlineTexts == nil {
+		s.inlineTexts = map[config.LinkKey]*linkInlineText{}
+	}
+	st := s.inlineTexts[key]
+	if st == nil {
+		st = &linkInlineText{}
+		s.inlineTexts[key] = st
+	}
+	if !st.seen || st.last != value || !st.focused {
+		st.draft, st.last, st.seen = value, value, true
+	}
+	commit := func() {
+		next := strings.TrimSpace(st.draft)
+		if next != value && !s.busy {
+			a.linkJob(&api.LinkSettingsChange{Key: key, Text: next})
+		}
+	}
+	id := "link-inline-" + string(key)
+	kit.Row(c, id+"-row", title, hint, func() {
+		e := kit.TextField(c, id, &st.draft, title).Placeholder(placeholder).Width(width).Disabled(s.busy).OnSubmit(commit)
+		foc := e.Focused()
+		if foc != st.focused {
+			st.focused = foc
+			if !foc {
+				commit()
+			}
+		}
+	})
 }
 
 func (a *app) linkJob(change *api.LinkSettingsChange) {
 	s := &a.linkSettings
-	if s.busy {
+	if s.busy || s.writer == nil {
 		return
 	}
 	s.busy = true
@@ -136,6 +201,7 @@ func (s *linkPageState) leaveLinks() {
 	s.confirmBox.Open = false
 	s.editBox.Open = false
 	s.tplBox.Open = false
+	s.inlineTexts = nil
 }
 func (s *linkPageState) leave() {
 	s.leaveLinks()

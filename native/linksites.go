@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,7 +84,7 @@ func (a *app) linkShowDescRow(c *ui.Context, e config.LinkExpand, site linktempl
 }
 
 // neverForwardHint 是“合并转发：从不”旁边的说明：这个选项会让多图被截断（用户 2026-11-13，R-217）。
-const neverForwardHint = "选“从不”时，图多于直发图数上限就只发前几张，文字末尾标出发了几张、共几张，不拆成多条。"
+const neverForwardHint = "选“从不”时超限图片仅发前几张"
 
 // linkForwardModeRow 是站点的“合并转发”几选一：有转发模板的站点自动、总是、从不；没有的（Bluesky 等）只有自动、从不（R-218）。
 func (a *app) linkForwardModeRow(c *ui.Context, e config.LinkExpand, site linktemplate.Site) {
@@ -114,6 +115,61 @@ func hasDescription(site linktemplate.Site) bool {
 
 func (a *app) linkSiteNumber(c *ui.Context, site linktemplate.Site, title string, key config.LinkKey, value int) {
 	s := &a.linkSettings
+	if k := a.settingsKit(); k != nil {
+		id := "site-num-" + site.Key + "-" + string(key)
+		switch key {
+		case config.LinkSiteForwardBytes:
+			stops := sliderStopsWith([]float64{2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 16500, 17500}, float64(value))
+			k.Row(c, id+"-row", "合并转发字节门槛", "约 3 字节/汉字，超限折成合并转发", func() {
+				k.SliderControl(c, id, "合并转发字节门槛", float64(value), winshell.SliderSpec{
+					Stops:           stops,
+					Unit:            "字节",
+					Ticks:           true,
+					CommitOnRelease: true,
+					Disabled:        s.busy,
+				}, func(v float64) {
+					n := int(math.Round(v))
+					if n != value && !s.busy {
+						a.linkJob(&api.LinkSettingsChange{Key: key, Site: site.Key, Int: n})
+					}
+				})
+			})
+		case config.LinkSiteForwardOver:
+			k.Row(c, id+"-row", "合并转发字数门槛", "", func() {
+				k.Stepper(c, id, "合并转发字数门槛", float64(value), winshell.StepperSpec{
+					Min: 50, Max: 100000, Step: 50, AllowZero: true, ZeroLabel: "不限", Unit: "字", Disabled: s.busy,
+				}, func(v float64) {
+					n := max(0, min(100000, int(math.Round(v))))
+					if n != value && !s.busy {
+						a.linkJob(&api.LinkSettingsChange{Key: key, Site: site.Key, Int: n})
+					}
+				})
+			})
+		case config.LinkSiteDescLimit:
+			k.Row(c, id+"-row", "简介字数上限", "", func() {
+				k.Stepper(c, id, "简介字数上限", float64(value), winshell.StepperSpec{
+					Min: 20, Max: 100000, Step: 20, AllowZero: true, ZeroLabel: "不截断", Unit: "字", Disabled: s.busy,
+				}, func(v float64) {
+					n := max(0, min(100000, int(math.Round(v))))
+					if n != value && !s.busy {
+						a.linkJob(&api.LinkSettingsChange{Key: key, Site: site.Key, Int: n})
+					}
+				})
+			})
+		default:
+			k.Row(c, id+"-row", title, "", func() {
+				k.Stepper(c, id, title, float64(value), winshell.StepperSpec{
+					Min: 0, Max: 100000, Step: 1, AllowZero: true, Disabled: s.busy,
+				}, func(v float64) {
+					n := max(0, min(100000, int(math.Round(v))))
+					if n != value && !s.busy {
+						a.linkJob(&api.LinkSettingsChange{Key: key, Site: site.Key, Int: n})
+					}
+				})
+			})
+		}
+		return
+	}
 	a.settingsRow(c.Key(string(key)+site.Key), title, settings.ButtonOptions{Value: strconv.Itoa(value), Arrow: true, Disabled: s.busy, OnActivate: func() {
 		s.editKey, s.editTitle, s.editSite = key, title, site.Key
 		s.number.Text = strconv.Itoa(value)
@@ -139,7 +195,9 @@ func (a *app) linkForwardLimitRow(c *ui.Context, e config.LinkExpand, site linkt
 			v = *got
 		}
 		a.linkSiteNumber(c, site, forwardBytesTitle, config.LinkSiteForwardBytes, v)
-		a.modelNote(c, forwardBytesHint, false)
+		if a.settingsKit() == nil {
+			a.modelNote(c, forwardBytesHint, false)
+		}
 		return
 	}
 	over := site.ForwardOver

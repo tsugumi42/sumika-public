@@ -242,12 +242,11 @@ func TestWorkbenchLinkPage(t *testing.T) {
 	click("进阶：发送策略、表情反馈与合并转发")
 	click("私聊开始状态")
 	save("链接页-编辑.png")
-	if len(keysLike(tt, "link-text-input")) == 0 {
-		t.Fatal("文字编辑不是标准输入框")
+	if len(keysLike(tt, "link-inline-privateStatus")) == 0 {
+		t.Fatal("私聊开始状态不是行内标准输入框")
 	}
-	click("取消")
 	if a.linkSettings.editBox.Open {
-		t.Fatal("取消没关窗")
+		t.Fatal("私聊开始状态应为行内编辑，不应弹窗")
 	}
 }
 
