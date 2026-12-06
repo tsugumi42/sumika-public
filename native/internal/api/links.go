@@ -13,12 +13,21 @@ type LinkSettingsWriter interface {
 type LinkSettingsChange = config.LinkChange
 type LinkSettingsValues struct {
 	ContextEnabled bool
+	Proxy          string
 	Expand         config.LinkExpand
+	Rate           config.LinkRate
+	X              config.LinkX
 }
 
 func LinkValuesOf(c config.LinkReaderConfig) LinkSettingsValues {
 	c = c.Clone()
-	return LinkSettingsValues{ContextEnabled: c.Context.Enabled, Expand: c.Expand}
+	return LinkSettingsValues{
+		ContextEnabled: c.Context.Enabled,
+		Proxy:          config.VisibleURL(c.Proxy),
+		Expand:         c.Expand,
+		Rate:           c.Rate,
+		X:              c.X,
+	}
 }
 
 type KnownLinkConversation struct {

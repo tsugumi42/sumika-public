@@ -28,7 +28,7 @@ func newFreeHarness(t *testing.T, width, height int) *freeHarness {
 	h.a.linkSettings.writer = h.fake
 	h.a.linkSettings.free.writer = demo
 	h.a.postFn = func(fn func()) { h.q <- fn }
-	h.tt = ui.NewTester(h.a.realSettingsView, width, height)
+	h.tt = ui.NewTester(legacySettingsBodyView(h.a.pageLinkSettings), width, height)
 	h.tt.SetScale(1.25)
 	h.tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	h.tt.Frame()

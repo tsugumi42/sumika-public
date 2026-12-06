@@ -19,7 +19,6 @@ func newWorkbenchModelHarness(t *testing.T) *modelHarness {
 	f := &modelFake{demoModelSettings: newDemoModelSettings([]character{{ID: "test-a", Name: "编造角色"}})}
 	a := shellApp()
 	a.rail, a.realTab, a.demoMode = 4, tabModels, false
-	a.set = nil
 	a.chars = []character{{ID: "test-a", Name: "编造角色"}}
 	a.models.writer = f
 	h := &modelHarness{a: a, fake: f, q: make(chan func(), 32)}

@@ -287,7 +287,7 @@ func (a *app) pageLinkSettingsBody(c *ui.Context) {
 		e := s.view.Configured.Expand
 		a.linkToggle(c, "给她看", config.LinkContextEnabled, s.view.Configured.ContextEnabled)
 		a.linkToggle(c, "自动展开", config.LinkEnabled, e.Enabled)
-		a.settingsBreak(c, "自动展开使用自己的名单，角色接话档位独立。")
+		a.modelNote(c, "自动展开使用自己的名单，角色接话档位独立。", false)
 		a.settingsHeading(c, "展开会话")
 		listMode := 0
 		if e.Mode == "blacklist" {

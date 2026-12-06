@@ -184,6 +184,7 @@ func TestFontChoicesAndNote(t *testing.T) {
 // 选字体和字号：立即生效，亮色夜间一起改，存盘后读回；坏值回退。
 func TestFontSettingPersists(t *testing.T) {
 	a := &app{rail: 4}
+	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	var mapped ui.Theme
 	tt := ui.NewTester(func(c *ui.Context) { a.view(c); mapped = *c.Theme() }, 1300, 1400)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -191,7 +192,7 @@ func TestFontSettingPersists(t *testing.T) {
 	if mapped.Font != bundledFamily {
 		t.Fatalf("默认字体 %q", mapped.Font)
 	}
-	heightBefore := func() float32 { r, _ := tt.Find("深浅模式"); return r.H }()
+	heightBefore := func() float32 { r, _ := tt.Find("外观模式"); return r.H }()
 	a.setFontFamily("Microsoft YaHei")
 	a.setTextSize(18)
 	a.look.current = nil
@@ -199,7 +200,7 @@ func TestFontSettingPersists(t *testing.T) {
 	if mapped.Font != "Microsoft YaHei" || mapped.FontSize != 18 {
 		t.Fatalf("没有立即生效：%q %v", mapped.Font, mapped.FontSize)
 	}
-	if r, _ := tt.Find("深浅模式"); r.H <= heightBefore {
+	if r, _ := tt.Find("外观模式"); r.H <= heightBefore {
 		t.Fatalf("文字实际高度没变大：%v → %v", heightBefore, r.H)
 	}
 	if a.look.night.Typography().Font() != "Microsoft YaHei" || a.look.night.Typography().Body().Size() != 18 {

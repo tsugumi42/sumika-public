@@ -232,23 +232,20 @@ func TestShellHoverBlocksStayInsideTheirColumns(t *testing.T) {
 
 // 设置页分组之间用细线，不用整行宽的粗灰条（主人 2026-11-08）。
 func TestSettingsBreakIsAThinLine(t *testing.T) {
-	a := &app{}
+	kit := winshell.NewKit(chatui.DefaultSettings(), "")
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Padding(10).Children(func() {
 			ui.Text(c, "上面一行")
-			a.settingsBreak(c, "")
-			a.settingsBreak(c, "下面有说明")
+			kit.Break(c, "")
+			kit.Break(c, "下面有说明")
 			ui.Text(c, "最后一行")
 		})
 	}, 400, 300)
 	tt.Frame()
 	lines := 0
 	for _, b := range uiBoxes(tt) {
-		if b.Key == "break-line" {
+		if b.Text == "" && b.Box.W > 100 && b.Box.H > 0 && b.Box.H <= 1.01 {
 			lines++
-			if b.Box.H > 1.01 {
-				t.Fatalf("分隔线高 %v，应是 1 的细线", b.Box.H)
-			}
 		}
 	}
 	if lines != 2 || !tt.HasText("下面有说明") {
@@ -337,4 +334,64 @@ func TestShellTextSliderDoesNotShiftWhileDragging(t *testing.T) {
 		tt.Frame()
 	}, 12)
 	tt.Release(slider.Box.X+slider.Box.W*0.8, y)
+}
+
+// 外观页“恢复默认”按钮重置模式、字号、字体、圆角、疏密、宽度、中性色、背景图案、连字与面板材质并落盘。
+func TestShellAppearanceResetDefaults(t *testing.T) {
+	st := desksettings.New(hostFixture(t).DataDir)
+	a := shellApp()
+	a.rail = 4
+	a.selectWorkbenchSettingsTab(wbCatAppearance)
+	a.desktop = st
+	a.postFn = func(f func()) { f() }
+	a.look.save = func(ap desksettings.Appearance, _ uint64) { _ = st.SetAppearance(ap) }
+	a.initLook()
+	a.look.settings.Mode = "night"
+	a.persistLook()
+	a.setTextSize(19)
+	a.setFontFamily("Microsoft YaHei")
+	a.workbench.shell.look = chatui.Settings{
+		Radius: 4, Density: 10, Neutral: chatui.Neutral(2),
+		Wallpaper: false, Ligatures: false,
+	}
+	a.workbench.shell.widthPct = [2]float32{80, 75}
+	a.workbench.shell.lookInit = true
+	a.setPanelMaterial(desksettings.MaterialSolid)
+	tt := shellTester(a, 2048, 2200)
+
+	clickKey(t, tt, "look-reset")
+	tt.Frame()
+	tt.Frame()
+
+	defLook := desksettings.DefaultLook()
+	defChat := lookFromDesk(defLook)
+	defApp := desksettings.DefaultAppearance()
+	if a.look.settings.Mode != defApp.Mode || a.legacyTextSize() != desksettings.DefaultTextSize || a.look.light.Typography().Font() != desksettings.DefaultFont {
+		t.Fatalf("桌面外观未恢复默认：mode=%q text=%v font=%q", a.look.settings.Mode, a.legacyTextSize(), a.look.light.Typography().Font())
+	}
+	got := a.workbench.shell.look
+	if got.Radius != defChat.Radius || got.Density != defChat.Density || got.Neutral != defChat.Neutral ||
+		got.Wallpaper != defChat.Wallpaper || got.Ligatures != defChat.Ligatures ||
+		a.workbench.shell.widthPct != [2]float32{defLook.PrivateWidth, defLook.GroupWidth} {
+		t.Fatalf("工作台外观未恢复默认：%+v width=%v，期望 %+v", got, a.workbench.shell.widthPct, defChat)
+	}
+	if a.workbench.shell.material != desksettings.MaterialLiquid {
+		t.Fatalf("面板材质未恢复默认：%q", a.workbench.shell.material)
+	}
+	deadline := time.Now().Add(time.Minute)
+	for {
+		appSaved, e1 := st.Appearance()
+		lookSaved, e2 := st.Look()
+		matSaved, e3 := st.PanelMaterial()
+		if e1 == nil && e2 == nil && e3 == nil &&
+			appSaved.Mode == defApp.Mode &&
+			lookSaved.Radius == defLook.Radius && lookSaved.PrivateWidth == defLook.PrivateWidth && lookSaved.GroupWidth == defLook.GroupWidth &&
+			matSaved == desksettings.MaterialLiquid {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("恢复默认未完整落盘：app=%+v(%v) look=%+v(%v) mat=%q(%v)", appSaved, e1, lookSaved, e2, matSaved, e3)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }

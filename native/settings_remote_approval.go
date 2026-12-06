@@ -5,13 +5,18 @@ package main
 // 说明那一行写明风险（QQ 号被盗就能批），来自设置项表里的常驻说明；这里不再另写一遍。
 
 import (
-	"strconv"
+	"fmt"
+	"math"
 
 	"github.com/egoist/mygo/ui"
 	"sumika-native/internal/api"
+	"sumika-native/internal/winshell"
 )
 
-const remoteApprovalKey = "qq.remoteApproval.enabled"
+const (
+	remoteApprovalKey     = "qq.remoteApproval.enabled"
+	remoteApprovalAwayKey = "qq.remoteApproval.awayAfterSeconds"
+)
 
 type remoteApprovalUI struct {
 	gen      uint64
@@ -31,14 +36,8 @@ func (a *app) remoteApprovalRow(c *ui.Context, it api.Result[api.Setting]) bool 
 	if !ok || it.State != api.Ready && it.State != api.Unsupported {
 		return false
 	}
+	a.ensureReg(reg)
 	st := &a.remoteUI
-	if st.gen != a.srcGen {
-		*st = remoteApprovalUI{gen: a.srcGen}
-	}
-	if !st.asked {
-		st.asked, st.busy = true, true
-		a.loadRemoteApproval(reg)
-	}
 	s := it.Value
 	name := s.Name
 	if name == "" {
@@ -53,10 +52,10 @@ func (a *app) remoteApprovalRow(c *ui.Context, it api.Result[api.Setting]) bool 
 	case st.readOnly != "":
 		hint = st.readOnly
 	}
-	disabled := st.busy || !st.known || st.readOnly != ""
+	disabled := a.reg.busy || !st.known || st.readOnly != ""
 	onChange := func(v bool) {
-		if !st.busy && st.known && v != st.enabled {
-			a.writeRemoteApproval(reg, v)
+		if !a.reg.busy && st.known && v != st.enabled {
+			a.writeReg(reg, remoteApprovalKey, v)
 		}
 	}
 	id := "setting-" + s.Key
@@ -68,46 +67,48 @@ func (a *app) remoteApprovalRow(c *ui.Context, it api.Result[api.Setting]) bool 
 	return true
 }
 
-func (a *app) loadRemoteApproval(reg api.SettingsRegistry) {
-	ctx, generation := a.base(), a.srcGen
-	go func() {
-		v, err := reg.ReadSettingsRegistry(ctx)
-		a.post(func() {
-			if a.srcGen != generation {
-				return
+// remoteApprovalAwayRow 画“离开多久后发到 QQ”的行内档位滑块（0=立即，15/30/60/120/300/600 秒，零弹窗）。
+func (a *app) remoteApprovalAwayRow(c *ui.Context, kit *winshell.Kit, it api.Result[api.Setting]) bool {
+	reg, ok := a.reader.(api.SettingsRegistry)
+	if !ok || it.State != api.Ready && it.State != api.Unsupported {
+		return false
+	}
+	st := a.ensureReg(reg)
+	fallback := 60
+	if n, ok := it.Value.Value.(int); ok {
+		fallback = n
+	} else if f, ok := it.Value.Value.(float64); ok {
+		fallback = int(math.Round(f))
+	}
+	val, known := st.intVal(remoteApprovalAwayKey, fallback)
+	ro := st.readOnlyReason(remoteApprovalAwayKey)
+	disabled := st.busy || !known || ro != ""
+	name := it.Value.Name
+	if name == "" {
+		name = "离开多久后发到 QQ"
+	}
+	id := "setting-" + remoteApprovalAwayKey
+	kit.Row(c, id, name, st.hint(remoteApprovalAwayKey, ""), func() {
+		kit.SliderControl(c, id+"-ctl", name, float64(val), winshell.SliderSpec{
+			Stops:           sliderStopsWith([]float64{0, 15, 30, 60, 120, 300, 600}, float64(val)),
+			Ticks:           true,
+			CommitOnRelease: true,
+			Disabled:        disabled,
+			Format: func(v float64) string {
+				n := int(math.Round(v))
+				if n == 0 {
+					return "立即"
+				}
+				return fmt.Sprintf("%d 秒", n)
+			},
+		}, func(next float64) {
+			n := max(0, min(600, int(math.Round(next))))
+			if !disabled && n != val {
+				a.writeReg(reg, remoteApprovalAwayKey, n)
 			}
-			st := &a.remoteUI
-			st.busy = false
-			if err != nil {
-				st.loadErr = err.Error()
-				return
-			}
-			st.loadErr = ""
-			st.apply(v)
 		})
-	}()
-}
-
-func (a *app) writeRemoteApproval(reg api.SettingsRegistry, on bool) {
-	st := &a.remoteUI
-	st.busy, st.note = true, ""
-	ctx, generation, version := a.base(), a.srcGen, st.version
-	go func() {
-		v, err := reg.WriteSetting(ctx, api.SettingChange{Key: remoteApprovalKey, Value: []byte(strconv.FormatBool(on))}, version)
-		a.post(func() {
-			if a.srcGen != generation {
-				return
-			}
-			st := &a.remoteUI
-			st.busy = false
-			if err != nil {
-				st.note = "没有改成：" + err.Error() // 值不变，不回成功的话
-				st.asked = false                // 版本可能旧了，下一帧重读
-				return
-			}
-			st.apply(v) // 成功不另写一行字：开关自己变了就是反馈，风险那句说明要一直在；只有失败才换成“没有改成”
-		})
-	}()
+	})
+	return true
 }
 
 func (st *remoteApprovalUI) apply(v api.SettingsView) {

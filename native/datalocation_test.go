@@ -32,13 +32,14 @@ func TestDataLocationSurface(t *testing.T) {
 			}
 			q := make(chan func(), 8)
 			a := &app{realTab: tabData, postFn: func(fn func()) { q <- fn }}
+			a.selectWorkbenchSettingsTab(wbCatData)
 			sh := newShell(a, backend.Options{}, false)
 			sh.host = newHost(sh.opt, func(hostState) {})
 			defer sh.host.cancel()
 			sh.initDataLocationFrom(exe)
 			(<-q)()
-			tt := testerOf(width, 1030, a.realSettingsView)
-			if !tt.HasText("来源：sumika.root") || !tt.HasText("当前根目录："+root) {
+			tt := testerOf(width, 1030, a.wbLegacySettings)
+			if !tt.HasText("来源：sumika.root") || !tt.HasText(root) {
 				t.Fatalf("缺根和来源：%v", tt.Texts())
 			}
 			if err := tt.Click("根目录路径"); err != nil {
@@ -101,11 +102,12 @@ func TestDataLocationErrorAndDemo(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &app{realTab: tabData, postFn: func(fn func()) { fn() }}
+	a.selectWorkbenchSettingsTab(wbCatData)
 	sh := newShell(a, backend.Options{}, false)
 	sh.host = newHost(sh.opt, func(hostState) {})
 	defer sh.host.cancel()
 	sh.initDataLocationFrom(exe)
-	for _, view := range []func(*ui.Context){a.realSettingsView, a.statusView} {
+	for _, view := range []func(*ui.Context){a.wbLegacySettings, a.statusView} {
 		tt := testerOf(2048, 1030, view)
 		if !tt.HasText(a.location.err.Error()) || !strings.Contains(a.location.err.Error(), "第 2 行") || !strings.Contains(a.location.err.Error(), file) {
 			t.Fatalf("解析错误没有文件、行号：%v", tt.Texts())
@@ -122,7 +124,7 @@ func TestDataLocationErrorAndDemo(t *testing.T) {
 	}
 	// 即使误接了保存回调，演示页也不能显示编辑入口。
 	a.demoMode = true
-	tt := testerOf(2048, 1030, a.pageDataLocation)
+	tt := testerOf(2048, 1030, a.wbLegacySettings)
 	if _, ok := tt.Find("保存数据位置"); ok {
 		t.Error("演示显示保存入口")
 	}

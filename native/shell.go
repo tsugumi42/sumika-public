@@ -233,7 +233,6 @@ func (s *shell) ready() {
 	outer := a.win.Bounds()
 	contentW, contentH := a.win.ContentSize()
 	a.win.SetMinimumSize(min(380, w)+outer.Width-contentW, min(480, h)+outer.Height-contentH)
-	a.look.choose = s.chooseTheme
 	a.rm.logf = s.logf
 	a.trackForeground() // 窗口在不在前台：标已读要看（readmark.go）
 	// X、Alt+F4 只隐藏：窗口对象、选中的会话、订阅都留着（规格 3.1 第 4 条）。退出流程走完以后才放行

@@ -161,6 +161,10 @@ func PatchSetting(raw []byte, file string, ch SettingChange) ([]byte, Config, er
 		}
 		value = f
 	case "id":
+		if s, ok := value.(string); ok && s == "" && ch.Key == "qq.owner" {
+			value = ""
+			break
+		}
 		id, ok := settingID(value)
 		if !ok {
 			return nil, Config{}, invalid
@@ -290,6 +294,15 @@ func PatchSetting(raw []byte, file string, ch SettingChange) ([]byte, Config, er
 		return nil, Config{}, invalid
 	}
 	return out, c, nil
+}
+
+// VisibleURL 返回脱敏后的 URL（去除用户信息、查询串和锚点），用于设置投影展示。
+func VisibleURL(s string) string {
+	v, ok := settingVisibleURL(s)
+	if !ok {
+		return ""
+	}
+	return v
 }
 
 // Keep this projection aligned with settingsreg's URL display.

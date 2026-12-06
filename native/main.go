@@ -119,7 +119,6 @@ type app struct {
 	local          []conv // 本地私聊（每个角色的日常）
 	homes          []conv // 本地群聊
 	keys           map[string]api.ConversationKey
-	set            *settingsState // 演示的后台设置；外观与正式窗口共用
 	real           api.Result[api.Settings]
 	realLoad       loadstate.Loader // "正在读配置…"晚点才出现（status.go）
 	subLoad        loadstate.Loader // 聊天标题栏小字里的"取数据中…"晚点才出现（scrolltop.go）
@@ -134,6 +133,7 @@ type app struct {
 	gen            uint64            // 代次：每次 open 自增；取页、订阅的结果带着它回来，对不上就丢
 	remoteUI       remoteApprovalUI  // 设置页“平台账号”里主人 QQ 私聊审批的开关（settings_remote_approval.go）
 	notifyUI       notifyToggleUI    // 设置页“通知”里按类的开关（settings_notify.go）
+	reg            registryBinder    // 共享设置注册表绑定器：统一维护 SettingsVersion 与各注册表控件状态（workbench_registry.go）
 	embedUI        embedModelUI      // 设置页“记忆和学习”缺嵌入模型时的入口（settings_embed.go）
 	secretsUI      secretsPageUI     // 设置页“数据 · 密钥”（settings_secrets.go）
 	srcGen         uint64            // 数据源代次：只在换数据源（attach）时自增；概览、设置的结果按它丢，打开会话不动它
@@ -446,14 +446,15 @@ func (a *app) applyOverview(gen uint64, v api.Result[api.Overview]) {
 	a.syncBadge()
 	a.moreConv = o.Conversations.HasMore
 	a.caps, a.runtime = o.Capabilities, o.Runtime
-	if a.demoMode && a.set == nil {
-		a.set = newSettings(a.chars)
+	if a.demoMode {
 		if v := os.Getenv("SUMIKA_SETTINGS"); v != "" {
-			fmt.Sscan(v, &a.set.tab)
-			if a.set.tab < 0 || a.set.tab >= len(settingsTabs) { // 页数变过：越界的旧编号回到第一页，不让演示一打开就崩
-				a.set.tab = 0
+			var tab int
+			fmt.Sscan(v, &tab)
+			if tab >= 0 && tab < len(wbSettingsDefs) {
+				a.openWorkbenchSettings(wbSettingsDefs[tab].id)
+			} else {
+				a.openWorkbenchSettings(wbCatLinks)
 			}
-			a.rail = 4
 		}
 	}
 	if a.sel == "" && len(a.local) > 0 {

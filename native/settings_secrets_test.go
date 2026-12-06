@@ -110,7 +110,6 @@ func secretsUIApp(t *testing.T, r api.Reader) (*app, *ui.Tester, func()) {
 	t.Helper()
 	a := shellApp()
 	a.rail, a.realTab, a.demoMode = 4, tabData, false
-	a.set = nil
 	a.real = realSettingsOf(t, nil)
 	a.reader = r
 	var mu sync.Mutex

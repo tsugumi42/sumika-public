@@ -12,17 +12,59 @@ import (
 
 	"github.com/ELY-Open-Source/CrychicUI/kit"
 	"github.com/ELY-Open-Source/CrychicUI/layout"
-	"github.com/ELY-Open-Source/CrychicUI/navigation"
 	"github.com/ELY-Open-Source/CrychicUI/typography"
 	"github.com/egoist/mygo/ui"
-	"github.com/tsugumi42/MewTypeUI/overlay"
-	"github.com/tsugumi42/MewTypeUI/theme"
 
 	"sumika-native/internal/api"
 	"sumika-native/internal/envcheck"
 	"sumika-native/internal/loadui"
 	"sumika-native/internal/winshell"
 )
+
+// group / row 保留给运行页的 statusBody / envGroup 与旧页面回退分支使用。
+func group(c *ui.Context, title, hint string, fn func()) {
+	layout.Section(c, title, func() {
+		if hint != "" {
+			kit.Muted(c, hint)
+		}
+		fn()
+	})
+}
+
+func row(c *ui.Context, label, hint string, ctl func()) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).Gap(t.Space(0.5)).Children(func() {
+			ui.Text(c, label).FontWeight(500)
+			if hint != "" {
+				kit.Muted(c, hint)
+			}
+		})
+		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(ctl)
+	})
+}
+
+// dataLocationInfo 保留给运行页的 statusBody 显示当前根目录与解析错误。
+func (a *app) dataLocationInfo(c *ui.Context) {
+	p := &a.location
+	a.settingsGroup(c, "数据位置", func() {
+		if p.err != nil {
+			typography.Caption(c, p.err.Error()).TextColor(c.Theme().Danger).Wrap()
+			return
+		}
+		if p.current.Dir == "" {
+			if !p.load.Loading() {
+				p.load.Begin()
+			}
+			lv := p.load.View(c.Now())
+			loadui.Wake(c, lv)
+			loadui.Line(lv, "正在定位数据…", func(s string) ui.Element { return kit.Muted(c, s) })
+			return
+		}
+		ui.Text(c, "当前根目录："+p.current.Dir).Selectable().Wrap()
+		kit.Muted(c, "来源："+p.current.Source)
+	})
+}
 
 func (a *app) statusView(c *ui.Context) {
 	t := c.Theme()
@@ -110,7 +152,7 @@ func settingPage(key string) int {
 		{tabModels, []string{"magpie.", "defaults.", "agent.", "characters.", "models."}},
 		{tabMemory, []string{"memory.", "expression.", "vision.", "embed."}},
 		{tabTools, []string{"tools."}},
-		{tabAccounts, []string{"qq.", "platform.", "plugins.", "reply."}},
+		{tabAccounts, []string{"qq.", "group.", "platform.", "plugins.", "reply."}},
 		{tabNotify, []string{"notifications."}},
 		{tabData, []string{"data.", "backup."}},
 	} {
@@ -121,93 +163,6 @@ func settingPage(key string) int {
 		}
 	}
 	return tabData
-}
-
-func (a *app) realSettingsView(c *ui.Context) {
-	t := c.Theme()
-	ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-		ui.Column(c).Width(240).Padding(t.Space(4), t.Space(3)).Background(theme.T(c).Materials().Sidebar().Background()).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
-			layout.PageHeader(c, "设置", layout.PageHeaderOptions{})
-			navigation.VerticalTabs(c, "设置分类", settingsTabs, &a.realTab)
-		})
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(t.Space(4), t.Space(8), t.Space(10), t.Space(8)).Gap(t.Space(4)).MaxWidth(860).Children(func() {
-				layout.PageHeader(c, settingsTabs[a.realTab], layout.PageHeaderOptions{})
-				a.settingsTabContent(c)
-			})
-		})
-	})
-}
-
-// settingsTabContent 是真实设置页右边当前分类的内容（旧组件库画的，页标题不在里面）。
-// 旧界面的设置页和新界面外壳里的设置页（外观以外的分类）共用它。
-func (a *app) settingsTabContent(c *ui.Context) {
-	t := c.Theme()
-	if a.realTab != tabModels {
-		a.models.leave()
-	}
-	if a.realTab != tabMemory {
-		a.embedUI.asked = false // 离开记忆页再回来重读一次缺模型状态：修好模型或重启接收后不用重开窗口
-	}
-	if a.realTab != tabPlugins {
-		a.linkSettings.leave()
-		a.lifeSettings.leave()
-	}
-	if a.realTab == tabLook {
-		a.pageLook(c)
-		return
-	}
-	if a.realTab == tabModels {
-		a.pageModelSettings(c)
-		return
-	}
-	if a.realTab == tabPlugins {
-		a.pageLinkSettings(c)
-		return
-	}
-	if a.realTab == tabData {
-		a.pageDataLocation(c)
-		a.secretsGroup(c)
-	}
-	r := a.real
-	switch {
-	case r.State == "" || r.State == api.Loading:
-		if !a.realLoad.Loading() {
-			a.realLoad.Begin() // 页面第一次看到它没到，从这一帧起算（loadstate）
-		}
-		rv := a.realLoad.View(c.Now())
-		loadui.Wake(c, rv)
-		loadui.Line(rv, "正在读配置…", func(s string) ui.Element { return kit.Muted(c, s) })
-		return
-	case r.State != api.Ready:
-		msg := "读不到设置"
-		if r.Err != nil {
-			msg += "：" + r.Err.Error()
-		}
-		typography.Caption(c, msg).TextColor(t.Danger)
-		return
-	}
-	a.settingsLocalToggle(c, "setting-detail", "显示配置键名和来源", "对照配置文件时用", &a.realDetail)
-	n := 0
-	for _, it := range r.Value.Items.Items {
-		if settingPage(it.Value.Key) != a.realTab {
-			continue
-		}
-		n++
-		if it.Value.Key == remoteApprovalKey && a.remoteApprovalRow(c, it) {
-			continue
-		}
-		if isNotifyKey(it.Value.Key) && a.notifyRow(c, it) {
-			continue
-		}
-		a.settingRow(c, it)
-		if it.Value.Key == embedBackendKey {
-			a.embedMissingBlock(c) // 缺模型时入口紧跟在嵌入后端那一行下面
-		}
-	}
-	if n == 0 {
-		kit.Muted(c, "这一页还没有接上的项")
-	}
 }
 
 // settingRow 一项设置：左边中文名和一行说明，右边值和来源。值已经翻成中文（api.Setting.Display）；
@@ -269,13 +224,11 @@ func (a *app) settingRow(c *ui.Context, it api.Result[api.Setting]) {
 			if note != "" {
 				typography.Caption(c, note)
 			}
-			switch path := s.SourcePath(); {
-			case source != "" && path != "":
-				// 完整路径不常驻，悬停在"你的配置"上才出现
-				anchor := ui.Box(c).Children(func() { typography.Caption(c, source) })
-				overlay.Tooltip(c, anchor, "写在这个配置文件里\n"+path, overlay.TooltipOptions{})
-			case source != "":
-				typography.Caption(c, source)
+			if source != "" {
+				cap := typography.Caption(c, source)
+				if path := s.SourcePath(); path != "" {
+					cap.Tooltip("写在这个配置文件里\n" + path)
+				}
 			}
 		})
 	})

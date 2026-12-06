@@ -4,13 +4,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/ELY-Open-Source/CrychicUI/kit"
-	"github.com/ELY-Open-Source/CrychicUI/typography"
-	"github.com/egoist/mygo/ui"
-
 	backend "sumika-native/internal/app"
 	"sumika-native/internal/loadstate"
-	"sumika-native/internal/loadui"
 )
 
 type dataLocationState struct {
@@ -68,44 +63,4 @@ func (s *shell) writeDataLocation(exeDir, text string) {
 			p.notice += "；下次启动请移除 -root"
 		}
 	})
-}
-
-// 根解析失败也独立显示：这时后台配置无法加载，不能依赖只读设置快照。
-func (a *app) dataLocationInfo(c *ui.Context) {
-	p := &a.location
-	a.settingsGroup(c, "数据位置", func() {
-		if p.err != nil {
-			typography.Caption(c, p.err.Error()).TextColor(c.Theme().Danger).Wrap()
-			return
-		}
-		if p.current.Dir == "" {
-			if !p.load.Loading() {
-				p.load.Begin()
-			}
-			lv := p.load.View(c.Now())
-			loadui.Wake(c, lv)
-			loadui.Line(lv, "正在定位数据…", func(s string) ui.Element { return kit.Muted(c, s) })
-			return
-		}
-		ui.Text(c, "当前根目录："+p.current.Dir).Selectable().Wrap()
-		kit.Muted(c, "来源："+p.current.Source)
-	})
-}
-
-func (a *app) pageDataLocation(c *ui.Context) {
-	a.dataLocationInfo(c)
-	p := &a.location
-	if a.demoMode || p.save == nil {
-		return
-	}
-	ui.Text(c, "重启后使用的根目录").FontWeight(500)
-	a.settingsField(c, "data-root", &p.edit, "根目录路径", nil)
-	kit.Muted(c, "绝对或相对程序目录的路径；留空用程序目录，重启生效")
-	a.settingsButton(c, "data-save", "保存数据位置", true, p.busy, func() {
-		p.busy, p.notice = true, "正在保存…"
-		p.save(p.edit)
-	})
-	if p.notice != "" {
-		ui.Text(c, p.notice).Wrap()
-	}
 }

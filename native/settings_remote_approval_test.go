@@ -67,7 +67,6 @@ func remoteUIApp(t *testing.T, reader *regReader) (*app, *ui.Tester, func()) {
 	t.Helper()
 	a := shellApp()
 	a.rail, a.realTab, a.demoMode = 4, tabTools, false
-	a.set = nil
 	a.real = realSettingsOf(t, nil)
 	a.reader = reader
 	var mu sync.Mutex
@@ -189,7 +188,6 @@ func TestRemoteApprovalSwitchReadOnly(t *testing.T) {
 func TestRemoteApprovalSwitchWithoutRegistry(t *testing.T) {
 	a := shellApp()
 	a.rail, a.realTab, a.demoMode = 4, tabTools, false
-	a.set = nil
 	a.real = realSettingsOf(t, nil)
 	tt := shellTester(a, 2048, 2400)
 	if !tt.HasText("在 QQ 私聊里批准") {

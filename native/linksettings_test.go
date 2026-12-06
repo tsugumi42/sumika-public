@@ -53,7 +53,7 @@ func newLinkHarness(t *testing.T, width, height, count int) *linkHarness {
 	h.a = &app{realTab: tabPlugins}
 	h.a.linkSettings.writer = f
 	h.a.postFn = func(fn func()) { h.q <- fn }
-	h.tt = ui.NewTester(h.a.realSettingsView, width, height)
+	h.tt = ui.NewTester(legacySettingsBodyView(h.a.pageLinkSettings), width, height)
 	h.tt.SetScale(1.25)
 	h.tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	h.tt.Frame()

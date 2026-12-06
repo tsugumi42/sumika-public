@@ -652,7 +652,6 @@ func (a *app) pageModelSettings(c *ui.Context) {
 		if !s.loaded {
 			return
 		}
-		a.settingsBreak(c, "")
 		a.settingsHeading(c, "角色模型")
 		for _, ch := range s.view.Characters {
 			name := ch.ID
@@ -663,16 +662,13 @@ func (a *app) pageModelSettings(c *ui.Context) {
 			a.modelChoice(c, name+"的后台模型", modelTarget{field: config.CharacterBackground, character: ch.ID})
 			a.settingsRow(c.Key("topic-"+ch.ID), name+"的话题模型", settings.ButtonOptions{Value: "话题还没做", MutedValue: true, Disabled: true})
 		}
-		a.settingsBreak(c, "")
 		a.settingsHeading(c, "后台任务")
 		a.modelChoice(c, "全局后台模型", modelTarget{field: config.BackgroundModel})
 		a.modelThinkingRow(c, "后台思考", config.BackgroundThinking)
-		a.settingsBreak(c, "")
 		a.settingsHeading(c, "按场合思考")
 		a.modelThinkingRow(c, "本地思考", config.ThinkingLocal)
 		a.modelThinkingRow(c, "QQ 私聊思考", config.ThinkingPrivate)
 		a.modelThinkingRow(c, "QQ 群聊思考", config.ThinkingGroup)
-		a.settingsBreak(c, "")
 		a.settingsHeading(c, "上下文")
 		a.modelNumberRow(c, "上下文长度上限", config.ContextWindow)
 		a.modelNumberRow(c, "留给回复和工具往返", config.ContextReserve)
@@ -689,9 +685,7 @@ func (a *app) pageModelSettings(c *ui.Context) {
 			a.modelNote(c, "正在保存…", false)
 		}
 		a.settingsRow(c, "话题压缩门槛", settings.ButtonOptions{Value: "话题还没做", MutedValue: true, Disabled: true})
-		a.settingsBreak(c, "")
 		a.modelLimitsSection(c)
-		a.settingsBreak(c, "")
 		a.settingsHeading(c, "识图")
 		a.settingsRow(c, "识图模型", settings.ButtonOptions{Value: "Go 还没做识图", MutedValue: true, Disabled: true})
 	})

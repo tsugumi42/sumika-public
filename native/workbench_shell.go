@@ -57,6 +57,7 @@ type wbShell struct {
 	lastRealTab    int        // 上次同步的旧 realTab，用于兼容外部直接改 a.realTab
 	diagOpen       bool       // 数据与系统 → 诊断与开发者 折叠区
 	pluginsOpen    bool       // 数据与系统 → 诊断与开发者 → 内置插件收起列表
+	qqAdvancedOpen bool       // QQ 与接入 → 进阶折叠区
 	widthPct       [2]float32 // 聊天区宽度百分比：[0] 私聊 [1] 群聊（桌面设置的 look.privateWidth、groupWidth）
 	lookDirty      bool       // 外观改了还没写进桌面设置
 	lookAt         time.Time

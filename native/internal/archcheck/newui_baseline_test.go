@@ -10,8 +10,6 @@ package archcheck
 // 往里加条目等于放宽规则，只有“旧代码原样搬了位置”才说得过去，并在提交说明里写原因。
 var uiKitBaseline = map[string][]string{
 	"_spike/c_test.go":                    {"CrychicUI"},
-	"appearance.go":                       {"CrychicUI", "MewTypeUI"},
-	"appearance_test.go":                  {"MewTypeUI"},
 	"arrive.go":                           {"MewTypeUI"},
 	"body.go":                             {"MewTypeUI"},
 	"bubble.go":                           {"MewTypeUI"},
@@ -19,10 +17,8 @@ var uiKitBaseline = map[string][]string{
 	"chatmedia.go":                        {"MewTypeUI"},
 	"convlist.go":                         {"MewTypeUI"},
 	"convlist_test.go":                    {"MewTypeUI"},
-	"datalocation.go":                     {"CrychicUI"},
 	"feedback.go":                         {"MewTypeUI"},
 	"file.go":                             {"MewTypeUI"},
-	"fontfamily.go":                       {"CrychicUI", "MewTypeUI"},
 	"fontfamily_test.go":                  {"MewTypeUI"},
 	"fontshot_test.go":                    {"MewTypeUI"},
 	"forward.go":                          {"MewTypeUI"},
@@ -59,12 +55,10 @@ var uiKitBaseline = map[string][]string{
 	"runpage_quality.go":                       {"CrychicUI"},
 	"runpage_resources.go":                     {"CrychicUI"},
 	"session.go":                               {"MewTypeUI"},
-	"settings.go":                              {"CrychicUI", "MewTypeUI"},
-	"status.go":                                {"CrychicUI", "MewTypeUI"},
-	"textsize.go":                              {"CrychicUI", "MewTypeUI"},
+	"status.go":                                {"CrychicUI"},
+	"textsize.go":                              {"MewTypeUI"},
 	"textsize_test.go":                         {"MewTypeUI"},
 	"theme.go":                                 {"MewTypeUI"},
-	"themefile.go":                             {"MewTypeUI"},
 	"titlebar.go":                              {"MewTypeUI"},
 	"ui.go":                                    {"MewTypeUI"},
 	"video.go":                                 {"MewTypeUI"},
@@ -75,7 +69,7 @@ var uiKitBaseline = map[string][]string{
 
 // uiKitBaselineMax 是 uiKitBaseline 里“文件 × 库”的对数，写死。基线只许变少：删条目时把它同步改小（测试会提醒）；
 // 往基线加条目就得改大它——**只许改小；要改大先问主人**。
-const uiKitBaselineMax = 68
+const uiKitBaselineMax = 57
 
 // uiKitBaselineReason 说明每个库的存量为什么还在、什么时候去掉。
 var uiKitBaselineReason = map[string]string{

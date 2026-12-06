@@ -168,7 +168,7 @@ func TestSettingInputBoundaries(t *testing.T) {
 			t.Fatal("accepted unsafe YAML shape")
 		}
 	}
-	for _, ch := range []SettingChange{{"qq.groups", []any{}}, {"qq.accounts", []any{}}, {"reply.deny", map[string]any{}}, {"plugins.sessions", map[string]any{}}, {"group.frequency", json.Number("0")}, {"qq.reply", false}} {
+	for _, ch := range []SettingChange{{"qq.owner", ""}, {"qq.groups", []any{}}, {"qq.accounts", []any{}}, {"reply.deny", map[string]any{}}, {"plugins.sessions", map[string]any{}}, {"group.frequency", json.Number("0")}, {"qq.reply", false}} {
 		if _, _, err := PatchSetting(raw, "fixture", ch); err != nil {
 			t.Fatalf("valid empty or zero %s: %v", ch.Key, err)
 		}

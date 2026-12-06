@@ -63,6 +63,16 @@ type modelHarness struct {
 	q    chan func()
 }
 
+func legacyModelView(a *app) func(*ui.Context) {
+	return legacySettingsBodyView(func(c *ui.Context) {
+		if a.realTab != tabModels {
+			a.models.leave()
+			return
+		}
+		a.pageModelSettings(c)
+	})
+}
+
 func newModelHarness(t *testing.T) *modelHarness {
 	t.Helper()
 	f := &modelFake{demoModelSettings: newDemoModelSettings([]character{{ID: "test-a", Name: "编造角色"}})}
@@ -70,7 +80,7 @@ func newModelHarness(t *testing.T) *modelHarness {
 	h.a = &app{realTab: tabModels, chars: []character{{ID: "test-a", Name: "编造角色"}}}
 	h.a.models.writer = f
 	h.a.postFn = func(fn func()) { h.q <- fn }
-	h.tt = testerOf(2048, 1030, h.a.realSettingsView)
+	h.tt = testerOf(2048, 1030, legacyModelView(h.a))
 	h.wait(t)
 	return h
 }
@@ -272,10 +282,9 @@ func TestModelPageReopenAndDemo(t *testing.T) {
 	h.wait(t)
 	modelAssert(t, "reopen", h.fake.reads == 2, h)
 	h.a.demoMode = true
-	h.a.set = newSettings(h.a.chars)
-	h.a.set.tab = tabModels
+	h.a.realTab = tabModels
 	h.a.models = modelPageState{}
-	h.tt = testerOf(2048, 1030, h.a.settingsView)
+	h.tt = testerOf(2048, 1030, legacyModelView(h.a))
 	h.wait(t)
 	h.selectModel(t)
 	h.wait(t)

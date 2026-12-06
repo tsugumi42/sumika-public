@@ -28,7 +28,21 @@ func realSettingsOf(t *testing.T, edit func(c *config.Config)) api.Result[api.Se
 }
 
 func settingsApp(r api.Result[api.Settings], tab int) *app {
-	return &app{real: r, realTab: tab}
+	a := &app{real: r, realTab: tab, showUnsupported: true}
+	a.selectWorkbenchSettingsTab(wbCatForLegacyTab(tab))
+	return a
+}
+
+// legacySettingsBodyView 把仍保留旧组件实现的内页（模型/插件旧测试用）装进滚动容器，不依赖已撤除的旧设置外壳。
+func legacySettingsBodyView(body func(*ui.Context)) func(*ui.Context) {
+	return func(c *ui.Context) {
+		t := c.Theme()
+		ui.Scroll(c).Fill().Children(func() {
+			ui.Column(c).Padding(t.Space(4), t.Space(8), t.Space(10), t.Space(8)).Gap(t.Space(4)).MaxWidth(860).Children(func() {
+				body(c)
+			})
+		})
+	}
 }
 
 // 没接上的项写"还没启用"，配置里写了的值放在下面；列表用顿号、空的写"没填"
@@ -39,14 +53,14 @@ func TestRealSettingsUnsupportedAndEmpty(t *testing.T) {
 		c.Memory.TopK = 12
 		c.Memory.Write.Places = []string{"owner-private", "platform-group"}
 	})
-	tt := testerOf(1300, 2400, func(c *ui.Context) { settingsApp(r, tabMemory).realSettingsView(c) }) // 记忆和学习页
+	tt := testerOf(1300, 2400, func(c *ui.Context) { settingsApp(r, tabMemory).wbLegacySettings(c) }) // 记忆和学习页
 	for _, want := range []string{"每次回话最多想起几条", "还没启用", "配置里写了：12 条", "你自己的 QQ 私聊、QQ 群", "没填", "Sumika 自带的本地模型"} {
 		if !tt.HasText(want) {
 			t.Errorf("记忆页缺 %q：%q", want, tt.Texts())
 		}
 	}
 	// embed.backend 以前落在"数据"页
-	if tt := testerOf(1300, 1400, func(c *ui.Context) { settingsApp(r, tabData).realSettingsView(c) }); tt.HasText("记忆检索用的向量后端") {
+	if tt := testerOf(1300, 1400, func(c *ui.Context) { settingsApp(r, tabData).wbLegacySettings(c) }); tt.HasText("记忆检索用的向量后端") {
 		t.Error("向量后端应该在记忆页，不在数据页")
 	}
 }
@@ -75,24 +89,32 @@ func TestRealSettingsFitWidth(t *testing.T) {
 			count[it.Value.Display(it.Value.Value)]++
 		}
 	}
+	catLabels := make([]string, 0, len(wbSettingsDefs))
+	for _, d := range wbSettingsDefs {
+		catLabels = append(catLabels, d.label)
+	}
 	for _, w := range []int{2048, 1100, 900} {
 		var rows, wrapped, overlap, outside int
 		var widestName, widestHelp float32
 		var base float32
-		for tab := range settingsTabs {
-			if tab == tabLook || tab == tabModels {
-				continue // 外观和模型是编辑器，分别在对应交互测试里验收。
+		for _, def := range wbSettingsDefs {
+			if def.id == wbCatAppearance || def.id == wbCatModels || def.id == wbCatLinks {
+				continue // 外观、模型与链接解析是编辑器，分别在对应交互测试里验收。
 			}
 			for _, detail := range []bool{false, true} {
-				a := settingsApp(r, tab)
+				a := settingsApp(r, def.legacyTab)
 				a.realDetail = detail
-				tt := testerOf(w, 4000, func(c *ui.Context) { a.realSettingsView(c) })
+				a.workbench.shell.diagOpen = true
+				tt := testerOf(w, 4000, func(c *ui.Context) { a.wbLegacySettings(c) })
 				for _, it := range r.Value.Items.Items {
 					s := it.Value
-					if settingPage(s.Key) != tab {
+					if settingPage(s.Key) == noSettingsPage {
 						continue
 					}
-					if slices.Contains(settingsTabs, s.Name) {
+					if catID, _ := wbCategoryForRegKey(s.Key); catID != def.id {
+						continue
+					}
+					if slices.Contains(catLabels, s.Name) {
 						continue // 和左边的分类同名，按文字找会找到分类按钮
 					}
 					rows++

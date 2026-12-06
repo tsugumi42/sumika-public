@@ -15,10 +15,31 @@ import (
 	"sumika-native/internal/winshell"
 )
 
-// wbSettingIcons 和旧界面 settingsTabs 一一对应：保留给旧界面与回归测试核对。
-var wbSettingIcons = []string{
-	tabLook: "palette", tabModels: "ai", tabMemory: "brain", tabTools: "tool",
-	tabAccounts: "qq", tabNotify: "bell", tabData: "folder", tabPlugins: "layers",
+// 旧设置页的 8 个分类下标：保留给 settingPage 与兼容入口，不再维护第二套旧设置外壳。
+const (
+	tabLook = iota
+	tabModels
+	tabMemory
+	tabTools
+	tabAccounts
+	tabNotify
+	tabData
+	tabPlugins
+)
+
+// 面板材质三档：名字存进桌面设置，标签给设置页。
+var (
+	panelMaterialNames  = []string{desksettings.MaterialLiquid, desksettings.MaterialBlur, desksettings.MaterialSolid}
+	panelMaterialLabels = []string{"液态玻璃", "磨砂", "实色"}
+)
+
+func panelMaterialIndex(name string) int {
+	for i, n := range panelMaterialNames {
+		if n == name {
+			return i
+		}
+	}
+	return 0 // 没设或坏值：液态玻璃
 }
 
 // 新界面设置页的 7 个分类 ID。
@@ -174,6 +195,24 @@ func (a *app) wbSettingsSpec(c *ui.Context, kit *winshell.Kit) *winshell.Setting
 	}
 }
 
+// wbLegacySettings 让旧界面外壳（MainViewLegacy）的“设置”入口也复用新界面的 7 分类设置面板，不再保留旧设置外壳。
+func (a *app) wbLegacySettings(c *ui.Context) {
+	kit := a.wbKit(a.look.dark, c.Theme().Font)
+	c.SetTheme(&kit.Theme)
+	sp := a.wbSettingsSpec(c, kit)
+	_, h := c.Size()
+	if h <= 0 {
+		h = 900
+	}
+	kit.SettingsPane(c, "legacy-wb-settings", winshell.SettingsPaneSpec{
+		Categories: sp.Categories,
+		Selected:   sp.Selected,
+		OnSelect:   sp.OnSelect,
+		Height:     h,
+		Content:    sp.Content,
+	})
+}
+
 // wbCardBody 是 SettingGroup 卡片里的统一内容列：左右留 SettingsInsetX、项之间隔 SpaceSmall，
 // 让 Row / ValueRow / DisclosureRow / SliderRow 在分组卡片里四边对齐且不越界。
 func wbCardBody(c *ui.Context, kit *winshell.Kit, key string, body func()) {
@@ -244,7 +283,33 @@ func (a *app) flushWbLook(c *ui.Context) {
 	})
 }
 
-// wbAppearance 是“外观”一页：按 3 张分组卡片整理（主题与文字 / 聊天宽度 / 材质与预览），下面附实时气泡预览。
+// resetWbAppearance 把外观页的全部选项恢复为默认值并立即持久化：模式、字号、字体、圆角、疏密、聊天宽度、底色、背景图案、连字与面板材质。
+func (a *app) resetWbAppearance() {
+	a.resetLook()
+	w := &a.workbench.shell
+	def := desksettings.DefaultLook()
+	w.look = lookFromDesk(def)
+	w.lookInit = true
+	w.widthPct = [2]float32{def.PrivateWidth, def.GroupWidth}
+	w.lookDirty = false
+	w.lookTrack.rearm()
+	if a.desktop != nil {
+		st := a.desktop
+		seq := w.lookTrack.begin()
+		a.deskSaves.add(func() {
+			err := st.SetLook(def)
+			a.post(func() {
+				if w.lookTrack.finish(seq, def, err) {
+					w.lookDirty = true
+					a.status = "外观没写下：" + err.Error()
+				}
+			})
+		})
+	}
+	a.setPanelMaterial(desksettings.MaterialLiquid)
+}
+
+// wbAppearance 是“外观”一页：按 3 张分组卡片整理（主题与文字 / 聊天宽度 / 材质与预览），下面附实时气泡预览与恢复默认。
 func (a *app) wbAppearance(c *ui.Context, kit *winshell.Kit) {
 	w := &a.workbench.shell
 	g := kit.G
@@ -338,6 +403,10 @@ func (a *app) wbAppearance(c *ui.Context, kit *winshell.Kit) {
 			})
 			ui.Text(c, "预览").FontSize(g.LabelSize).FontWeight(g.StrongWeight).FixedLineHeight(g.LabelLine)
 			kit.Preview(c)
+			kit.Break(c, "")
+			kit.Row(c, "look-reset-row", "恢复默认外观", "重置模式、字号、字体、圆角、宽度与材质", func() {
+				kit.Button(c, "look-reset", "恢复默认", false, false, a.resetWbAppearance)
+			})
 		})
 	})
 

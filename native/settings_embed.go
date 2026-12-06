@@ -197,6 +197,7 @@ func (a *app) loadEmbedMissing(reg api.SettingsRegistry) {
 			st.loadErr = ""
 			st.version = v.Version
 			st.missing = v.EmbedMissingModel
+			a.applyRegView(v)
 		})
 	}()
 }
@@ -282,6 +283,7 @@ func (a *app) writeEmbedModelsRoot(dir string) {
 			}
 			st.version = v.Version
 			st.missing = v.EmbedMissingModel
+			a.applyRegView(v)
 			st.done = embedRestartNote
 		})
 	}()

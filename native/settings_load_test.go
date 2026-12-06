@@ -37,7 +37,7 @@ func newSlowModelHarness(t *testing.T) (*modelHarness, *slowModelReads) {
 	h.a = &app{realTab: tabModels, chars: []character{{ID: "test-a", Name: "编造角色"}}}
 	h.a.models.writer = slow
 	h.a.postFn = func(fn func()) { h.q <- fn }
-	h.tt = testerOf(2048, 1030, h.a.realSettingsView)
+	h.tt = testerOf(2048, 1030, legacySettingsBodyView(h.a.pageModelSettings))
 	return h, slow
 }
 
@@ -130,7 +130,7 @@ func TestSettingsLoadLinkFirstReadDelayed(t *testing.T) {
 	a := &app{realTab: tabPlugins}
 	a.linkSettings.writer = slow
 	a.postFn = func(fn func()) { q <- fn }
-	tt := ui.NewTester(a.realSettingsView, 2048, 1030)
+	tt := ui.NewTester(legacySettingsBodyView(a.pageLinkSettings), 2048, 1030)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	if err := tt.Click("链接解析（link-reader）"); err != nil { // 点这一行的按钮展开（"设置"两个字在左边的分类里也有）
@@ -160,7 +160,8 @@ func TestSettingsLoadLinkFirstReadDelayed(t *testing.T) {
 // 设置页读配置（还没有读到）：阈值内不写"正在读配置…"，慢了才写；读到以后换成内容
 func TestSettingsLoadRealConfigHintDelayed(t *testing.T) {
 	a := &app{realTab: tabMemory}
-	tt := ui.NewTester(a.realSettingsView, 2048, 1030)
+	a.selectWorkbenchSettingsTab(wbCatMemory)
+	tt := ui.NewTester(a.wbLegacySettings, 2048, 1030)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	for i := 0; i < 5; i++ {
@@ -185,7 +186,8 @@ func TestSettingsLoadRealConfigHintDelayed(t *testing.T) {
 // 数据位置还没定位出来：同样阈值后才写"正在定位数据…"
 func TestSettingsLoadDataLocationHintDelayed(t *testing.T) {
 	a := &app{realTab: tabData}
-	tt := ui.NewTester(a.realSettingsView, 2048, 1030)
+	a.selectWorkbenchSettingsTab(wbCatData)
+	tt := ui.NewTester(a.wbLegacySettings, 2048, 1030)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	for i := 0; i < 5; i++ {
@@ -202,7 +204,7 @@ func TestSettingsLoadDataLocationHintDelayed(t *testing.T) {
 	}
 	a.location.current = backend.RootLocation{Dir: "D:/编造的目录", Source: "程序目录"}
 	tt.Frame()
-	if tt.HasText("正在定位数据") || !tt.HasText("当前根目录：D:/编造的目录") {
+	if tt.HasText("正在定位数据") || !tt.HasText("D:/编造的目录") {
 		t.Fatalf("定位到以后应显示根目录：%v", tt.Texts())
 	}
 }

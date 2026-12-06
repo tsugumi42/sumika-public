@@ -97,6 +97,32 @@ func (a *app) wbLinksPage(c *ui.Context, kit *winshell.Kit) {
 			kit.ValueRow(c.Key("link-refresh-convs"), "刷新本机会话目录", "", false, s.busy, func() {
 				a.linkJob(nil)
 			})
+			kit.Break(c, "")
+			senderModes := []string{config.SendersAll, config.SendersWhitelist, config.SendersBlacklist}
+			senderLabels := []string{"全部", "白名单", "黑名单"}
+			senderIdx := 0
+			for i, m := range senderModes {
+				if m == e.Senders.Mode {
+					senderIdx = i
+					break
+				}
+			}
+			kit.Row(c, "link-senders-mode-row", "群触发发送者", "仅限群聊，主人始终允许", func() {
+				v := senderIdx
+				if kit.SegmentWith(c, "link-senders-mode", &v, senderLabels, winshell.SegmentOptions{Fit: true}) && !s.busy {
+					if v >= 0 && v < len(senderModes) && senderModes[v] != e.Senders.Mode {
+						a.linkJob(&api.LinkSettingsChange{Key: config.LinkSendersMode, Text: senderModes[v]})
+					}
+				}
+			})
+			if e.Senders.Mode != config.SendersAll {
+				a.wbIDListEditor(c, kit, "link-senders-users", "输入允许或排除的 QQ 号", e.Senders.Users, s.busy, func(next []string) {
+					a.linkJob(&api.LinkSettingsChange{Key: config.LinkSendersUsers, Users: next})
+				})
+			}
+			if n := len(e.Senders.Groups); n > 0 {
+				kit.Note(c, fmt.Sprintf("另有 %d 个群在配置中单独设了发送者规则，保存全局名单不会覆盖。", n), false)
+			}
 		})
 	})
 
@@ -107,12 +133,22 @@ func (a *app) wbLinksPage(c *ui.Context, kit *winshell.Kit) {
 		})
 	})
 
-	// Card 3：翻译与媒体（行内滑块/输入 + 翻译模型 Picker，零数字弹窗）
+	// Card 3：翻译与媒体（行内滑块/输入 + Stepper + 翻译模型 Picker，零数字弹窗）
 	kit.SettingGroup(c, "links-group-media", "翻译与媒体", func() {
 		wbCardBody(c, kit, "links-media-body", func() {
 			a.linkToggle(c, "翻译外文正文", config.LinkTranslateEnabled, e.Translate.Enabled)
 			a.wbLinkInlineText(c, kit, "翻译目标语言", "", "简体中文", config.LinkTranslateTarget, e.Translate.Target, kit.G.ControlWide*.65)
 			a.wbLinkTranslateModelPicker(c, kit, e)
+			kit.Row(c, "link-translate-retries-row", "翻译超时重试", "", func() {
+				kit.Stepper(c, "link-translate-retries", "翻译超时重试", float64(e.Translate.Retries), winshell.StepperSpec{
+					Min: 0, Max: 3, Step: 1, AllowZero: true, ZeroLabel: "不重试", Unit: "次", Disabled: s.busy,
+				}, func(v float64) {
+					n := max(0, min(3, int(math.Round(v))))
+					if n != e.Translate.Retries && !s.busy {
+						a.linkJob(&api.LinkSettingsChange{Key: config.LinkTranslateRetries, Int: n})
+					}
+				})
+			})
 			a.linkToggle(c, "下载视频", config.LinkVideoEnabled, e.Video.Enabled)
 			imgMaxMB := max(1, min(20, e.ImageMaxMB))
 			kit.SliderRowUnit(c, "link-image-max-mb", "单张图片上限", float64(imgMaxMB), winshell.SliderSpec{
@@ -136,14 +172,63 @@ func (a *app) wbLinksPage(c *ui.Context, kit *winshell.Kit) {
 				}
 			})
 			a.linkToggle(c, "识别裸 BV / av 号", config.LinkBareBiliID, e.BareBiliID)
+		})
+	})
+
+	// Card 4：推文卡片与画师（全部立即热生效）
+	kit.SettingGroup(c, "links-group-tweet", "推文卡片与画师", func() {
+		wbCardBody(c, kit, "links-tweet-body", func() {
 			a.linkToggle(c, "纯文字推文画成卡片", config.LinkTweetTextCard, e.TweetCard.TextOnly)
+			tweetThemes := []string{config.TweetThemeAuto, config.TweetThemeLight, config.TweetThemeDark}
+			tweetThemeCur := e.TweetCard.Theme
+			if tweetThemeCur == "" {
+				tweetThemeCur = config.TweetThemeAuto
+			}
+			themeIdx := 0
+			for i, tm := range tweetThemes {
+				if tm == tweetThemeCur {
+					themeIdx = i
+					break
+				}
+			}
+			kit.Row(c, "link-tweet-theme-row", "推特卡片配色", "", func() {
+				v := themeIdx
+				if kit.SegmentWith(c, "link-tweet-theme", &v, []string{"自动", "浅色", "深色"}, winshell.SegmentOptions{Fit: true}) && !s.busy {
+					if v >= 0 && v < len(tweetThemes) && tweetThemes[v] != tweetThemeCur {
+						a.linkJob(&api.LinkSettingsChange{Key: config.LinkTweetCardTheme, Text: tweetThemes[v]})
+					}
+				}
+			})
+			artistModes := []string{config.ArtistCardAndOriginals, config.ArtistOriginalsOnly, config.ArtistOff}
+			artistCur := e.Artist.EffectiveMode()
+			artistIdx := 0
+			for i, am := range artistModes {
+				if am == artistCur {
+					artistIdx = i
+					break
+				}
+			}
+			kit.Row(c, "link-artist-mode-row", "画师推文发法", "", func() {
+				v := artistIdx
+				if kit.SegmentWith(c, "link-artist-mode", &v, []string{"卡片+原图", "仅原图", "关"}, winshell.SegmentOptions{Fit: true}) && !s.busy {
+					if v >= 0 && v < len(artistModes) && artistModes[v] != artistCur {
+						a.linkJob(&api.LinkSettingsChange{Key: config.LinkArtistMode, Text: artistModes[v]})
+					}
+				}
+			})
+			kit.Row(c, "setting-"+string(config.LinkArtistAutoDetect), "自动发现候选画师", "记入待确认表，不自动生效", func() {
+				kit.SwitchValue(c, "setting-"+string(config.LinkArtistAutoDetect)+"-switch", "自动发现候选画师", e.Artist.AutoDetect, s.busy, func(v bool) {
+					a.linkJob(&api.LinkSettingsChange{Key: config.LinkArtistAutoDetect, Bool: v})
+				})
+			})
+			a.linkToggle(c, "去掉结尾 #标签", config.LinkStripTrailingHashtags, e.Text.StripTrailingHashtags)
 		})
 	})
 
 	// Disclose：进阶（发送策略、表情反馈与合并转发）
 	kit.SettingGroup(c, "links-group-advanced", "", func() {
 		wbCardBody(c, kit, "links-advanced-body", func() {
-			kit.DisclosureRow(c, "links-advanced-toggle", "进阶：发送策略、表情反馈与合并转发", "上限、超时与合并转发", s.advancedOpen, false, func() {
+			kit.DisclosureRow(c, "links-advanced-toggle", "进阶：发送策略、表情反馈与合并转发", "上限、限速、代理与合并转发", s.advancedOpen, false, func() {
 				s.advancedOpen = !s.advancedOpen
 			}, nil)
 			kit.Disclose(c, "links-advanced-disc", s.advancedOpen, kit.G.SpaceSmall, func() {
@@ -155,6 +240,30 @@ func (a *app) wbLinksPage(c *ui.Context, kit *winshell.Kit) {
 					if n != maxLinks && !s.busy {
 						a.linkJob(&api.LinkSettingsChange{Key: config.LinkMaxLinks, Int: n})
 					}
+				})
+				directMax := max(1, min(9, e.DirectImageMax))
+				kit.Row(c, "link-direct-image-max", "直发图片上限", "超过自动走合并转发", func() {
+					kit.SliderControl(c, "link-direct-image-max-ctl", "直发图片上限", float64(directMax), winshell.SliderSpec{
+						Min: 1, Max: 9, Step: 1, Unit: "张", Ticks: true, CommitOnRelease: true, Disabled: s.busy,
+					}, func(v float64) {
+						n := max(1, min(9, int(math.Round(v))))
+						if n != directMax && !s.busy {
+							a.linkJob(&api.LinkSettingsChange{Key: config.LinkDirectImageMax, Int: n})
+						}
+					})
+				})
+				kit.Row(c, "link-tweet-max-height-row", "推特卡片高度封顶", "", func() {
+					kit.Stepper(c, "link-tweet-max-height", "推特卡片高度封顶", float64(e.TweetCard.MaxHeight), winshell.StepperSpec{
+						Min: 480, Max: 8000, Step: 160, AllowZero: true, ZeroLabel: "不封顶", Unit: "px", Disabled: s.busy,
+					}, func(v float64) {
+						n := int(math.Round(v))
+						if n != 0 {
+							n = max(480, min(8000, n))
+						}
+						if n != e.TweetCard.MaxHeight && !s.busy {
+							a.linkJob(&api.LinkSettingsChange{Key: config.LinkTweetCardMaxHeight, Int: n})
+						}
+					})
 				})
 				a.linkToggle(c, "图被拒收后旋转重发一次", config.LinkRotateOnReject, e.RotateOnReject)
 				a.linkToggle(c, "拼接后另附原图", config.LinkPanoramaOriginals, e.PanoramaOriginals)
@@ -182,6 +291,71 @@ func (a *app) wbLinksPage(c *ui.Context, kit *winshell.Kit) {
 						a.linkJob(&api.LinkSettingsChange{Key: config.LinkVideoTimeout, Int: n})
 					}
 				})
+				kit.Break(c, "")
+				kit.SectionHeading(c, "发送确认与转发策略")
+				echoMS := max(config.MinEchoWaitMS, min(config.MaxEchoWaitMS, e.Send.EchoWaitMS))
+				kit.SliderRowUnit(c, "link-send-echo-wait", "等回声时间", float64(echoMS), winshell.SliderSpec{
+					Stops:           sliderStopsWith([]float64{500, 1000, 2000, 3000, 5000, 8000, 10000}, float64(echoMS)),
+					Ticks:           true,
+					CommitOnRelease: true,
+					Disabled:        s.busy,
+					Format:          formatEchoWaitSeconds,
+				}, func(v float64) {
+					n := max(config.MinEchoWaitMS, min(config.MaxEchoWaitMS, int(math.Round(v))))
+					if n != echoMS && !s.busy {
+						a.linkJob(&api.LinkSettingsChange{Key: config.LinkSendEchoWaitMS, Int: n})
+					}
+				})
+				a.linkToggle(c, "无回声时翻历史确认", config.LinkSendHistoryCheck, e.Send.HistoryCheck)
+				a.linkToggle(c, "合并转发内嵌视频", config.LinkSendForwardVideo, e.Send.ForwardVideo)
+				a.linkToggle(c, "合并转发引用推文", config.LinkSendForwardQuoteReply, e.Send.ForwardQuoteReply)
+				kit.Break(c, "")
+				kit.SectionHeading(c, "网络、限速与 X 线路（重启接收生效）")
+				a.wbLinkInlineText(c, kit, "链接读取代理", "仅 http://，留空直连", "http://127.0.0.1:7897", config.LinkProxy, s.view.Configured.Proxy, kit.G.ControlWide)
+				ratePM := max(1, min(600, s.view.Configured.Rate.PerMinute))
+				kit.SliderRowUnit(c, "link-rate-per-minute", "每平台每分钟额度", float64(ratePM), winshell.SliderSpec{
+					Stops:           sliderStopsWith([]float64{10, 20, 30, 60, 120, 240, 600}, float64(ratePM)),
+					Unit:            "次/分",
+					Ticks:           true,
+					CommitOnRelease: true,
+					Disabled:        s.busy,
+				}, func(v float64) {
+					n := max(1, min(600, int(math.Round(v))))
+					if n != ratePM && !s.busy {
+						a.linkJob(&api.LinkSettingsChange{Key: config.LinkRatePerMinute, Int: n})
+					}
+				})
+				rateWait := max(0, min(120, s.view.Configured.Rate.MaxWaitSeconds))
+				kit.SliderRowUnit(c, "link-rate-max-wait", "限速最长排队等待", float64(rateWait), winshell.SliderSpec{
+					Stops:           sliderStopsWith([]float64{0, 15, 30, 45, 60, 90, 120}, float64(rateWait)),
+					Ticks:           true,
+					CommitOnRelease: true,
+					Disabled:        s.busy,
+					Format: func(v float64) string {
+						n := int(math.Round(v))
+						if n == 0 {
+							return "不等"
+						}
+						return fmt.Sprintf("%d 秒", n)
+					},
+				}, func(v float64) {
+					n := max(0, min(120, int(math.Round(v))))
+					if n != rateWait && !s.busy {
+						a.linkJob(&api.LinkSettingsChange{Key: config.LinkRateMaxWait, Int: n})
+					}
+				})
+				fxSec := max(1, min(10, s.view.Configured.X.FXTimeoutSeconds))
+				kit.SliderRowUnit(c, "link-x-fx-timeout", "推特 fx 线路时限", float64(fxSec), winshell.SliderSpec{
+					Min: 1, Max: 10, Step: 1, Unit: "秒", Ticks: true, CommitOnRelease: true, Disabled: s.busy,
+				}, func(v float64) {
+					n := max(1, min(10, int(math.Round(v))))
+					if n != fxSec && !s.busy {
+						a.linkJob(&api.LinkSettingsChange{Key: config.LinkXFXTimeout, Int: n})
+					}
+				})
+				a.linkToggle(c, "推特官方嵌入兜底", config.LinkXSyndication, s.view.Configured.X.Syndication)
+				kit.Break(c, "")
+				kit.SectionHeading(c, "状态提示与合并转发卡片")
 				a.wbLinkInlineText(c, kit, "私聊开始状态", "", "留空不提示", config.LinkPrivateStatus, e.PrivateStatus, kit.G.ControlWide*.75)
 				a.wbLinkInlineText(c, kit, "群开始表情编号", "", "留空不贴", config.LinkStartEmoji, e.StartEmoji, kit.G.ControlWide*.45)
 				a.wbLinkInlineText(c, kit, "群完成表情编号", "", "留空不贴", config.LinkDoneEmoji, e.DoneEmoji, kit.G.ControlWide*.45)
@@ -231,6 +405,14 @@ func (a *app) wbLinkTranslateModelPicker(c *ui.Context, kit *winshell.Kit, e con
 	kit.Row(c, "link-translate-model-row", "翻译用的模型", "默认跟随后台模型", func() {
 		kit.Picker(c, "link-translate-model-picker", "翻译用的模型", shown, &s.translateModelOpen, &s.translateModelQuery, "搜索名称或供应商", items)
 	})
+}
+
+func formatEchoWaitSeconds(ms float64) string {
+	sec := math.Round(ms/100) / 10
+	if sec == math.Trunc(sec) {
+		return fmt.Sprintf("%.0f 秒", sec)
+	}
+	return fmt.Sprintf("%.1f 秒", sec)
 }
 
 // ── 2. QQ 与接入 ──────────────────────────────────────────────────────────────
@@ -313,14 +495,108 @@ func (a *app) wbQQPage(c *ui.Context, kit *winshell.Kit) {
 		})
 	})
 
-	// Card 2：接话与名单（隐藏 platform.selectedAccount / platform.connection 等死项）
+	// 接话、群聊发言、媒体与补录、进阶（有 SettingsRegistry 时提供完整行内控件；无注册表时退回只读行）
+	if reg, ok := a.reader.(api.SettingsRegistry); ok {
+		st := a.ensureReg(reg)
+		w := &a.workbench.shell
+
+		// Card 2：身份与接话
+		kit.SettingGroup(c, "qq-group-access", "身份与接话", func() {
+			wbCardBody(c, kit, "qq-access-body", func() {
+				a.wbRegTextField(c, kit, reg, "qq.owner", "主人 QQ 号", "", "纯数字 QQ 号，留空未设", kit.G.ControlWide*.75, func(s string) (string, string) {
+					if s == "" || isValidQQID(s) {
+						return s, ""
+					}
+					return s, "主人 QQ 号须为正整数，留空表示未设"
+				}, "")
+				a.wbRegSwitch(c, kit, reg, "qq.reply", "QQ 私聊自动回复", "", false, false)
+				a.wbRegSegment(c, kit, reg, "group.mode", "群聊默认开口档位", "", []string{"off", "dry", "speak"}, []string{"关闭", "试运行", "开口"}, "dry")
+				freqRaw, freqKnown := st.floatVal("group.frequency", 0.3)
+				freqPct := math.Round(max(0, min(1, freqRaw)) * 100)
+				freqDisabled := st.busy || !freqKnown || st.readOnlyReason("group.frequency") != ""
+				kit.Row(c, "setting-group.frequency", "群聊开口频率", st.hint("group.frequency", ""), func() {
+					kit.SliderControl(c, "setting-group.frequency-ctl", "群聊开口频率", freqPct, winshell.SliderSpec{
+						Min: 0, Max: 100, Step: 5, Ticks: true, CommitOnRelease: true, Disabled: freqDisabled,
+						Format: func(v float64) string {
+							n := int(math.Round(v))
+							if n == 0 {
+								return "仅主人@"
+							}
+							return fmt.Sprintf("%d%%", n)
+						},
+					}, func(v float64) {
+						next := math.Round(max(0, min(100, v))) / 100
+						if !freqDisabled && math.Abs(next-freqRaw) > 1e-6 {
+							a.writeReg(reg, "group.frequency", next)
+						}
+					})
+				})
+				a.wbQQListRow(c, kit, reg, "qq.groups", "群白名单", "输入 QQ 群号")
+				a.wbQQListRow(c, kit, reg, "qq.privateAllow", "私聊白名单", "输入私聊 QQ 号")
+				if a.real.State == api.Ready {
+					a.wbSettingItemsOnly(c, kit, func(key string) bool {
+						return key == "reply.deny" || key == "plugins.sessions"
+					})
+				}
+			})
+		})
+
+		// Card 3：媒体与补录
+		kit.SettingGroup(c, "qq-group-media", "媒体与补录", func() {
+			wbCardBody(c, kit, "qq-media-body", func() {
+				a.wbRegSwitch(c, kit, reg, "qq.media.download", "下载 QQ 媒体", "保存图片、表情和视频", false, true)
+				backfillOn := a.wbRegSwitch(c, kit, reg, "qq.backfill.enabled", "断线空档补录", "重连后补录离线消息", false, true)
+				a.wbRegSwitch(c, kit, reg, "qq.backfill.groups", "补录群消息", "", !backfillOn, true)
+				a.wbRegSwitch(c, kit, reg, "qq.forward.fetch", "取回合并转发", "", false, true)
+			})
+		})
+
+		// Card 4：进阶（抖动、发送接管与外部媒体工具）
+		kit.SettingGroup(c, "qq-group-advanced", "", func() {
+			wbCardBody(c, kit, "qq-advanced-body", func() {
+				kit.DisclosureRow(c, "qq-advanced-toggle", "进阶：抖动、发送接管与外部工具", "随机波动、Go 发送与 ffmpeg", w.qqAdvancedOpen, false, func() {
+					w.qqAdvancedOpen = !w.qqAdvancedOpen
+				}, nil)
+				kit.Disclose(c, "qq-advanced-disc", w.qqAdvancedOpen, kit.G.SpaceSmall, func() {
+					jitterRaw, jitterKnown := st.floatVal("group.jitter", 0.03)
+					jitterPct := math.Round(max(0, min(0.2, jitterRaw)) * 100)
+					jitterDisabled := st.busy || !jitterKnown || st.readOnlyReason("group.jitter") != ""
+					kit.Row(c, "setting-group.jitter", "群聊开口抖动", st.hint("group.jitter", ""), func() {
+						kit.SliderControl(c, "setting-group.jitter-ctl", "群聊开口抖动", jitterPct, winshell.SliderSpec{
+							Min: 0, Max: 20, Step: 1, Unit: "%", Ticks: true, CommitOnRelease: true, Disabled: jitterDisabled,
+						}, func(v float64) {
+							next := math.Round(max(0, min(20, v))) / 100
+							if !jitterDisabled && math.Abs(next-jitterRaw) > 1e-6 {
+								a.writeReg(reg, "group.jitter", next)
+							}
+						})
+					})
+					a.wbRegSwitch(c, kit, reg, "qq.goSend", "Go 接管 QQ 发送", "", false, false)
+					a.wbRegTextField(c, kit, reg, "qq.media.ffmpeg", "ffmpeg 路径", "", "留空自动查找", kit.G.ControlWide, nil, "")
+					a.wbRegTextField(c, kit, reg, "qq.media.ffprobe", "ffprobe 路径", "", "留空自动查找", kit.G.ControlWide, nil, "")
+					if a.showUnsupported && a.real.State == api.Ready {
+						a.wbSettingItemsOnly(c, kit, func(key string) bool {
+							return strings.HasPrefix(key, "platform.")
+						})
+					}
+				})
+			})
+		})
+
+		if st.hasRestartNeed("qq.", "group.") {
+			kit.Note(c, "已保存，重新开始接收 QQ 后生效。", false)
+		}
+		return
+	}
+
+	// 无 SettingsRegistry（演示或只读快照）：退回只读展示，不摆假开关
 	kit.SettingGroup(c, "qq-group-access", "接话与名单", func() {
 		wbCardBody(c, kit, "qq-access-body", func() {
 			a.wbSettingItems(c, kit, func(key string) bool {
 				if key == "qq.accounts" || strings.HasPrefix(key, "qq.remoteApproval.") {
 					return false
 				}
-				return strings.HasPrefix(key, "qq.") || strings.HasPrefix(key, "reply.") || strings.HasPrefix(key, "plugins.") || strings.HasPrefix(key, "platform.")
+				return strings.HasPrefix(key, "qq.") || strings.HasPrefix(key, "group.") || strings.HasPrefix(key, "reply.") || strings.HasPrefix(key, "plugins.") || strings.HasPrefix(key, "platform.")
 			}, "演示模式：未连接真实 QQ 接话名单")
 		})
 	})
@@ -451,7 +727,7 @@ func (a *app) wbMemoryPage(c *ui.Context, kit *winshell.Kit) {
 	kit.SettingGroup(c, "memory-group-live", "记忆与学习", func() {
 		wbCardBody(c, kit, "memory-live-body", func() {
 			a.wbSettingItems(c, kit, func(key string) bool {
-				return strings.HasPrefix(key, "memory.") || strings.HasPrefix(key, "embed.") || strings.HasPrefix(key, "vision.")
+				return strings.HasPrefix(key, "memory.") || strings.HasPrefix(key, "embed.") || strings.HasPrefix(key, "vision.") || strings.HasPrefix(key, "expression.")
 			}, "演示模式：未连接真实记忆配置")
 		})
 	})
@@ -715,6 +991,9 @@ func (a *app) wbSettingItemsOnly(c *ui.Context, kit *winshell.Kit, match func(ke
 		}
 		n++
 		if key == remoteApprovalKey && a.remoteApprovalRow(c, it) {
+			continue
+		}
+		if key == remoteApprovalAwayKey && a.remoteApprovalAwayRow(c, kit, it) {
 			continue
 		}
 		if isNotifyKey(key) && a.notifyRow(c, it) {

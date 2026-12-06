@@ -64,7 +64,6 @@ func embedUIAppAt(t *testing.T, reg *embedRegReader, w, h int) (*app, *ui.Tester
 	t.Helper()
 	a := shellApp()
 	a.rail, a.realTab, a.demoMode = 4, tabMemory, false
-	a.set = nil
 	a.real = realSettingsOf(t, nil)
 	a.reader = reg
 	var mu sync.Mutex

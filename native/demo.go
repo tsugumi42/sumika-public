@@ -255,8 +255,9 @@ func (a *app) switchTest(settings bool) {
 		a.do(func() { a.rail = 4 })
 		time.Sleep(time.Second)
 		for r := 0; r < 2; r++ {
-			for i := range settingsTabs {
-				steps = append(steps, func() { a.set.tab = i })
+			for _, def := range wbSettingsDefs {
+				id := def.id
+				steps = append(steps, func() { a.selectWorkbenchSettingsTab(id) })
 			}
 		}
 	} else {

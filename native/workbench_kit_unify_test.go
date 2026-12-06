@@ -146,7 +146,6 @@ func TestWorkbenchLinkPage(t *testing.T) {
 	q := make(chan func(), 32)
 	a := shellApp()
 	a.rail, a.realTab, a.demoMode = 4, tabPlugins, false
-	a.set = nil
 	a.linkSettings.writer = f
 	a.postFn = func(fn func()) { q <- fn }
 	tt := shellTester(a, 2048, 1030)
@@ -360,7 +359,6 @@ func TestWorkbenchSideContext(t *testing.T) {
 func TestWorkbenchSettingRows(t *testing.T) {
 	a := shellApp()
 	a.rail, a.realTab, a.demoMode = 4, tabTools, false
-	a.set = nil
 	k := settingPage
 	key := ""
 	for _, name := range []string{"agent.maxLive", "tools.workdir", "qq.owner", "agent.idleMinutes"} {

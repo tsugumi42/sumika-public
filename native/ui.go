@@ -127,13 +127,11 @@ func (a *app) pageShell(c *ui.Context, o dialogs.RailOptions) {
 	})
 }
 
-// legacyPageBody 是记忆、运行、设置三页的内容（旧组件库画的）；旧界面的页壳和新界面外壳里的内容区共用它。
+// legacyPageBody 是记忆、运行、设置三页的内容；旧外壳里的设置入口直接复用新界面的 7 分类设置面板。
 func (a *app) legacyPageBody(c *ui.Context) {
 	switch {
-	case a.rail == 4 && a.demoMode && a.set != nil:
-		a.settingsView(c)
 	case a.rail == 4:
-		a.realSettingsView(c)
+		a.wbLegacySettings(c)
 	case a.rail == 3:
 		a.runPageView(c)
 	default:
@@ -142,24 +140,10 @@ func (a *app) legacyPageBody(c *ui.Context) {
 }
 
 // legacyPage 把这三页放进新界面外壳的内容区。页里还是旧组件库画的，所以先重新应用旧主题、铺旧窗口底，
-// 免得它们读到外壳的令牌而花掉。临时：只有这个桥允许新界面的内容区碰旧主题，记忆、运行、设置三页按原型的令牌重做后删掉
-// （规格-新界面主线“原型外壳迁移”，H 设置页外壳那一步先换设置页）。
+// 免得它们读到外壳的令牌而花掉。临时：只有这个桥允许新界面的内容区碰旧主题，记忆、运行两页按原型的令牌重做后删掉。
 func (a *app) legacyPage(c *ui.Context) {
 	a.applyLook(c)
 	ui.Column(c.Key("legacy-page")).Fill().Background(windowBackground(c)).Children(func() { a.legacyPageBody(c) })
-}
-
-// legacySettingsBody 是新界面设置页里“外观”以外各分类的内容：旧组件库画的，所以先重新应用旧主题、铺旧窗口底。
-// 临时：设置页各分类按原型的令牌逐页重做，做完一页换一页，全换完删掉这个桥。
-func (a *app) legacySettingsBody(c *ui.Context) {
-	a.applyLook(c)
-	ui.Column(c.Key("legacy-settings")).FillWidth().Background(windowBackground(c)).Children(func() {
-		if a.demoMode && a.set != nil {
-			a.settingsView(c)
-			return
-		}
-		a.settingsTabContent(c)
-	})
 }
 
 // ───────────── 会话列表 ─────────────

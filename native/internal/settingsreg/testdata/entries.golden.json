@@ -2278,7 +2278,7 @@
   "Name": "群里谁发的链接能触发展开（all / whitelist / blacklist）",
   "Type": "枚举",
   "Storage": "yml",
-  "Effect": "重启接收",
+  "Effect": "立即",
   "Category": "插件",
   "Options": [
    "all",
@@ -2290,15 +2290,15 @@
   "MinExclusive": false,
   "MaxExclusive": false,
   "Default": "all",
-  "ReadOnly": true,
-  "Reason": "目前只能在配置文件中修改；改完重启接收，或在链接设置页保存任意一项时一并读入。"
+  "ReadOnly": false,
+  "Reason": ""
  },
  {
   "Key": "linkReader.expand.senders.users",
   "Name": "链接展开发送者名单（QQ 号）",
   "Type": "列表",
   "Storage": "yml",
-  "Effect": "重启接收",
+  "Effect": "立即",
   "Category": "插件",
   "Options": null,
   "Min": null,
@@ -2306,8 +2306,8 @@
   "MinExclusive": false,
   "MaxExclusive": false,
   "Default": [],
-  "ReadOnly": true,
-  "Reason": "目前只能在配置文件中修改；改完重启接收，或在链接设置页保存任意一项时一并读入。"
+  "ReadOnly": false,
+  "Reason": ""
  },
  {
   "Key": "linkReader.expand.senders.groups.*.mode",
@@ -2721,13 +2721,13 @@
   "Effect": "重启接收",
   "Category": "插件",
   "Options": null,
-  "Min": null,
-  "Max": null,
+  "Min": 1,
+  "Max": 10,
   "MinExclusive": false,
   "MaxExclusive": false,
   "Default": 4,
-  "ReadOnly": true,
-  "Reason": "目前只能在配置文件中修改。"
+  "ReadOnly": false,
+  "Reason": ""
  },
  {
   "Key": "linkReader.x.syndication",
@@ -2742,8 +2742,8 @@
   "MinExclusive": false,
   "MaxExclusive": false,
   "Default": true,
-  "ReadOnly": true,
-  "Reason": "目前只能在配置文件中修改。"
+  "ReadOnly": false,
+  "Reason": ""
  },
  {
   "Key": "linkReader.rate.perMinute",
@@ -2753,13 +2753,13 @@
   "Effect": "重启接收",
   "Category": "插件",
   "Options": null,
-  "Min": null,
-  "Max": null,
+  "Min": 1,
+  "Max": 600,
   "MinExclusive": false,
   "MaxExclusive": false,
   "Default": 60,
-  "ReadOnly": true,
-  "Reason": "目前只能在配置文件中修改。"
+  "ReadOnly": false,
+  "Reason": ""
  },
  {
   "Key": "linkReader.rate.platforms",
@@ -2787,13 +2787,13 @@
   "Effect": "重启接收",
   "Category": "插件",
   "Options": null,
-  "Min": null,
-  "Max": null,
+  "Min": 0,
+  "Max": 120,
   "MinExclusive": false,
   "MaxExclusive": false,
   "Default": 45,
-  "ReadOnly": true,
-  "Reason": "目前只能在配置文件中修改。"
+  "ReadOnly": false,
+  "Reason": ""
  },
  {
   "Key": "linkReader.expand.tweetCard.theme",

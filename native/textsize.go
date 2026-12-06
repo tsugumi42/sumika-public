@@ -3,10 +3,7 @@ package main
 // 字号是全局设置：亮色和夜间两份主题一起改，字号和间距按同一个比例缩放。
 import (
 	"math"
-	"strconv"
 
-	"github.com/ELY-Open-Source/CrychicUI/choice"
-	"github.com/egoist/mygo/ui"
 	"github.com/tsugumi42/MewTypeUI/theme"
 
 	"sumika-native/internal/desksettings"
@@ -14,15 +11,6 @@ import (
 
 // textSizes 是设置里能选的基准字号（正文字号）；没存过设置时默认 15（desksettings.DefaultTextSize），预设自己的正文字号是 13。
 var textSizes = []float32{13, 14, 15, 16, 17, 18}
-
-// textSizeLabels 和 textSizes 一一对应，给分段控件用。
-var textSizeLabels = func() []string {
-	out := make([]string, len(textSizes))
-	for i, v := range textSizes {
-		out[i] = strconv.Itoa(int(v))
-	}
-	return out
-}()
 
 // scaleText 把主题的所有字号和间距按"新正文字号 ÷ 现在的正文字号"同比例缩放（实现在 desksettings，默认外观也用它）。
 func scaleText(d *theme.Definition, size float32) { desksettings.ScaleText(d, size) }
@@ -104,12 +92,4 @@ func (a *app) setTextSizeLive(size float32) {
 // setTextSize 在设置页选了一档之后调用。
 func (a *app) setTextSize(size float32) {
 	a.changeLookBoth(func(d *theme.Definition) { scaleText(d, size) })
-}
-
-// textSizeRow 是设置页"字号"那一行。
-func (a *app) textSizeRow(c *ui.Context) {
-	e := &a.look.editor
-	row(c, "字号", "", func() {
-		choice.Segments(c, "字号", textSizeLabels, &e.sizeIdx).OnChange(func() { a.setTextSize(textSizes[e.sizeIdx]) })
-	})
 }

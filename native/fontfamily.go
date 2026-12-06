@@ -7,10 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ELY-Open-Source/CrychicUI/choice"
-	"github.com/ELY-Open-Source/CrychicUI/kit"
 	"github.com/egoist/mygo/ui"
-	"github.com/tsugumi42/MewTypeUI/theme"
 
 	"sumika-native/internal/desksettings"
 )
@@ -94,40 +91,4 @@ func fontNote(current string, b bundledFont, installed func(string) bool) string
 		return "这台电脑上没有字体“" + current + "”，现在用系统字体"
 	}
 	return ""
-}
-
-func (a *app) setFontFamily(family string) {
-	a.changeLookBoth(func(d *theme.Definition) { d.Font = new(family) })
-}
-
-// fontRow 是设置页"字体"那一行；当前字体以主题为准，每次构建重新对一遍下标。
-func (a *app) fontRow(c *ui.Context) {
-	s := &a.look
-	current := s.light.Typography().Font()
-	if s.current != nil {
-		current = s.current.Typography().Font()
-	}
-	choices := fontChoices(current, fontInstalled)
-	labels := make([]string, len(choices))
-	for i, ch := range choices {
-		labels[i] = ch.Label
-		if strings.EqualFold(ch.Family, current) {
-			s.editor.fontLabel = ch.Label
-		}
-	}
-	row(c, "字体", "", func() {
-		choice.Dropdown(c, "字体", labels, &s.editor.fontLabel).OnChange(func() {
-			for _, ch := range choices {
-				if ch.Label == s.editor.fontLabel {
-					a.setFontFamily(ch.Family)
-					return
-				}
-			}
-		})
-	})
-	ui.Box(c).Children(func() {
-		if note := fontNote(current, s.bundled, fontInstalled); note != "" {
-			kit.Muted(c, note).Wrap()
-		}
-	})
 }

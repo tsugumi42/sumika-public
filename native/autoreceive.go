@@ -147,3 +147,54 @@ func (s *shell) setAutoReceive(on bool) error {
 func (s *shell) reportSettingsError(err error) {
 	s.a.post(func() { s.a.status = "改启动后自动接收失败：" + err.Error() })
 }
+
+func (s *shell) loadAppearance(st *desksettings.Store) {
+	s.loadBundledFont()
+	settings, err := st.Appearance()
+	light, night, compileErr := settings.Compile()
+	if compileErr != nil {
+		panic(compileErr)
+	} // Store 已校验，默认预设也必须可编译。
+	upgraded := errors.Is(err, desksettings.ErrThemeUpgraded) || errors.Is(err, desksettings.ErrTextReset)
+	if err != nil {
+		s.logf("读主题失败，使用默认：%v", err)
+	}
+	if upgraded {
+		// 旧格式只提醒这一次：换好的（默认配色 + 原来的模式）写回去，下次启动就不再报
+		if werr := st.SetAppearance(settings); werr != nil {
+			s.logf("存主题失败：%v", werr)
+		}
+	}
+	s.a.post(func() {
+		a := s.a
+		// 启动读取晚到时，用户已经改过的外观不能被旧快照覆盖。
+		if a.look.revision == 0 {
+			a.look.settings, a.look.light, a.look.night, a.look.current = settings, light, night, nil
+			if err != nil {
+				a.look.notice = "读主题失败，已用默认：" + err.Error()
+			}
+		}
+		a.look.save = func(v desksettings.Appearance, revision uint64) { go s.writeAppearance(st, v, revision) }
+		if a.look.revision > 0 {
+			a.look.save(a.look.settings, a.look.revision)
+		}
+	})
+}
+
+func (s *shell) writeAppearance(st *desksettings.Store, v desksettings.Appearance, revision uint64) {
+	s.themeMu.Lock()
+	defer s.themeMu.Unlock()
+	if revision <= s.themeWritten {
+		return
+	}
+	if err := st.SetAppearance(v); err != nil {
+		s.logf("存主题失败：%v", err)
+		s.a.post(func() {
+			if s.a.look.revision == revision {
+				s.a.look.notice = "主题已应用，但没有存上：" + err.Error()
+			}
+		})
+		return
+	}
+	s.themeWritten = revision
+}

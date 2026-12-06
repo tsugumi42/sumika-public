@@ -253,3 +253,51 @@ func TestSettingsRegistryWritesEmbedModelsRoot(t *testing.T) {
 		t.Fatalf("写回的快照是 %s，要 %s（%v）", b, raw, err)
 	}
 }
+
+func TestSettingsRegistryWritesLinkPhase3AndKeepsFakeIPReadOnly(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	a := e.open()
+	defer a.Close()
+	d := a.Desktop()
+	defer d.Close()
+	ctx := context.Background()
+	v, err := d.Reader.ReadSettingsRegistry(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writes := []struct {
+		key    string
+		raw    string
+		effect string
+	}{
+		{"linkReader.expand.tweetCard.theme", `"dark"`, settingsreg.EffectNow},
+		{"linkReader.expand.tweetCard.maxHeight", `2400`, settingsreg.EffectNow},
+		{"linkReader.expand.artist.mode", `"originalsOnly"`, settingsreg.EffectNow},
+		{"linkReader.expand.directImageMax", `5`, settingsreg.EffectNow},
+		{"linkReader.expand.send.echoWaitMS", `3000`, settingsreg.EffectNow},
+		{"linkReader.expand.senders.mode", `"whitelist"`, settingsreg.EffectNow},
+		{"linkReader.expand.senders.users", `["10001","20002"]`, settingsreg.EffectNow},
+		{"linkReader.rate.perMinute", `60`, settingsreg.EffectRestartReceive},
+		{"linkReader.x.fxTimeoutSeconds", `6`, settingsreg.EffectRestartReceive},
+	}
+	for _, w := range writes {
+		v, err = d.Reader.WriteSetting(ctx, api.SettingChange{Key: w.key, Value: json.RawMessage(w.raw)}, v.Version)
+		if err != nil {
+			t.Fatalf("写 %s 失败：%v", w.key, err)
+		}
+		if v.Effect != w.effect {
+			t.Fatalf("%s Effect=%q，期望 %q", w.key, v.Effect, w.effect)
+		}
+	}
+	cur := a.currentLinks().Values
+	if cur.Expand.TweetCard.Theme != "dark" || cur.Expand.TweetCard.MaxHeight != 2400 || cur.Expand.Artist.Mode != "originalsOnly" ||
+		cur.Expand.DirectImageMax != 5 || cur.Expand.Send.EchoWaitMS != 3000 || cur.Expand.Senders.Mode != "whitelist" ||
+		len(cur.Expand.Senders.Users) != 2 || cur.Rate.PerMinute != 60 || cur.X.FXTimeoutSeconds != 6 {
+		t.Fatalf("写后热态未同步：%+v", cur)
+	}
+	if _, err := d.Reader.WriteSetting(ctx, api.SettingChange{Key: "linkReader.fakeIPRanges", Value: json.RawMessage(`["198.18.0.0/15"]`)}, v.Version); err == nil {
+		t.Fatal("linkReader.fakeIPRanges 必须保持只读（SSRF 防护）")
+	}
+}

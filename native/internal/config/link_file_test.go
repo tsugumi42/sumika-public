@@ -168,3 +168,90 @@ func TestPatchLinkTweetTextCard(t *testing.T) {
 		t.Fatalf("再打开：%v %+v", err, c.LinkReader.Expand.TweetCard)
 	}
 }
+
+func TestPatchLinkPhase3KeysAndSendersGroupsPreserved(t *testing.T) {
+	raw := []byte(strings.Join([]string{
+		"linkReader:",
+		"  proxy: 'http://user:secret@proxy.invalid:8080?k=v#frag'",
+		"  expand:",
+		"    senders:",
+		"      mode: all",
+		"      users: ['10001']",
+		"      groups:",
+		"        '90001':",
+		"          mode: blacklist",
+		"          users: ['20002']",
+		"",
+	}, "\n"))
+
+	steps := []struct {
+		ch    LinkChange
+		check func(Config) bool
+	}{
+		{LinkChange{Key: LinkTweetCardTheme, Text: "dark"}, func(c Config) bool { return c.LinkReader.Expand.TweetCard.Theme == "dark" }},
+		{LinkChange{Key: LinkTweetCardMaxHeight, Int: 2400}, func(c Config) bool { return c.LinkReader.Expand.TweetCard.MaxHeight == 2400 }},
+		{LinkChange{Key: LinkTweetCardMaxHeight, Int: 0}, func(c Config) bool { return c.LinkReader.Expand.TweetCard.MaxHeight == 0 }},
+		{LinkChange{Key: LinkArtistMode, Text: ArtistOriginalsOnly}, func(c Config) bool { return c.LinkReader.Expand.Artist.Mode == ArtistOriginalsOnly }},
+		{LinkChange{Key: LinkArtistAutoDetect, Bool: false}, func(c Config) bool { return !c.LinkReader.Expand.Artist.AutoDetect }},
+		{LinkChange{Key: LinkDirectImageMax, Int: 4}, func(c Config) bool { return c.LinkReader.Expand.DirectImageMax == 4 }},
+		{LinkChange{Key: LinkStripTrailingHashtags, Bool: false}, func(c Config) bool { return !c.LinkReader.Expand.Text.StripTrailingHashtags }},
+		{LinkChange{Key: LinkSendEchoWaitMS, Int: 5000}, func(c Config) bool { return c.LinkReader.Expand.Send.EchoWaitMS == 5000 }},
+		{LinkChange{Key: LinkSendHistoryCheck, Bool: false}, func(c Config) bool { return !c.LinkReader.Expand.Send.HistoryCheck }},
+		{LinkChange{Key: LinkSendForwardVideo, Bool: false}, func(c Config) bool { return !c.LinkReader.Expand.Send.ForwardVideo }},
+		{LinkChange{Key: LinkSendForwardQuoteReply, Bool: false}, func(c Config) bool { return !c.LinkReader.Expand.Send.ForwardQuoteReply }},
+		{LinkChange{Key: LinkSendersMode, Text: "whitelist"}, func(c Config) bool { return c.LinkReader.Expand.Senders.Mode == "whitelist" }},
+		{LinkChange{Key: LinkSendersUsers, Users: []string{"10001", "30003", "10001"}}, func(c Config) bool {
+			return len(c.LinkReader.Expand.Senders.Users) == 2 && c.LinkReader.Expand.Senders.Users[1] == "30003"
+		}},
+		// 回传脱敏后的代理地址，必须保留原本的账号密码/参数。
+		{LinkChange{Key: LinkProxy, Text: "http://proxy.invalid:8080"}, func(c Config) bool {
+			return c.LinkReader.Proxy == "http://user:secret@proxy.invalid:8080?k=v#frag"
+		}},
+		{LinkChange{Key: LinkProxy, Text: "http://127.0.0.1:7897"}, func(c Config) bool { return c.LinkReader.Proxy == "http://127.0.0.1:7897" }},
+		{LinkChange{Key: LinkProxy, Text: ""}, func(c Config) bool { return c.LinkReader.Proxy == "" }},
+		{LinkChange{Key: LinkRatePerMinute, Int: 120}, func(c Config) bool { return c.LinkReader.Rate.PerMinute == 120 }},
+		{LinkChange{Key: LinkRateMaxWait, Int: 45}, func(c Config) bool { return c.LinkReader.Rate.MaxWaitSeconds == 45 }},
+		{LinkChange{Key: LinkXFXTimeout, Int: 8}, func(c Config) bool { return c.LinkReader.X.FXTimeoutSeconds == 8 }},
+		{LinkChange{Key: LinkXSyndication, Bool: false}, func(c Config) bool { return !c.LinkReader.X.Syndication }},
+	}
+
+	cur := raw
+	var cfg Config
+	for _, st := range steps {
+		out, c, err := PatchLink(cur, "fixture.yml", st.ch)
+		if err != nil {
+			t.Fatalf("PatchLink %s failed: %v", st.ch.Key, err)
+		}
+		if !st.check(c) {
+			t.Fatalf("PatchLink %s unexpected config: %+v", st.ch.Key, c.LinkReader)
+		}
+		cur, cfg = out, c
+	}
+	// senders.groups 分群覆写必须原样保留。
+	grp, ok := cfg.LinkReader.Expand.Senders.Groups["90001"]
+	if !ok || grp.Mode != "blacklist" || len(grp.Users) != 1 || grp.Users[0] != "20002" {
+		t.Fatalf("senders.groups 被破坏：%+v\n%s", cfg.LinkReader.Expand.Senders.Groups, cur)
+	}
+
+	bad := []LinkChange{
+		{Key: LinkTweetCardTheme, Text: "sepia"},
+		{Key: LinkTweetCardMaxHeight, Int: 100},
+		{Key: LinkTweetCardMaxHeight, Int: 9000},
+		{Key: LinkArtistMode, Text: "invalid"},
+		{Key: LinkDirectImageMax, Int: 0},
+		{Key: LinkDirectImageMax, Int: 10},
+		{Key: LinkSendEchoWaitMS, Int: 100},
+		{Key: LinkSendEchoWaitMS, Int: 12000},
+		{Key: LinkSendersMode, Text: "allow"},
+		{Key: LinkSendersUsers, Users: []string{"abc"}},
+		{Key: LinkProxy, Text: "https://not-http.invalid"},
+		{Key: LinkRatePerMinute, Int: 0},
+		{Key: LinkRateMaxWait, Int: -1},
+		{Key: LinkXFXTimeout, Int: 0},
+	}
+	for _, ch := range bad {
+		if _, _, err := PatchLink(cur, "fixture.yml", ch); err == nil {
+			t.Fatalf("非法值应被拒绝：%s %+v", ch.Key, ch)
+		}
+	}
+}

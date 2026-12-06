@@ -1,14 +1,21 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"sumika-native/internal/api"
 	"sumika-native/internal/config"
 	"sumika-native/internal/desksettings"
+	"sumika-native/internal/settingsreg"
 )
 
 func TestWorkbenchSettingsTwoGroupIAAndDefaultLinks(t *testing.T) {
@@ -16,7 +23,6 @@ func TestWorkbenchSettingsTwoGroupIAAndDefaultLinks(t *testing.T) {
 	q := make(chan func(), 32)
 	a := shellApp()
 	a.rail, a.demoMode = 4, false
-	a.set = nil
 	a.linkSettings.writer = f
 	a.postFn = func(fn func()) { q <- fn }
 	tt := shellTester(a, 2048, 1030)
@@ -95,7 +101,6 @@ func TestWorkbenchLinksSiteFilterAndTranslateModelPicker(t *testing.T) {
 	q := make(chan func(), 64)
 	a := shellApp()
 	a.rail, a.demoMode = 4, false
-	a.set = nil
 	a.linkSettings.writer = lf
 	a.models.writer = mf
 	a.postFn = func(fn func()) { q <- fn }
@@ -162,7 +167,6 @@ func TestWorkbenchLinksSiteFilterAndTranslateModelPicker(t *testing.T) {
 func TestWorkbenchSettingsHideDeadRowsAndDeveloperToggle(t *testing.T) {
 	a := shellApp()
 	a.rail, a.demoMode = 4, false
-	a.set = nil
 	a.real = realSettingsOf(t, nil)
 	a.linkSettings.view.Plugins = []string{"link-reader", "plugin-02", "plugin-03", "plugin-04", "plugin-05"}
 	a.linkSettings.loaded = true
@@ -238,7 +242,6 @@ func TestWorkbenchSettingsRealCrossTabSearch(t *testing.T) {
 	q := make(chan func(), 64)
 	a := shellApp()
 	a.rail, a.demoMode = 4, false
-	a.set = nil
 	a.real = realSettingsOf(t, nil)
 	a.linkSettings.writer = lf
 	a.models.writer = mf
@@ -357,7 +360,6 @@ func TestWorkbenchQQTraySyncedToggles(t *testing.T) {
 
 	a := shellApp()
 	a.rail, a.demoMode = 4, false
-	a.set = nil
 	a.real = realSettingsOf(t, nil)
 	a.postFn = func(fn func()) { fn() }
 
@@ -443,7 +445,6 @@ func TestWorkbenchSettingsInlineSlidersNoNumericModals(t *testing.T) {
 	q := make(chan func(), 64)
 	a := shellApp()
 	a.rail, a.demoMode = 4, false
-	a.set = nil
 	a.linkSettings.writer = lf
 	a.models.writer = mf
 	a.linkSettings.free.writer = ff
@@ -566,7 +567,6 @@ func TestWorkbenchSettingsSegmentedNoTruncationAndUnits(t *testing.T) {
 	q := make(chan func(), 32)
 	a := shellApp()
 	a.rail, a.demoMode = 4, false
-	a.set = nil
 	a.linkSettings.writer = lf
 	a.postFn = func(fn func()) { q <- fn }
 	tt := shellTester(a, 1280, 2400)
@@ -615,6 +615,348 @@ func TestWorkbenchSettingsSegmentedNoTruncationAndUnits(t *testing.T) {
 	for _, seg := range []string{"跟随系统", "液态玻璃"} {
 		if r, ok := tt.Find(seg); !ok || r.W < 64 {
 			t.Fatalf("外观页分段选项 %q 缺失或过窄：ok=%v rect=%+v", seg, ok, r)
+		}
+	}
+}
+
+type phase3RegFake struct {
+	api.Reader
+	mu      sync.Mutex
+	version int
+	values  map[string]any
+	writes  []string
+	stale   int
+}
+
+func newPhase3RegFake() *phase3RegFake {
+	return &phase3RegFake{
+		version: 1,
+		values: map[string]any{
+			"qq.owner":                           "",
+			"qq.reply":                           true,
+			"group.mode":                         "dry",
+			"group.frequency":                    0.3,
+			"group.jitter":                       0.03,
+			"qq.groups":                          []string{"90001"},
+			"qq.privateAllow":                    []string{},
+			"qq.media.download":                  true,
+			"qq.backfill.enabled":                true,
+			"qq.backfill.groups":                 true,
+			"qq.forward.fetch":                   true,
+			"qq.goSend":                          false,
+			"qq.media.ffmpeg":                    "",
+			"qq.media.ffprobe":                   "",
+			"qq.remoteApproval.enabled":          true,
+			"qq.remoteApproval.awayAfterSeconds": 60,
+			"notifications.question":             true,
+			"notifications.reminder":             true,
+			"notifications.approval":             true,
+			"notifications.goal":                 true,
+			"notifications.loop":                 true,
+		},
+	}
+}
+
+func (r *phase3RegFake) view(effect string) api.SettingsView {
+	items := make([]settingsreg.Value, 0, len(r.values))
+	for k, v := range r.values {
+		e, ok := settingsreg.Lookup(k)
+		if !ok {
+			e = settingsreg.Entry{Key: k}
+		}
+		items = append(items, settingsreg.Value{Entry: e, Value: v})
+	}
+	return api.SettingsView{
+		Items:   items,
+		Version: api.SettingsVersion{Config: strconv.Itoa(r.version)},
+		Effect:  effect,
+	}
+}
+
+func (r *phase3RegFake) ReadSettingsRegistry(context.Context) (api.SettingsView, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.view(""), nil
+}
+
+func (r *phase3RegFake) WriteSetting(_ context.Context, ch api.SettingChange, ver api.SettingsVersion) (api.SettingsView, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if ver.Config != strconv.Itoa(r.version) {
+		r.stale++
+		return api.SettingsView{}, errors.New("版本旧了")
+	}
+	var decoded any
+	if err := json.Unmarshal(ch.Value, &decoded); err != nil {
+		return api.SettingsView{}, err
+	}
+	r.values[ch.Key] = decoded
+	r.writes = append(r.writes, ch.Key+"="+string(ch.Value))
+	r.version++
+	eff := settingsreg.EffectNow
+	if e, ok := settingsreg.Lookup(ch.Key); ok && e.Effect != "" {
+		eff = e.Effect
+	}
+	return r.view(eff), nil
+}
+
+// Phase 3：QQ 与接入 12 项高配控件 + 白名单受控增删 + 共享 registryBinder 跨页连续写无版本碰撞。
+func TestWorkbenchSettingsQQControlsAndSharedBinder(t *testing.T) {
+	reg := newPhase3RegFake()
+	q := make(chan func(), 64)
+	a := shellApp()
+	a.rail, a.demoMode = 4, false
+	a.reader = reg
+	a.real = realSettingsOf(t, nil)
+	a.postFn = func(fn func()) { q <- fn }
+	a.selectWorkbenchSettingsTab(wbCatQQ)
+	tt := shellTester(a, 1440, 2600)
+
+	drain := func(cond func() bool) {
+		t.Helper()
+		remoteWait(t, "设置注册表同步", func() bool {
+			for {
+				select {
+				case fn := <-q:
+					fn()
+					continue
+				default:
+				}
+				break
+			}
+			tt.Frame()
+			return cond()
+		})
+	}
+	drain(func() bool { return a.reg.loaded && !a.reg.busy })
+
+	// 1. qq.owner 校验非数字并接受合法 QQ 号提交
+	clickKey(t, tt, "setting-qq.owner-input")
+	tt.Type("abc")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !tt.HasText("主人 QQ 号须为正整数，留空表示未设") {
+		t.Fatalf("非法主人 QQ 号未提示校验错误：%q", tt.Texts())
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("123456")
+	tt.Key(0, ui.KeyEnter)
+	drain(func() bool {
+		v, _ := a.reg.stringVal("qq.owner", "")
+		return v == "123456" && !a.reg.busy
+	})
+
+	// 2. qq.reply 开关 & group.mode 分段 & group.frequency 滑块
+	clickKey(t, tt, "setting-qq.reply-switch")
+	drain(func() bool {
+		v, _ := a.reg.boolVal("qq.reply", true)
+		return !v && !a.reg.busy
+	})
+	click(t, tt, "开口")
+	drain(func() bool {
+		v, _ := a.reg.stringVal("group.mode", "")
+		return v == "speak" && !a.reg.busy
+	})
+	freqSlider := boxOf(t, tt, "setting-group.frequency-ctl-slider")
+	tt.ClickAt(freqSlider.Box.X+2, freqSlider.Box.Y+freqSlider.Box.H/2)
+	drain(func() bool {
+		v, _ := a.reg.floatVal("group.frequency", 1)
+		return v == 0 && !a.reg.busy
+	})
+	if !tt.HasText("仅主人@") {
+		t.Fatalf("group.frequency=0 应显示「仅主人@」：%q", tt.Texts())
+	}
+
+	// 3. qq.groups 默认折叠不暴露原号，展开后可受控添加/移除
+	if tt.HasText("90001") {
+		t.Fatal("群白名单默认收起时不应暴露具体群号")
+	}
+	clickKey(t, tt, "setting-qq.groups")
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	clickKey(t, tt, "setting-qq.groups-input")
+	tt.Type("987654")
+	clickKey(t, tt, "setting-qq.groups-add-btn")
+	drain(func() bool {
+		items, _ := a.reg.stringSliceVal("qq.groups")
+		return len(items) == 2 && !a.reg.busy
+	})
+	clickKey(t, tt, "setting-qq.groups-del-987654")
+	drain(func() bool {
+		items, _ := a.reg.stringSliceVal("qq.groups")
+		return len(items) == 1 && !a.reg.busy
+	})
+
+	// 4. 关闭 qq.backfill.enabled 后 qq.backfill.groups 应禁用
+	clickKey(t, tt, "setting-qq.backfill.enabled-switch")
+	drain(func() bool {
+		v, _ := a.reg.boolVal("qq.backfill.enabled", true)
+		return !v && !a.reg.busy
+	})
+	writesBefore := len(reg.writes)
+	clickKey(t, tt, "setting-qq.backfill.groups-switch")
+	tt.Frame()
+	if len(reg.writes) != writesBefore {
+		t.Fatalf("断线空档补录关闭时不应允许修改补录群消息：%v", reg.writes)
+	}
+
+	// 5. 展开 QQ 进阶区修改 qq.goSend
+	clickKey(t, tt, "qq-advanced-toggle")
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	clickKey(t, tt, "setting-qq.goSend-switch")
+	drain(func() bool {
+		v, _ := a.reg.boolVal("qq.goSend", false)
+		return v && !a.reg.busy
+	})
+
+	// 6. 跨页连续写（工具页 awayAfterSeconds 滑块 + 记忆页通知开关），共享版本号不得产生旧版本碰撞
+	clickKey(t, tt, "category-"+wbCatTools)
+	tt.Frame()
+	awaySlider := boxOf(t, tt, "setting-qq.remoteApproval.awayAfterSeconds-ctl-slider")
+	tt.ClickAt(awaySlider.Box.X+2, awaySlider.Box.Y+awaySlider.Box.H/2)
+	drain(func() bool {
+		v, _ := a.reg.intVal("qq.remoteApproval.awayAfterSeconds", 60)
+		return v == 0 && !a.reg.busy
+	})
+	if !tt.HasText("立即") {
+		t.Fatalf("离开电脑时间=0 应显示「立即」：%q", tt.Texts())
+	}
+
+	clickKey(t, tt, "category-"+wbCatMemory)
+	tt.Frame()
+	clickKey(t, tt, "setting-notifications.reminder-switch")
+	drain(func() bool {
+		v, _ := a.reg.boolVal("notifications.reminder", true)
+		return !v && !a.reg.busy
+	})
+
+	if reg.stale != 0 {
+		t.Fatalf("共享 registryBinder 跨页写入出现 %d 次版本碰撞：%v", reg.stale, reg.writes)
+	}
+}
+
+// Phase 3：链接解析 Tier A/B/C 新控件（发信人名单、重试 Stepper、推文卡片与画师、进阶限速/代理）+ 跨页搜索直达。
+func TestWorkbenchSettingsLinkPhase3ControlsAndSearch(t *testing.T) {
+	demo := newDemoLinkSettings()
+	demo.raw = []byte("linkReader:\n  expand:\n    senders:\n      mode: all\n      groups:\n        '90001':\n          mode: blacklist\n          users: ['20002']\n")
+	lf := &linkPageFake{demoLinkSettings: demo}
+	q := make(chan func(), 64)
+	a := shellApp()
+	a.rail, a.demoMode = 4, false
+	a.linkSettings.writer = lf
+	a.real = realSettingsOf(t, nil)
+	a.postFn = func(fn func()) { q <- fn }
+	tt := shellTester(a, 1440, 3600)
+
+	drain := func(cond func() bool) {
+		t.Helper()
+		remoteWait(t, "链接设置同步", func() bool {
+			for {
+				select {
+				case fn := <-q:
+					fn()
+					continue
+				default:
+				}
+				break
+			}
+			tt.Frame()
+			return cond()
+		})
+	}
+	drain(func() bool { return a.linkSettings.loaded && !a.linkSettings.busy })
+
+	if !tt.HasText("另有 1 个群在配置中单独设了发送者规则，保存全局名单不会覆盖。") {
+		t.Fatalf("应提示分群发送者规则不被覆盖：%q", tt.Texts())
+	}
+
+	// Tier C：群触发发送者切白名单并添加 QQ 号，不覆盖 senders.groups
+	click(t, tt, "全部")
+	// 选“白名单”按钮位于 link-senders-mode 分段内
+	sendersSeg := boxOf(t, tt, "link-senders-mode")
+	tt.ClickAt(sendersSeg.Box.X+sendersSeg.Box.W*0.5, sendersSeg.Box.Y+sendersSeg.Box.H/2)
+	drain(func() bool {
+		return a.linkSettings.view.Configured.Expand.Senders.Mode == config.SendersWhitelist && !a.linkSettings.busy
+	})
+
+	clickKey(t, tt, "link-senders-users-input")
+	tt.Type("555666")
+	clickKey(t, tt, "link-senders-users-add-btn")
+	drain(func() bool {
+		return len(a.linkSettings.view.Configured.Expand.Senders.Users) == 1 && !a.linkSettings.busy
+	})
+	if grp := a.linkSettings.view.Configured.Expand.Senders.Groups["90001"]; grp.Mode != "blacklist" {
+		t.Fatalf("保存全局发送者名单破坏了分群覆写：%+v", grp)
+	}
+
+	// Tier A：翻译超时重试 Stepper 加 1
+	beforeRetries := a.linkSettings.view.Configured.Expand.Translate.Retries
+	clickKey(t, tt, "link-translate-retries-plus")
+	drain(func() bool {
+		return a.linkSettings.view.Configured.Expand.Translate.Retries == beforeRetries+1 && !a.linkSettings.busy
+	})
+
+	// Tier B：推特卡片配色、画师推文发法、去掉结尾 #标签
+	click(t, tt, "深色")
+	drain(func() bool {
+		return a.linkSettings.view.Configured.Expand.TweetCard.Theme == config.TweetThemeDark && !a.linkSettings.busy
+	})
+	click(t, tt, "仅原图")
+	drain(func() bool {
+		return a.linkSettings.view.Configured.Expand.Artist.Mode == config.ArtistOriginalsOnly && !a.linkSettings.busy
+	})
+	stripBefore := a.linkSettings.view.Configured.Expand.Text.StripTrailingHashtags
+	clickKey(t, tt, "setting-"+string(config.LinkStripTrailingHashtags)+"-switch")
+	drain(func() bool {
+		return a.linkSettings.view.Configured.Expand.Text.StripTrailingHashtags != stripBefore && !a.linkSettings.busy
+	})
+
+	// 进阶区：直发图片上限、卡片封顶、等回声时间（秒格式）、代理、限速、fx 线路时限
+	clickKey(t, tt, "links-advanced-toggle")
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	proxyKey := "link-inline-" + string(config.LinkProxy)
+	if !hasKey(tt, "link-direct-image-max-ctl-slider") || !hasKey(tt, "link-tweet-max-height") || !hasKey(tt, "link-send-echo-wait-ctl-slider") ||
+		!hasKey(tt, proxyKey) || !hasKey(tt, "link-rate-per-minute-ctl-slider") || !hasKey(tt, "link-x-fx-timeout-ctl-slider") {
+		t.Fatalf("链接解析进阶区缺 Phase 3 新控件：%q", tt.Texts())
+	}
+	clickKey(t, tt, proxyKey)
+	tt.Type("http://127.0.0.1:7897")
+	tt.Key(0, ui.KeyEnter)
+	drain(func() bool {
+		return a.linkSettings.view.Configured.Proxy == "http://127.0.0.1:7897" && !a.linkSettings.busy
+	})
+
+	// 跨页搜索：命中新 QQ / 链接 / 外观重置条目，并自动展开对应进阶折叠区
+	a.linkSettings.advancedOpen = false
+	a.workbench.shell.qqAdvancedOpen = false
+	cases := []struct {
+		query  string
+		wantID string
+		tab    string
+		check  func() bool
+	}{
+		{"群聊开口频率", "search-result-qq-group-frequency", wbCatQQ, nil},
+		{"Go 接管", "search-result-qq-gosend", wbCatQQ, func() bool { return a.workbench.shell.qqAdvancedOpen }},
+		{"画师推文发法", "search-result-links-artist-mode", wbCatLinks, nil},
+		{"链接读取代理", "search-result-links-proxy", wbCatLinks, func() bool { return a.linkSettings.advancedOpen }},
+		{"恢复默认外观", "search-result-look-reset", wbCatAppearance, nil},
+	}
+	for _, tc := range cases {
+		click(t, tt, "搜索设置")
+		tt.Key(ui.Cmd, ui.KeyA)
+		tt.Type(tc.query)
+		tt.Frame()
+		if !hasKey(tt, tc.wantID) {
+			t.Fatalf("搜索 %q 应命中 %s：%v", tc.query, tc.wantID, tt.Texts())
+		}
+		clickKey(t, tt, tc.wantID)
+		if a.activeWorkbenchSettingsTab() != tc.tab {
+			t.Fatalf("搜索 %q 跳到 %q，期望 %q", tc.query, a.activeWorkbenchSettingsTab(), tc.tab)
+		}
+		if tc.check != nil && !tc.check() {
+			t.Fatalf("搜索 %q 未自动展开对应折叠区", tc.query)
 		}
 	}
 }

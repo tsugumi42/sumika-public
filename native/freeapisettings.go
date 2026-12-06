@@ -203,7 +203,7 @@ func (a *app) freeAPIBody(c *ui.Context, lv loadstate.View) {
 	}
 	a.settingsRow(c, "立即检测全部", settings.ButtonOptions{Disabled: s.busy, OnActivate: func() { a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPIProbe}) }})
 	if k != nil {
-		a.settingsBreak(c, "固定参数探测，跳过近期可用接口")
+		k.Break(c, "固定参数探测，跳过近期可用接口")
 		a.settingsHeading(c, "调用限额（主人不计）")
 		for _, l := range v.Limits {
 			l := l
@@ -233,7 +233,7 @@ func (a *app) freeAPIBody(c *ui.Context, lv loadstate.View) {
 			})
 		}
 	} else {
-		a.settingsBreak(c, "检测只带固定参数，不带你的地点；最近有成功调用的接口会跳过。")
+		a.modelNote(c, "检测只带固定参数，不带你的地点；最近有成功调用的接口会跳过。", false)
 		a.settingsHeading(c, "次数（0 不限，主人不计）")
 		for _, l := range v.Limits {
 			a.freeEdit(c, l.Name+"每人每天", fmt.Sprintf("%d 次 · 今天共 %d 次", l.PerActorDaily, l.UsedToday), api.FreeAPIAction{Kind: api.FreeAPILimit, Tool: l.Tool, Field: "actor", Int: l.PerActorDaily})

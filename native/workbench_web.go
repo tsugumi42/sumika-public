@@ -185,6 +185,7 @@ func (a *app) loadWebOrder(reg api.SettingsRegistry, now time.Time) {
 				return // 写入在路上：别拿读到的旧顺序盖掉刚拖好的
 			}
 			st.apply(v)
+			a.applyRegView(v)
 		})
 	}()
 }
@@ -273,6 +274,7 @@ func (a *app) reorderWeb(reg api.SettingsRegistry, key string, rows []int, to in
 			switch {
 			case err == nil:
 				st.apply(v)
+				a.applyRegView(v)
 			case errors.As(err, &saved):
 				st.note, st.loaded = "顺序已保存，但重新读取设置失败："+saved.Cause.Error(), time.Time{}
 			default:

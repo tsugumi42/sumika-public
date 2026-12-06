@@ -204,7 +204,6 @@ func TestNotifySwitchesReadOnly(t *testing.T) {
 func TestNotifySwitchesWithoutRegistry(t *testing.T) {
 	a := shellApp()
 	a.rail, a.realTab, a.demoMode = 4, tabMemory, false
-	a.set = nil
 	a.real = realSettingsOf(t, nil)
 	tt := shellTester(a, 2048, 2400)
 	if !tt.HasText("提醒到点") {

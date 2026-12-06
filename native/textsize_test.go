@@ -49,6 +49,9 @@ func TestTextSizePagesFit(t *testing.T) {
 		var heights [2]float32
 		for i, size := range []float32{16, 18} {
 			a := &app{rail: rail}
+			if rail == 4 {
+				a.selectWorkbenchSettingsTab(wbCatAppearance)
+			}
 			a.initLook()
 			a.setTextSize(size)
 			a.look.current = nil
@@ -61,7 +64,7 @@ func TestTextSizePagesFit(t *testing.T) {
 			}
 			heights[i] = fs
 			if rail == 4 {
-				for _, label := range []string{"字号", "深浅模式"} {
+				for _, label := range []string{"字号", "外观模式"} {
 					r, ok := tt.Find(label)
 					if !ok || r.X < 0 || r.X+r.W > 1300 || r.Y < 0 || r.Y+r.H > 1030 {
 						t.Fatalf("设置页 %s 在 %v 下出界：%v %v", label, size, r, ok)

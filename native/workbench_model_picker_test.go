@@ -16,7 +16,6 @@ func TestWorkbenchModelPage(t *testing.T) {
 	q := make(chan func(), 32)
 	a := shellApp()
 	a.rail, a.realTab, a.demoMode = 4, tabModels, false
-	a.set = nil
 	a.chars = []character{{ID: "test-a", Name: "编造角色"}}
 	a.models.writer = f
 	a.postFn = func(fn func()) { q <- fn }

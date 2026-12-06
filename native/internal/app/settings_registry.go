@@ -227,6 +227,38 @@ func (a *App) registryLinkChange(ch api.SettingChange) (config.LinkChange, error
 		c.Key, target = config.LinkPanoramaOriginals, &c.Bool
 	case "linkReader.expand.tweetCard.textOnly":
 		c.Key, target = config.LinkTweetTextCard, &c.Bool
+	case "linkReader.expand.tweetCard.theme":
+		c.Key, target = config.LinkTweetCardTheme, &c.Text
+	case "linkReader.expand.tweetCard.maxHeight":
+		c.Key, target = config.LinkTweetCardMaxHeight, &c.Int
+	case "linkReader.expand.artist.mode":
+		c.Key, target = config.LinkArtistMode, &c.Text
+	case "linkReader.expand.artist.autoDetect":
+		c.Key, target = config.LinkArtistAutoDetect, &c.Bool
+	case "linkReader.expand.directImageMax":
+		c.Key, target = config.LinkDirectImageMax, &c.Int
+	case "linkReader.expand.text.stripTrailingHashtags":
+		c.Key, target = config.LinkStripTrailingHashtags, &c.Bool
+	case "linkReader.expand.send.echoWaitMS":
+		c.Key, target = config.LinkSendEchoWaitMS, &c.Int
+	case "linkReader.expand.send.historyCheck":
+		c.Key, target = config.LinkSendHistoryCheck, &c.Bool
+	case "linkReader.expand.send.forwardVideo":
+		c.Key, target = config.LinkSendForwardVideo, &c.Bool
+	case "linkReader.expand.send.forwardQuoteReply":
+		c.Key, target = config.LinkSendForwardQuoteReply, &c.Bool
+	case "linkReader.expand.senders.mode":
+		c.Key, target = config.LinkSendersMode, &c.Text
+	case "linkReader.expand.senders.users":
+		c.Key, target = config.LinkSendersUsers, &c.Users
+	case "linkReader.rate.perMinute":
+		c.Key, target = config.LinkRatePerMinute, &c.Int
+	case "linkReader.rate.maxWaitSeconds":
+		c.Key, target = config.LinkRateMaxWait, &c.Int
+	case "linkReader.x.fxTimeoutSeconds":
+		c.Key, target = config.LinkXFXTimeout, &c.Int
+	case "linkReader.x.syndication":
+		c.Key, target = config.LinkXSyndication, &c.Bool
 	case "linkReader.expand.privateStatus":
 		c.Key, target = config.LinkPrivateStatus, &c.Text
 	case "linkReader.expand.translate.enabled":

@@ -75,6 +75,9 @@ func (r SettingsReader) ReadSettings(ctx context.Context) (api.Result[api.Settin
 		{"backup.dir", c.Backup.Dir}, {"backup.daily", c.Backup.Daily}, {"backup.dailyMedia", c.Backup.DailyMedia}, {"backup.alertGB", c.Backup.AlertGB}, {"backup.minFreeGB", c.Backup.MinFreeGB}, {"backup.runMaxHours", c.Backup.RunMaxHours}, {"backup.closeWaitSeconds", c.Backup.CloseWaitSeconds},
 		{"plugins.sessions", PluginSettings(&c)}, {"reply.deny", DenySettings(&c)},
 		{"notifications.goal", c.Notifications.Goal}, {"notifications.loop", c.Notifications.Loop}, {"notifications.approval", c.Notifications.Approval}, {"notifications.question", c.Notifications.Question}, {"notifications.reminder", c.Notifications.Reminder},
+		{"qq.owner", string(c.QQ.Owner)}, {"qq.reply", c.QQ.Reply}, {"group.mode", c.Group.Mode}, {"group.frequency", c.Group.Frequency}, {"group.jitter", c.Group.Jitter},
+		{"qq.media.download", c.QQ.Media.Download}, {"qq.backfill.enabled", c.QQ.Backfill.Enabled}, {"qq.backfill.groups", c.QQ.Backfill.Groups}, {"qq.forward.fetch", c.QQ.Forward.Fetch},
+		{"qq.goSend", c.QQ.GoSend}, {"qq.media.ffmpeg", c.QQ.Media.FFmpeg}, {"qq.media.ffprobe", c.QQ.Media.FFprobe},
 		{"qq.remoteApproval.enabled", c.QQ.RemoteApproval.Enabled}, {"qq.remoteApproval.awayAfterSeconds", c.QQ.RemoteApproval.AwayAfterSeconds},
 	}
 	var ids []string
