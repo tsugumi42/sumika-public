@@ -10,7 +10,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"sumika-native/internal/chatui"
-	"sumika-native/internal/desksettings"
 	"sumika-native/internal/llm/llmtest"
 )
 
@@ -18,7 +17,6 @@ import (
 func wbUI(t *testing.T, script llmtest.Script, gate <-chan struct{}) *localUIHarness {
 	t.Helper()
 	h := newLocalUI(t, script, gate, 0)
-	h.a.mainView, h.a.mainViewLocked = desksettings.MainViewWorkbench, true
 	h.tt.Frame()
 	if _, ok := h.tt.Find("发一条消息"); !ok {
 		t.Fatalf("新界面没有输入框：%v", h.tt.Texts())
@@ -108,7 +106,6 @@ func TestWorkbenchComposerQuoteEndToEndWithTenThousandMessages(t *testing.T) {
 		history = 1000
 	}
 	h := newLocalUI(t, llmtest.Script{Reply: llmtest.Text("收到引用")}, nil, history)
-	h.a.mainView, h.a.mainViewLocked = desksettings.MainViewWorkbench, true
 	h.tt.Frame()
 	if len(h.a.chars) != 10 || len(h.a.msgs) != 200 {
 		t.Fatalf("十倍数据没走正常分页：角色 %d，消息 %d", len(h.a.chars), len(h.a.msgs))

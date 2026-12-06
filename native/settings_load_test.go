@@ -161,7 +161,7 @@ func TestSettingsLoadLinkFirstReadDelayed(t *testing.T) {
 func TestSettingsLoadRealConfigHintDelayed(t *testing.T) {
 	a := &app{realTab: tabMemory}
 	a.selectWorkbenchSettingsTab(wbCatMemory)
-	tt := ui.NewTester(a.wbLegacySettings, 2048, 1030)
+	tt := ui.NewTester(a.wbSettingsPane, 2048, 1030)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	for i := 0; i < 5; i++ {
@@ -187,7 +187,7 @@ func TestSettingsLoadRealConfigHintDelayed(t *testing.T) {
 func TestSettingsLoadDataLocationHintDelayed(t *testing.T) {
 	a := &app{realTab: tabData}
 	a.selectWorkbenchSettingsTab(wbCatData)
-	tt := ui.NewTester(a.wbLegacySettings, 2048, 1030)
+	tt := ui.NewTester(a.wbSettingsPane, 2048, 1030)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	for i := 0; i < 5; i++ {

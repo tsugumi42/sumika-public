@@ -1,18 +1,12 @@
 package main
 
-// 生产的运行状态与设置视图（规格-界面接Go后台 3.2、4.6）：
-//   - 后台状态（竖栏"运行"，托盘"查看后台状态"直达）：只看历史 / 接收中 / 受阻 / 正在退出，及原因和未恢复的提醒；
-//   - 设置：照原型的分类（settings.go 的 settingsTabs），每项写中文名、一行说明、值（翻成中文、带单位）和来源（你的配置 / 默认值）；
-//     配置键名、完整路径收在“显示配置键名和来源”里；外观独立编辑主题，数据位置写 sumika.root、重启生效。
-// 排法照 settings.go 的 group / row（CrychicUI 的 layout.Section 和设置行）。
+// 运行页的“状态”标签与共享设置行渲染（规格-界面接Go后台 3.2、4.6）：
+// 统一使用 winshell.Kit 令牌与控件，无旧组件库依赖。
 
 import (
 	"fmt"
 	"strings"
 
-	"github.com/ELY-Open-Source/CrychicUI/kit"
-	"github.com/ELY-Open-Source/CrychicUI/layout"
-	"github.com/ELY-Open-Source/CrychicUI/typography"
 	"github.com/egoist/mygo/ui"
 
 	"sumika-native/internal/api"
@@ -21,35 +15,38 @@ import (
 	"sumika-native/internal/winshell"
 )
 
-// group / row 保留给运行页的 statusBody / envGroup 与旧页面回退分支使用。
-func group(c *ui.Context, title, hint string, fn func()) {
-	layout.Section(c, title, func() {
+func (a *app) statusGroup(c *ui.Context, title, hint string, fn func()) {
+	k := a.kit(c)
+	ui.Column(c).FillWidth().Gap(k.G.SpaceSmall).Children(func() {
+		k.SectionHeading(c, title)
 		if hint != "" {
-			kit.Muted(c, hint)
+			a.caption(c, hint).Wrap()
 		}
 		fn()
 	})
 }
 
-func row(c *ui.Context, label, hint string, ctl func()) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Gap(t.Space(0.5)).Children(func() {
-			ui.Text(c, label).FontWeight(500)
+func (a *app) statusRow(c *ui.Context, label, hint string, ctl func()) {
+	k := a.kit(c)
+	ui.Row(c).FillWidth().Gap(k.G.SpaceMedium).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(k.G.SpaceMicro).Children(func() {
+			ui.Text(c, label).FontSize(k.G.LabelSize).FixedLineHeight(k.G.LabelLine).FontWeight(k.G.MediumWeight).TextColor(k.P.Ink).Wrap()
 			if hint != "" {
-				kit.Muted(c, hint)
+				a.caption(c, hint).Wrap()
 			}
 		})
-		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(ctl)
+		if ctl != nil {
+			ui.Row(c).Gap(k.G.SpaceSmall).AlignItems(ui.Center).Children(ctl)
+		}
 	})
 }
 
-// dataLocationInfo 保留给运行页的 statusBody 显示当前根目录与解析错误。
+// dataLocationInfo 给运行页的 statusBody 显示当前根目录与解析错误。
 func (a *app) dataLocationInfo(c *ui.Context) {
 	p := &a.location
 	a.settingsGroup(c, "数据位置", func() {
 		if p.err != nil {
-			typography.Caption(c, p.err.Error()).TextColor(c.Theme().Danger).Wrap()
+			a.dangerCaption(c, p.err.Error()).Wrap()
 			return
 		}
 		if p.current.Dir == "" {
@@ -58,59 +55,60 @@ func (a *app) dataLocationInfo(c *ui.Context) {
 			}
 			lv := p.load.View(c.Now())
 			loadui.Wake(c, lv)
-			loadui.Line(lv, "正在定位数据…", func(s string) ui.Element { return kit.Muted(c, s) })
+			loadui.Line(lv, "正在定位数据…", func(s string) ui.Element { return a.caption(c, s) })
 			return
 		}
 		ui.Text(c, "当前根目录："+p.current.Dir).Selectable().Wrap()
-		kit.Muted(c, "来源："+p.current.Source)
+		a.caption(c, "来源："+p.current.Source)
 	})
 }
 
+// statusView 独立成页展示后台状态（主要供测试与诊断复用）。
 func (a *app) statusView(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Grow(1).Padding(t.Space(6), t.Space(8)).Gap(t.Space(6)).MaxWidth(860).Children(func() {
-		layout.PageHeader(c, "后台状态", layout.PageHeaderOptions{Subtitle: "关掉窗口后台照常运行；退出要用托盘菜单"})
+		a.pageHeader(c, "后台状态", "关掉窗口后台照常运行；退出要用托盘菜单", nil)
 		a.statusBody(c)
 	})
 }
 
-// statusBody 是后台状态页的内容；运行页的"状态"标签直接放它（外壳已经有"运行"的标题），statusView 是单独成页的写法
+// statusBody 是后台状态页的内容；运行页的“状态”标签直接放它。
 func (a *app) statusBody(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Gap(t.Space(6)).Children(func() {
 		if a.demoMode {
-			group(c, "数据", "", func() { row(c, "演示数据", "全是编的，不碰任何库", func() {}) })
+			a.statusGroup(c, "数据", "", func() { a.statusRow(c, "演示数据", "全是编的，不碰任何库", nil) })
 			return
 		}
 		h, rt := a.host, a.runtime
-		group(c, "现在", "", func() {
-			row(c, phaseText(h.Phase), h.Reason, func() {})
+		a.statusGroup(c, "现在", "", func() {
+			a.statusRow(c, phaseText(h.Phase), h.Reason, nil)
 			if h.Account != "" {
-				row(c, "开始接收用的小号", h.Account, func() {})
+				a.statusRow(c, "开始接收用的小号", h.Account, nil)
 			} else if h.NoRecv != "" {
-				row(c, "不能开始接收", h.NoRecv, func() {})
+				a.statusRow(c, "不能开始接收", h.NoRecv, nil)
 			}
 			if rt.Connection != "" {
-				row(c, "QQ 连接", rt.Connection, func() {})
+				a.statusRow(c, "QQ 连接", rt.Connection, nil)
 			}
 		})
 		if len(h.StoreUnavailable) > 0 {
-			group(c, "平台库没打开", "", func() {
+			a.statusGroup(c, "平台库没打开", "", func() {
 				for _, line := range h.StoreUnavailable {
-					row(c, line, "", func() {})
+					a.statusRow(c, line, "", nil)
 				}
 			})
 		}
 		a.dataLocationInfo(c)
 		if len(rt.Alerts.Items) > 0 {
-			group(c, "没恢复的提醒", "", func() {
+			a.statusGroup(c, "没恢复的提醒", "", func() {
 				for _, al := range rt.Alerts.Items {
-					row(c, al.Title, al.Body, func() {})
+					a.statusRow(c, al.Title, al.Body, nil)
 				}
 			})
 		}
 		if len(a.chars) > 0 {
-			group(c, "角色", "", func() {
+			a.statusGroup(c, "角色", "", func() {
 				for _, ch := range a.chars {
 					hint := ch.Status
 					if ch.Err != "" {
@@ -120,12 +118,12 @@ func (a *app) statusBody(c *ui.Context) {
 					} else {
 						hint += " · " + ch.Model
 					}
-					row(c, ch.Name, hint, func() {})
+					a.statusRow(c, ch.Name, hint, nil)
 				}
 			})
 		}
 		if a.status != "" {
-			typography.Caption(c, a.status).TextColor(t.Danger)
+			a.dangerCaption(c, a.status).Wrap()
 		}
 		a.envGroup(c, h.Env)
 	})
@@ -134,11 +132,8 @@ func (a *app) statusBody(c *ui.Context) {
 // noSettingsPage 是不属于任何一页的键：表示“这个键现在没有页面”。
 const noSettingsPage = -1
 
-// settingPage 每个键归哪一页（返回 tabXxx，下标含义见 settings.go）。没有页面的键返回 noSettingsPage；
-// 认不出前缀的键落在“数据”页。
+// settingPage 每个键归哪一页（返回 tabXxx，下标含义见 workbench_settings.go）。
 func settingPage(key string) int {
-	// 职业、快捷键两页因为没有可改的内容已撤掉（待办 P0-6）；这两类键还在注册表里（标“尚未实现”），但不再放进任何一页，
-	// 否则它们会掉进下面“认不出前缀”的兜底、冒到“数据”页。
 	for _, p := range []string{"occupation", "shortcuts."} {
 		if strings.HasPrefix(key, p) {
 			return noSettingsPage
@@ -165,14 +160,12 @@ func settingPage(key string) int {
 	return tabData
 }
 
-// settingRow 一项设置：左边中文名和一行说明，右边值和来源。值已经翻成中文（api.Setting.Display）；
-// 没接上的项右边写"还没启用"，配置里写了的值放在下面一行小字。键名和完整路径只在打开"显示配置键名和来源"时出现。
+// settingRow 渲染一项只读/诊断后台配置项，统一走 winshell.Kit 的 settingRowKit。
 func (a *app) settingRow(c *ui.Context, it api.Result[api.Setting]) {
-	t := c.Theme()
 	s := it.Value
 	name := s.Name
 	if name == "" {
-		name = s.Key // 表里漏了的键（测试会拦）也不让标题空着
+		name = s.Key
 	}
 	value, note, source := "", "", ""
 	switch it.State {
@@ -198,50 +191,17 @@ func (a *app) settingRow(c *ui.Context, it api.Result[api.Setting]) {
 			note = it.Err.Error()
 		}
 	}
-	if k := a.settingsKit(); k != nil {
-		a.settingRowKit(c, k, it, name, value, note, source)
-		return
-	}
-	ui.Row(c).FillWidth().Gap(t.Space(4)).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.5)).Children(func() {
-			ui.Text(c, name).FontWeight(500)
-			if s.Help != "" {
-				kit.Muted(c, s.Help)
-			}
-			if a.realDetail {
-				detail := s.Key
-				if path := s.SourcePath(); path != "" {
-					detail += " · " + path
-				}
-				typography.Caption(c, detail).Selectable()
-			}
-		})
-		ui.Column(c).MaxWidth(t.Space(50)).Gap(t.Space(0.5)).AlignItems(ui.End).Children(func() {
-			v := ui.Text(c, value).Selectable()
-			if it.State != api.Ready {
-				v.TextColor(t.TextMuted)
-			}
-			if note != "" {
-				typography.Caption(c, note)
-			}
-			if source != "" {
-				cap := typography.Caption(c, source)
-				if path := s.SourcePath(); path != "" {
-					cap.Tooltip("写在这个配置文件里\n" + path)
-				}
-			}
-		})
-	})
+	a.settingRowKit(c, a.kit(c), it, name, value, note, source)
 }
 
 // ───────────── 环境 ─────────────
 
 // envGroup 是运行页“状态”里的“环境”一组（规格-环境自检 设计第 5 条）：只列不是正常的项，
-// 下一步和影响折叠在各自那一行下面；全是正常时就一行。快照由宿主生成、随宿主状态带过来，这里只读。
+// 下一步和影响折叠在各自那一行下面；全是正常时就一行。
 func (a *app) envGroup(c *ui.Context, snap envcheck.Snapshot) {
-	group(c, "环境", "命令行：sumika-ctl doctor", func() {
+	a.statusGroup(c, "环境", "命令行：sumika-ctl doctor", func() {
 		if len(snap.Items) == 0 {
-			row(c, "环境检查还没跑完", "", func() {})
+			a.statusRow(c, "环境检查还没跑完", "", nil)
 			return
 		}
 		problems := 0
@@ -253,17 +213,15 @@ func (a *app) envGroup(c *ui.Context, snap envcheck.Snapshot) {
 			a.envItem(c, it)
 		}
 		if problems == 0 {
-			row(c, fmt.Sprintf("环境检查都正常（%d 项）", len(snap.Items)), "", func() {})
+			a.statusRow(c, fmt.Sprintf("环境检查都正常（%d 项）", len(snap.Items)), "", nil)
 		}
 	})
 }
 
-// envListed 决定清单项在界面上出不出现：正常和不适用都不列（规格：不适用也不列）。
 func envListed(s envcheck.State) bool {
 	return s == envcheck.Bad || s == envcheck.Warn || s == envcheck.Unknown
 }
 
-// envStateName 是状态标记的字。
 func envStateName(s envcheck.State) string {
 	switch s {
 	case envcheck.Bad:
@@ -276,7 +234,6 @@ func envStateName(s envcheck.State) string {
 	return ""
 }
 
-// envStateInk 用现有语义色：有问题用危险色，要注意用提醒色，不知道用弱一档。
 func envStateInk(c *ui.Context, s envcheck.State) ui.Color {
 	t := c.Theme()
 	switch s {
@@ -288,56 +245,56 @@ func envStateInk(c *ui.Context, s envcheck.State) ui.Color {
 	return t.TextMuted
 }
 
-// envItem 是一项：一行状态标记、名字和详情（详情一行，放不下截断，悬停看全）；点开看下一步、影响和没找到的子项。
+// envItem 是一项：一行状态标记、名字和详情；点开通过 winshell.Kit.Disclose 展开下一步、影响和没找到的子项。
 func (a *app) envItem(c *ui.Context, it envcheck.Item) {
 	t := c.Theme()
+	k := a.kit(c)
 	if a.envOpen == nil {
 		a.envOpen = map[string]bool{}
 	}
 	open := a.envOpen[it.ID]
 	subs := envSubProblems(it.Sub)
 	more := it.Next != "" || it.Affects != "" || len(subs) > 0
-	e := ui.ButtonBase(c.Key("env-"+it.ID)).Label(it.Name).FillWidth().MinHeight(t.Space(6)).Gap(t.Space(2)).AlignItems(ui.Center).Padding(t.Space(0.5), t.Space(2)).Radius(t.Space(1))
+	e := ui.ButtonBase(c.Key("env-"+it.ID)).Label(it.Name).FillWidth().MinHeight(t.Space(6)).Gap(k.G.SpaceSmall).AlignItems(ui.Center).Padding(k.G.SpaceMicro, k.G.SpaceSmall).Radius(k.G.RadiusControl)
 	if more {
 		if e.Pressed() {
-			e.Background(t.SurfacePressed)
+			e.Background(k.P.Press)
 		} else if e.Hovered() {
-			e.Background(t.SurfaceHover)
+			e.Background(k.P.Hover)
 		}
 		e.OnClick(func() { a.envOpen[it.ID] = !open })
 	}
 	e.Children(func() {
-		ui.Text(c.Key("state"), envStateName(it.State)).FontSize(t.Rem(0.85)).FixedLineHeight(t.Rem(1)).TextColor(envStateInk(c, it.State)).SingleLine().Shrink(0)
-		ui.Text(c.Key("name"), it.Name).FontWeight(500).SingleLine().Shrink(0)
-		ui.Text(c.Key("detail"), it.Detail).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0).Tooltip(it.Detail)
+		ui.Text(c.Key("state"), envStateName(it.State)).FontSize(k.G.MetaSize).FixedLineHeight(k.G.MetaLine).TextColor(envStateInk(c, it.State)).SingleLine().Shrink(0)
+		ui.Text(c.Key("name"), it.Name).FontWeight(k.G.MediumWeight).TextColor(k.P.Ink).SingleLine().Shrink(0)
+		ui.Text(c.Key("detail"), it.Detail).TextColor(k.P.Muted).SingleLine().Grow(1).MinWidth(0).Tooltip(it.Detail)
 		if more {
 			deg := float32(0)
 			if open {
 				deg = 90
 			}
-			ui.Icon(c.Key("chevron"), winshell.IconRight).Size(t.Rem(1), t.Rem(1)).Shrink(0).TextColor(t.TextMuted).Rotate(deg)
+			ui.Icon(c.Key("chevron"), winshell.IconRight).Size(k.G.IconSmall, k.G.IconSmall).Shrink(0).TextColor(k.P.Muted).Rotate(deg)
 		}
 	})
-	layout.Collapse(c, open, func() {
-		ui.Column(c.Key("more")).Gap(t.Space(1)).Padding(t.Space(1), 0, t.Space(1), t.Space(4)).Children(func() {
+	k.Disclose(c, "env-more-"+it.ID, open, 0, func() {
+		ui.Column(c.Key("more")).Gap(k.G.SpaceTight).Padding(k.G.SpaceTight, 0, k.G.SpaceTight, k.G.SpacePanel).Children(func() {
 			if it.Next != "" {
-				ui.Text(c, "下一步："+it.Next).Wrap()
+				ui.Text(c, "下一步："+it.Next).TextColor(k.P.Ink).Wrap()
 			}
 			if it.Affects != "" {
-				ui.Text(c, "影响："+it.Affects).TextColor(t.TextMuted).Wrap()
+				ui.Text(c, "影响："+it.Affects).TextColor(k.P.Muted).Wrap()
 			}
 			for _, sub := range subs {
-				ui.Row(c.Key("sub-" + sub.Name)).FillWidth().MinHeight(t.Space(5)).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-					ui.Text(c.Key("state"), envStateName(sub.State)).FontSize(t.Rem(0.85)).FixedLineHeight(t.Rem(1)).TextColor(envStateInk(c, sub.State)).Shrink(0)
-					ui.Text(c.Key("name"), sub.Name).FontWeight(500).SingleLine().Shrink(0)
-					ui.Text(c.Key("detail"), sub.Detail).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0).Tooltip(sub.Detail)
+				ui.Row(c.Key("sub-" + sub.Name)).FillWidth().MinHeight(t.Space(5)).Gap(k.G.SpaceSmall).AlignItems(ui.Center).Children(func() {
+					ui.Text(c.Key("state"), envStateName(sub.State)).FontSize(k.G.MetaSize).FixedLineHeight(k.G.MetaLine).TextColor(envStateInk(c, sub.State)).Shrink(0)
+					ui.Text(c.Key("name"), sub.Name).FontWeight(k.G.MediumWeight).TextColor(k.P.Ink).SingleLine().Shrink(0)
+					ui.Text(c.Key("detail"), sub.Detail).TextColor(k.P.Muted).SingleLine().Grow(1).MinWidth(0).Tooltip(sub.Detail)
 				})
 			}
 		})
 	})
 }
 
-// envSubProblems 只留不是正常的子项：外部程序展开后不列找到的那些。
 func envSubProblems(subs []envcheck.SubItem) []envcheck.SubItem {
 	var out []envcheck.SubItem
 	for _, sub := range subs {

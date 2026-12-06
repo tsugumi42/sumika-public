@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ELY-Open-Source/CrychicUI/display"
 	"github.com/egoist/mygo/ui"
 
 	"sumika-native/internal/ctlproto"
@@ -584,10 +583,10 @@ func (a *app) qualityRecent(c *ui.Context, rep ctlproto.QualityReport) {
 }
 
 func (a *app) qualityFailureDetail(c *ui.Context, f ctlproto.QualityFailure) {
-	items := []display.KeyValuePair{{Key: "结果", Value: f.Outcome}, {Key: "原因", Value: f.Class}}
+	items := []winshell.KeyValue{{Key: "结果", Value: f.Outcome}, {Key: "原因", Value: f.Class}}
 	add := func(k, v string) {
 		if v != "" {
-			items = append(items, display.KeyValuePair{Key: k, Value: v})
+			items = append(items, winshell.KeyValue{Key: k, Value: v})
 		}
 	}
 	add("说明", f.Summary)

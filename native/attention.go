@@ -68,9 +68,7 @@ func (a *app) gotoConversation(conv string) {
 	} else {
 		a.rail = 1
 	}
-	if a.workbenchEnabled() {
-		a.workbench.shell.st.OpenChat() // 窄窗口时聊天区是叠在列表上的，要翻出来
-	}
+	a.workbench.shell.st.OpenChat() // 窄窗口时聊天区是叠在列表上的，要翻出来
 	if a.sel == conv {
 		a.list.ScrollToEnd()
 		return

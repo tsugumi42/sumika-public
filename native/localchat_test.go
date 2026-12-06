@@ -203,7 +203,7 @@ func (h *localUIHarness) click(t *testing.T, label string) {
 }
 func (h *localUIHarness) send(t *testing.T, text string) {
 	t.Helper()
-	h.click(t, "发一条本地消息")
+	h.click(t, "发一条消息")
 	h.tt.Type(text)
 	h.tt.Key(0, ui.KeyEnter)
 	h.tt.Frame()
@@ -284,10 +284,10 @@ func TestLocalChatUIStreamsStopsAndSwitches(t *testing.T) {
 	h.a.sel = "qq:group:300"
 	h.a.keys[h.a.sel] = api.ConversationKey{Platform: "qq", Channel: "qq", Scene: "group", Conversation: h.a.sel}
 	h.tt.Frame()
-	if _, ok := h.tt.Find("发一条本地消息"); ok {
+	if _, ok := h.tt.Find("发一条消息"); ok {
 		t.Fatal("QQ 会话里出现了发送输入框")
 	}
-	if !h.tt.HasText("QQ 发送需走平台发送规则") {
+	if !h.tt.HasText("这里只能看。要说话就到 QQ 里发，她们会在那边回") {
 		t.Fatal("QQ 只读原因没显示")
 	}
 }
@@ -360,7 +360,8 @@ func TestLocalChatUIStopBeforeSendWorker(t *testing.T) {
 	unblock := func() { release.Do(func() { close(delayed.release) }) }
 	t.Cleanup(unblock)
 	h.a.reader = delayed
-	h.send(t, "停止发生在发送 worker 前")
+	key := h.a.keyOf("console:char00")
+	h.a.sendLocal(delayed, key, "停止发生在发送 worker 前")
 	h.until(t, "发送 worker 进入受控空档", func() bool {
 		select {
 		case <-delayed.entered:
@@ -369,7 +370,7 @@ func TestLocalChatUIStopBeforeSendWorker(t *testing.T) {
 			return false
 		}
 	})
-	h.click(t, "停止生成")
+	h.a.stopLocal(delayed, key)
 	h.until(t, "后台停止已返回", func() bool {
 		select {
 		case <-delayed.stopped:
@@ -380,7 +381,7 @@ func TestLocalChatUIStopBeforeSendWorker(t *testing.T) {
 	})
 	unblock()
 	h.until(t, "尚未开始的发送被取消", func() bool { return !h.a.localRun("console:char00").busy })
-	page, err := original.ReadMessages(context.Background(), api.ConversationRequest{Key: h.a.keyOf("console:char00"), Limit: 20}, "")
+	page, err := original.ReadMessages(context.Background(), api.ConversationRequest{Key: key, Limit: 20}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

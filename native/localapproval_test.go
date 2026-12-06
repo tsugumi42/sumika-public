@@ -15,6 +15,7 @@ import (
 type failFirstApproval struct {
 	api.Reader
 	api.LocalChat
+	api.LocalInputs
 	calls int
 }
 
@@ -35,11 +36,11 @@ func TestLocalApprovalFailureDetailsAndRetry(t *testing.T) {
 	}
 	h := newLocalUI(t, llmtest.Script{Replies: []llmtest.Reply{llmtest.Call("retry-write", "write", string(args)), llmtest.Text("编造的重试完成")}}, nil, 0)
 	target := filepath.Join(h.workdir, name)
-	writer := &failFirstApproval{Reader: h.a.reader, LocalChat: h.a.reader.(api.LocalChat)}
+	writer := &failFirstApproval{Reader: h.a.reader, LocalChat: h.a.reader.(api.LocalChat), LocalInputs: h.a.reader.(api.LocalInputs)}
 	h.a.reader = writer
 	h.send(t, "编造的审批请求")
 	h.until(t, "出现审批", func() bool { return h.tt.HasText("允许一次") })
-	h.click(t, "审批详情")
+	h.click(t, "查看详情")
 	h.until(t, "详情展开", func() bool {
 		for _, state := range h.a.approvalState {
 			if state.detail {

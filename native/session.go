@@ -11,7 +11,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/tsugumi42/MewTypeUI/layout"
 	"sumika-native/internal/api"
 	"sumika-native/internal/chatui"
 )
@@ -48,7 +47,6 @@ func (a *app) titleFor(id string) string {
 
 // open 换到一个会话并订阅它
 func (a *app) open(id string) {
-	a.pn.layout.Active = layout.Chat
 	if a.sel == id || a.reader == nil {
 		return
 	}
@@ -76,7 +74,6 @@ func (a *app) switchTo(id string) {
 	a.chatMD = nil
 	a.gen++
 	a.firstDone = false
-	a.arr.reset()
 	// 新会话重新算标到哪了（off 是数据源的事，不动）
 	a.rm.at, a.rm.busy = 0, false
 	a.fs().clearMissing()  // 确认没有的小黄脸图，换了会话再取一次
@@ -247,7 +244,6 @@ func mergeLive(have, got []*msg) ([]*msg, int) {
 		if i, ok := at[m.id]; ok {
 			if old := have[i]; m.version > old.version {
 				m.live = old.live
-				m.markdown = old.markdown
 				m.entered, m.noEnter, m.listKey, m.procRow = old.entered, old.noEnter, old.listKey, old.procRow
 				have[i] = m
 			}

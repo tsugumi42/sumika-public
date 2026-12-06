@@ -1,9 +1,6 @@
 package main
 
 import (
-	"strings"
-
-	"github.com/egoist/mygo/ui"
 	"sumika-native/internal/linkreader"
 	"sumika-native/internal/segview"
 )
@@ -50,39 +47,4 @@ func clipURL(raw string) string {
 		return string(rs[:200]) + "…"
 	}
 	return raw
-}
-
-func (a *app) linkMenu(c *ui.Context, root ui.Element, links []segview.LinkRef, edit func(*ui.Menu)) {
-	if len(links) == 0 {
-		if edit != nil {
-			root.ContextMenu(edit)
-		}
-		return
-	}
-	services := c.Services()
-	root.PopoverMenu(func(m *ui.Menu) {
-		labels := []string{"复制链接", "复制干净链接"}
-		if len(links) > 1 {
-			labels = []string{"复制所有链接", "复制所有干净链接"}
-		}
-		for i, label := range labels {
-			if m.Item(label).Chosen() {
-				values := make([]string, len(links))
-				for j, l := range links {
-					values[j] = l.Open
-					if i == 1 {
-						values[j] = l.Clean
-					}
-				}
-				services.WriteClipboard(strings.Join(values, "\n"))
-				playFeedback(feedbackSelect)
-			}
-		}
-		m.Separator()
-		if edit != nil {
-			edit(m)
-		} else {
-			m.EditItems()
-		}
-	})
 }

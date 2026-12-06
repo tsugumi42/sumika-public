@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/tsugumi42/MewTypeUI/theme"
 	// Steam 创意工坊等站的封面是 WebP，常是 VP8X 扩展格式（x/image/webp 只认基础格式，会报 invalid format）；
 	// 这个纯 Go 解码器认全部 WebP（含动图，取第一帧），导入后 image.Decode 才认。根包的动图解码也用它。
 	_ "github.com/gen2brain/vpx/webp"
@@ -36,6 +35,16 @@ const (
 	TweetMinMaxHeight = 480
 )
 const maxEncoded = 2_000_000
+
+// 通用链接卡片的浅色底板配色与默认字体（沿用原有纯白浅色卡片样式）。
+var (
+	cardBackground = ui.RGB(255, 255, 255)
+	cardSurface    = ui.RGB(255, 255, 255)
+	cardText       = ui.RGB(0, 0, 0)
+	cardTextMuted  = ui.RGB(153, 153, 153)
+)
+
+const cardDefaultFont = ""
 
 // Data 中的文字须由宿主先检查；封面是完成解码的位图，绘制不做 I/O。
 type Data struct {
@@ -168,7 +177,7 @@ func (r *Renderer) RenderTweet(ctx context.Context, t Tweet) (Output, error) {
 // renderTweet 在 worker 里跑：字体第一次用时加载，加载问题和缺字写日志
 func (r *Renderer) renderTweet(t Tweet) (Output, error) {
 	if r.fonts == nil {
-		r.fonts = loadFonts(r.opt, r.opt.register, theme.Light().Typography().Font())
+		r.fonts = loadFonts(r.opt, r.opt.register, cardDefaultFont)
 		for _, s := range r.fonts.issues {
 			r.logf("推特卡片：%s", s)
 		}
@@ -239,23 +248,20 @@ func DecodeCoverReader(r io.ReadSeeker) (*ui.Bitmap, error) {
 func render(d Data) (Output, error) {
 	var out Output
 	var layoutErr error
-	t := theme.Light()
 	h := 0
-	var bg ui.Color
+	bg := cardBackground
 	img := ui.Render(func(c *ui.Context) {
-		theme.Apply(c, t)
-		bg = c.Theme().Background
 		c.Root().Background(ui.Transparent) // 根节点默认铺主题底色（不透明），文字落在上面会按子像素画
 		out.Layout = out.Layout[:0]
 		y := 24
 		// 不给整张画布铺不透明底：文字落在不透明背景上会按子像素（LCD）抗锯齿画，一像素宽的竖线和字边带红蓝彩边（新 B-3）。
 		// 先画在透明画布上（灰度抗锯齿），出图前再合到背景色上（render 末尾）。
 		if d.Cover != nil || d.CoverIssue != "" {
-			ui.Box(c).Absolute().Left(24).Top(float32(y)).Size(672, 378).Background(c.Theme().Surface).Radius(16).Clip().Children(func() {
+			ui.Box(c).Absolute().Left(24).Top(float32(y)).Size(672, 378).Background(cardSurface).Radius(16).Clip().Children(func() {
 				if d.Cover != nil {
 					ui.Image(c, d.Cover).Fill().Fit(ui.Contain)
 				} else {
-					ui.Text(c, "封面不可用").FontSize(24).TextColor(c.Theme().TextMuted)
+					ui.Text(c, "封面不可用").FontSize(24).TextColor(cardTextMuted)
 				}
 			})
 			out.Layout = append(out.Layout, FieldLayout{Name: "cover", X: 24, Y: y, W: 672, H: 378})
@@ -265,9 +271,9 @@ func render(d Data) (Output, error) {
 			if strings.TrimSpace(text) == "" {
 				return // 没有的字段不占一行（以前卡片下面空出一块，Steam、Spotify、TikTok 样张）
 			}
-			_, measured := c.MeasureText(672, ui.Span{Text: text, Font: t.Typography().Font(), Size: size})
+			_, measured := c.MeasureText(672, ui.Span{Text: text, Font: cardDefaultFont, Size: size})
 			// 只用实际字体度量确定行数；固定行高与绘制使用同一字阶。
-			_, one := c.MeasureText(0, ui.Span{Text: "国Ag", Font: t.Typography().Font(), Size: size})
+			_, one := c.MeasureText(0, ui.Span{Text: "国Ag", Font: cardDefaultFont, Size: size})
 			n := max(1, int(math.Ceil(float64(measured/max(one, 1)))))
 			if limit > 0 {
 				n = min(n, limit)
@@ -277,7 +283,7 @@ func render(d Data) (Output, error) {
 				layoutErr = errors.New("卡片关键数据无法在960像素内排完")
 				return
 			}
-			ui.Text(c, text).Absolute().Left(24).Top(float32(y)).Size(672, float32(height)).Font(t.Typography().Font()).FontSize(size).FixedLineHeight(line).MaxLines(n).TextColor(c.Theme().Text)
+			ui.Text(c, text).Absolute().Left(24).Top(float32(y)).Size(672, float32(height)).Font(cardDefaultFont).FontSize(size).FixedLineHeight(line).MaxLines(n).TextColor(cardText)
 			out.Layout = append(out.Layout, FieldLayout{Name: name, Text: text, X: 24, Y: y, W: 672, H: height})
 			y += height + gap
 		}

@@ -1,6 +1,6 @@
 package main
 
-// 模型页照 MewTypeUI gallery/settings.go：宿主持有配置，组件只负责交互。
+// 模型设置页：宿主持有配置，统一走 winshell.Kit 控件。
 import (
 	"errors"
 	"fmt"
@@ -9,9 +9,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/tsugumi42/MewTypeUI/overlay"
-	"github.com/tsugumi42/MewTypeUI/settings"
-	"github.com/tsugumi42/MewTypeUI/theme"
 	"sumika-native/internal/api"
 	"sumika-native/internal/config"
 	"sumika-native/internal/loadstate"
@@ -22,7 +19,7 @@ import (
 type modelTarget struct {
 	field     config.ModelField
 	character string
-	// model 只给"模型的窗口和单次输出"那一节用：被查看或覆盖的模型 ID
+	// model 只给“模型的窗口和单次输出”那一节用：被查看或覆盖的模型 ID
 	model string
 }
 
@@ -30,6 +27,10 @@ type modelTarget struct {
 type modelPickerState struct {
 	open  bool
 	query string
+}
+
+type modelThinkingOption struct {
+	ID, Title string
 }
 
 type modelPageState struct {
@@ -42,16 +43,8 @@ type modelPageState struct {
 	pending               modelTarget
 	notes                 map[modelTarget]string
 	loadError             string
-	items                 []settings.ChoiceItem
-	chooser               settings.ChooseState
-	choices               []settings.ChoiceItem
-	target                modelTarget
-	title, selected       string
-	number                settings.NumberState
-	numberBox             overlay.BoxState
-	numberError           string
 	limitOpen             map[string]bool // “模型的上下文和输出”里展开了哪几个模型（按模型 ID）
-	advancedOpen          bool            // 新界面“进阶：上下文阈值与模型参数覆盖”折叠区
+	advancedOpen          bool            // “进阶：上下文阈值与模型参数覆盖”折叠区
 }
 
 // 所有读写共用一个在途槽；保存版本来自最后一次接受的视图，不让并发写互相冲突。
@@ -85,7 +78,7 @@ func (a *app) modelJob(target modelTarget, change *api.ModelSettingsChange, refr
 			}
 			s := &a.models
 			s.busy = false
-			defer func() { // 页面手里有数据就算读到了，没有才算没读成
+			defer func() {
 				if s.loaded {
 					s.load.Succeed()
 				} else {
@@ -112,18 +105,14 @@ func (a *app) modelJob(target modelTarget, change *api.ModelSettingsChange, refr
 		})
 	}()
 }
+
 func (s *modelPageState) accept(v api.ModelSettingsView) {
 	s.view, s.loaded = v, true
 	if s.notes == nil {
 		s.notes = map[modelTarget]string{}
 	}
-	s.items = nil
-	for _, g := range v.Groups {
-		for _, m := range g.Models {
-			s.items = append(s.items, settings.ChoiceItem{ID: m.ID, Title: m.Name, Subtitle: m.Subtitle, GroupID: g.Provider, GroupTitle: g.Provider})
-		}
-	}
 }
+
 func (a *app) enterModels() {
 	s := &a.models
 	if s.entered {
@@ -145,11 +134,12 @@ func (a *app) enterModels() {
 	}
 	a.modelJob(modelTarget{}, nil, false)
 }
+
 func (s *modelPageState) leave() {
 	s.entered = false
 	s.load.Cancel()
-	s.chooser.Open, s.numberBox.Open = false, false
 }
+
 func (s *modelPageState) name(id string) string {
 	if id == "" {
 		return "还没有选择"
@@ -161,6 +151,7 @@ func (s *modelPageState) name(id string) string {
 	}
 	return id
 }
+
 func (s *modelPageState) readOnly(key string) api.ModelReadOnly {
 	for _, r := range s.view.ReadOnly {
 		if r.Key == key {
@@ -169,6 +160,7 @@ func (s *modelPageState) readOnly(key string) api.ModelReadOnly {
 	}
 	return api.ModelReadOnly{}
 }
+
 func (s *modelPageState) value(target modelTarget, v api.ModelSettingsValues) string {
 	switch target.field {
 	case config.CharacterModel:
@@ -200,6 +192,7 @@ func (s *modelPageState) value(target modelTarget, v api.ModelSettingsValues) st
 	}
 	return ""
 }
+
 func (s *modelPageState) reason(target modelTarget) string {
 	v := s.view
 	if !v.RunningKnown {
@@ -246,27 +239,14 @@ func (s *modelPageState) reason(target modelTarget) string {
 	}
 	return ""
 }
+
 func (a *app) modelNote(c *ui.Context, text string, failure bool) {
 	if text == "" {
 		return
 	}
-	if k := a.settingsKit(); k != nil {
-		k.Note(c, text, failure)
-		return
-	}
-	m := theme.T(c).Metrics().Settings()
-	style := theme.T(c).Typography().Body()
-	ui.Row(c).FillWidth().Justify(ui.End).Padding(0, m.ButtonNoIconPaddingRight(), c.Theme().Space(0.5), m.ButtonNoIconPaddingLeft()).Children(func() {
-		// 状态和失败原因直接替换，避免文字过渡保留旧的加载提示。
-		e := ui.Text(c, text).Font(theme.T(c).Typography().Font()).FontSize(style.Size() * c.Preferences().TextScale).FontWeight(style.Weight()).TextColor(c.Theme().TextMuted).SingleLine().MinWidth(0)
-		if e.Truncated() {
-			e.Tooltip(text)
-		}
-		if failure {
-			e.TextColor(c.Theme().Danger)
-		}
-	})
+	a.kit(c).Note(c, text, failure)
 }
+
 func (a *app) modelRow(c *ui.Context, title, value string, target modelTarget, disabled bool, action func()) {
 	s := &a.models
 	lv := s.load.View(c.Now())
@@ -274,13 +254,14 @@ func (a *app) modelRow(c *ui.Context, title, value string, target modelTarget, d
 	if s.busy && s.pending == target && loadui.Visible(lv) {
 		value += " · 正在保存…"
 	}
-	a.settingsRow(c.Key(target), title, settings.ButtonOptions{Value: value, MutedValue: true, Arrow: true, Disabled: disabled || s.busy, OnActivate: action})
+	a.settingsRow(c.Key(target), title, settingsRowOptions{Value: value, MutedValue: true, Arrow: true, Disabled: disabled || s.busy, OnActivate: action})
 	if disabled {
 		a.modelNote(c, s.view.ModelsDisabledReason, false)
 	}
 	a.modelNote(c, s.reason(target), false)
 	a.modelNote(c, s.notes[target], true)
 }
+
 func (a *app) modelChoice(c *ui.Context, title string, target modelTarget) {
 	s := &a.models
 	id := s.value(target, s.view.Configured)
@@ -291,25 +272,11 @@ func (a *app) modelChoice(c *ui.Context, title string, target modelTarget) {
 	if id == "" && target.field == config.BackgroundModel {
 		value = "不设置"
 	}
-	if k := a.settingsKit(); k != nil && s.view.ModelsEditable {
-		a.modelPicker(c, k, title, value, target, id)
-		return
+	if s.view.ModelsEditable {
+		a.modelPicker(c, a.kit(c), title, value, target, id)
+	} else {
+		a.modelRow(c, title, value, target, true, nil)
 	}
-	a.modelRow(c, title, value, target, !s.view.ModelsEditable, func() {
-		s.target, s.title, s.selected = target, title, id
-		s.choices = s.items
-		if target.field != config.CharacterModel {
-			label := "不设置"
-			if target.field == config.CharacterBackground {
-				label = "跟全局"
-			}
-			s.choices = append([]settings.ChoiceItem{{ID: "@inherit", Title: label}}, s.items...)
-			if id == "" {
-				s.selected = "@inherit"
-			}
-		}
-		s.chooser.Show()
-	})
 	missing := id != "" && !s.view.ModelsReadAt.IsZero()
 	for _, m := range s.view.Models {
 		if m.ID == id {
@@ -322,7 +289,7 @@ func (a *app) modelChoice(c *ui.Context, title string, target modelTarget) {
 	}
 }
 
-// modelPicker 是新界面的选模型：一行里一个带搜索的分组下拉（主人 2026-11-09：不要整窗的单选列表）。
+// modelPicker 是选模型：一行里一个带搜索的分组下拉。
 func (a *app) modelPicker(c *ui.Context, k *winshell.Kit, title, value string, target modelTarget, id string) {
 	s := &a.models
 	if s.pickers == nil {
@@ -350,7 +317,9 @@ func (a *app) modelPicker(c *ui.Context, k *winshell.Kit, title, value string, t
 	}
 	items = append(items, s.modelMenuItems(id, pick)...)
 	key := fmt.Sprint("model-picker-", target.field, "-", target.character)
-	if s.busy && s.pending == target {
+	lv := s.load.View(c.Now())
+	loadui.Wake(c, lv)
+	if s.busy && s.pending == target && loadui.Visible(lv) {
 		value += " · 正在保存…"
 	}
 	k.Row(c, key+"-row", title, "", func() { k.Picker(c, key, title, value, &st.open, &st.query, "搜索名称或供应商", items) })
@@ -358,7 +327,7 @@ func (a *app) modelPicker(c *ui.Context, k *winshell.Kit, title, value string, t
 	a.modelNote(c, s.notes[target], true)
 }
 
-// modelMenuItems 是按供应商分组的模型菜单项；同一组里同名的（同一个模型的不同线路）带上 id 才分得清。输入框的模型胶囊也用它。
+// modelMenuItems 是按供应商分组的模型菜单项；同一组里同名的带上 id 才分得清。输入框的模型胶囊也用它。
 func (s *modelPageState) modelMenuItems(current string, pick func(id string) func()) []winshell.MenuItem {
 	names := map[string]int{}
 	for _, g := range s.view.Groups {
@@ -387,10 +356,13 @@ func (s *modelPageState) modelMenuItems(current string, pick func(id string) fun
 	return items
 }
 
-// modelThinkingStops 是按场合思考 7 档的离散滑块刻度。
 var modelThinkingStops = []float64{0, 1, 2, 3, 4, 5, 6}
 
-// modelThinkingSlider 是思考深度：7 档有序强度，用带刻度的行内吸附滑块（关 / 最低 / 低 / 中 / 高 / 很高 / 最高），一步直达不再弹下拉。
+var modelThinking = []modelThinkingOption{
+	{ID: "off", Title: "关"}, {ID: "minimal", Title: "最低"}, {ID: "low", Title: "低"}, {ID: "medium", Title: "中"}, {ID: "high", Title: "高"}, {ID: "xhigh", Title: "很高"}, {ID: "max", Title: "最高"},
+}
+
+// modelThinkingSlider 是思考深度：7 档有序强度，带刻度的行内吸附滑块。
 func (a *app) modelThinkingSlider(c *ui.Context, k *winshell.Kit, title string, target modelTarget, id string) {
 	s := &a.models
 	current := 0
@@ -423,60 +395,21 @@ func (a *app) modelThinkingSlider(c *ui.Context, k *winshell.Kit, title string, 
 	a.modelNote(c, s.notes[target], true)
 }
 
-var modelThinking = []settings.ChoiceItem{
-	{ID: "off", Title: "关"}, {ID: "minimal", Title: "最低"}, {ID: "low", Title: "低"}, {ID: "medium", Title: "中"}, {ID: "high", Title: "高"}, {ID: "xhigh", Title: "很高"}, {ID: "max", Title: "最高"},
-}
-
 func (a *app) modelThinkingRow(c *ui.Context, title string, field config.ModelField) {
 	s := &a.models
 	target := modelTarget{field: field}
 	id := s.value(target, s.view.Configured)
-	label := id
-	for _, level := range modelThinking {
-		if level.ID == id {
-			label = level.Title
-		}
-	}
-	if k := a.settingsKit(); k != nil {
-		a.modelThinkingSlider(c, k, title, target, id)
-		return
-	}
-	a.modelRow(c, title, label, target, false, func() {
-		s.target, s.title, s.selected, s.choices = target, title, id, modelThinking
-		s.chooser.Show()
-	})
+	a.modelThinkingSlider(c, a.kit(c), title, target, id)
 }
+
 func (a *app) modelNumberRow(c *ui.Context, title string, field config.ModelField) {
 	s := &a.models
 	target := modelTarget{field: field}
 	value := s.value(target, s.view.Configured)
-	if k := a.settingsKit(); k != nil { // 新界面：一行里直接加减，改完即存
-		a.modelNumberStepper(c, k, title, target, value)
-		return
-	}
-	shown := value
-	if field == config.ContextWindow && value == "0" {
-		shown = "跟模型" // 0 = 跟着模型的上下文长度（规格-模型设置页 3.1）
-	}
-	a.modelRow(c, title, shown, target, false, func() {
-		s.target, s.title, s.number.Text, s.numberError = target, title, value, ""
-		s.numberBox.Open = true
-	})
+	a.modelNumberStepper(c, a.kit(c), title, target, value)
 }
 
-// modelNumberSave 是旧界面数字框的“保存”：合法就关框并交给后台，不合法把原因写在框里。
-func (a *app) modelNumberSave(text string) {
-	s := &a.models
-	if msg := a.modelNumberApply(s.target, text); msg != "" {
-		s.numberError = msg
-		return
-	}
-	s.numberBox.Open = false
-}
-
-// modelNumberApply 校验一个数并交给后台保存，新旧界面共用。不合法就不写入，返回原因；合法返回空串。
-// 校验规矩不变：模型窗口、单次输出覆盖是 ≥ 0 的整数（窗口非 0 时至少 1000，0 去掉覆盖）；
-// 比例在 0.1 到 1 之间，开始压缩不能大于强制压缩；窗口 0 或 ≥ 1000，保留原文 ≥ 1000，预留 ≥ 0。
+// modelNumberApply 校验一个数并交给后台保存。不合法就不写入，返回原因；合法返回空串。
 func (a *app) modelNumberApply(target modelTarget, text string) string {
 	s := &a.models
 	ch := api.ModelSettingsChange{Field: target.field, Model: target.model}
@@ -500,7 +433,6 @@ func (a *app) modelNumberApply(target modelTarget, text string) string {
 			return "开始压缩的比例不能大于强制压缩的比例"
 		}
 		ch.Float = &n
-		// 两个比例互相限制：这一边改成功了，另一边留着的“不能大于/小于”说明就过时了
 		delete(s.notes, modelTarget{field: config.ContextSoftRatio})
 		delete(s.notes, modelTarget{field: config.ContextHardRatio})
 	} else {
@@ -515,7 +447,6 @@ func (a *app) modelNumberApply(target modelTarget, text string) string {
 	return ""
 }
 
-// modelNumberHint 是一项数字设置允许填什么，数字框下面和行下的拒绝说明共用。
 func modelNumberHint(target modelTarget) string {
 	switch {
 	case target.field == config.ContextSoftRatio || target.field == config.ContextHardRatio:
@@ -530,7 +461,6 @@ func modelNumberHint(target modelTarget) string {
 	return "请输入大于或等于 0 的整数"
 }
 
-// modelNumberSpec 是一项数字设置在加减框里的取值规则；比例按整数百分比显示（0.85 写 85%），percent 为真。
 func modelNumberSpec(field config.ModelField) (spec winshell.StepperSpec, percent bool) {
 	switch field {
 	case config.ContextWindow:
@@ -545,8 +475,6 @@ func modelNumberSpec(field config.ModelField) (spec winshell.StepperSpec, percen
 	return winshell.StepperSpec{Step: 1000, AllowZero: true}, false
 }
 
-// modelNumberStepper 是新界面的数字设置：一行里 [−] [数字] [+]，点一下或打完回车就存，不再弹窗。
-// 保存中加减钮灰掉（后台一次只收一个写）；不合法的值不写入，原因写在这一行下面。
 func (a *app) modelNumberStepper(c *ui.Context, k *winshell.Kit, title string, target modelTarget, value string) {
 	s := &a.models
 	spec, percent := modelNumberSpec(target.field)
@@ -574,61 +502,26 @@ func (a *app) modelNumberStepper(c *ui.Context, k *winshell.Kit, title string, t
 	a.modelSavingNote(c, target)
 }
 
-// modelSavingNote 在保存拖得久了才写“正在保存…”（保存得快就不插这一行，免得行跳）。
 func (a *app) modelSavingNote(c *ui.Context, target modelTarget) {
 	s := &a.models
 	if lv := s.load.View(c.Now()); s.busy && s.pending == target && loadui.Visible(lv) {
 		a.modelNote(c, "正在保存…", false)
 	}
 }
-func (a *app) modelDialogs(c *ui.Context) {
-	s := &a.models
-	settings.ChooseBox(c.Key("model-chooser"), &s.chooser, s.choices, s.selected, s.title, settings.ChooseOptions{
-		SearchLabel: "搜索模型", SearchPlaceholder: "搜索名称或能力", ClearLabel: "清空搜索", EmptyLabel: "没有匹配的选项", CloseLabel: "取消", Wide: true, WideText: true,
-		OnSelect: func(id string) {
-			if s.target.model != "" { // 模型窗口和单次输出那一节的菜单
-				s.chooser.Open = false
-				a.modelLimitPick(id)
-				return
-			}
-			if id == "@inherit" {
-				id = ""
-			}
-			s.chooser.Open = false
-			a.modelJob(s.target, &api.ModelSettingsChange{Field: s.target.field, Character: s.target.character, String: &id}, false)
-		},
-	})
-	field := s.target.field
-	ratio := field == config.ContextSoftRatio || field == config.ContextHardRatio
-	hint := modelNumberHint(s.target)
-	a.settingsBox(c, "model-number", &s.numberBox, s.title, overlay.BoxOptions{Actions: []overlay.BoxAction{{ID: "save", Label: "保存", Default: true, KeepOpen: true}, {ID: "cancel", Label: "取消"}}, OnAction: func(id string) {
-		if id == "save" {
-			a.modelNumberSave(s.number.Text)
-		}
-	}}, func() {
-		if ratio {
-			// NumberInput 只收整数，比例必须保留 config 允许的任意小数精度。
-			a.settingsField(c, "model-ratio-input", &s.number.Text, "编辑数值", func() { a.modelNumberSave(s.number.Text) })
-		} else {
-			a.settingsNumber(c, "model-number-input", &s.number, "编辑数值", 0, true, s.numberError != "", a.modelNumberSave)
-		}
-		a.modelNote(c, hint, false)
-		a.modelNote(c, s.numberError, true)
-	})
-}
+
 func (a *app) pageModelSettings(c *ui.Context) {
 	a.enterModels()
 	s := &a.models
 	ui.Column(c).FillWidth().MinWidth(0).Gap(0).Children(func() {
 		a.settingsHeading(c, "服务商")
 		address := s.readOnly("magpie.baseUrl").Value
-		a.settingsRow(c, "Magpie 地址", settings.ButtonOptions{Value: address, MutedValue: true, Disabled: true})
+		a.settingsRow(c, "Magpie 地址", settingsRowOptions{Value: address, MutedValue: true, Disabled: true})
 		lv := s.load.View(c.Now())
 		loadui.Wake(c, lv)
 		status := "还没有读取模型列表"
 		switch {
 		case s.busy && !s.loaded:
-			status = "\u3000" // 先留空，读得慢了才写提示：状态出现前后这一行不变
+			status = "\u3000"
 			if loadui.Visible(lv) {
 				status = "正在读取模型设置…"
 			}
@@ -639,8 +532,7 @@ func (a *app) pageModelSettings(c *ui.Context) {
 		case s.loaded && !s.view.ModelsEditable:
 			status = s.view.ModelsDisabledReason
 		}
-		// 状态放在"模型列表"这一行的右边，点这一行就是刷新（照 Telegram 设置行：右边是当前值）
-		a.settingsRow(c, "模型列表", settings.ButtonOptions{Value: status, MutedValue: true, Disabled: s.busy || s.writer == nil, OnActivate: func() { a.modelJob(modelTarget{}, nil, true) }})
+		a.settingsRow(c, "模型列表", settingsRowOptions{Value: status, MutedValue: true, Disabled: s.busy || s.writer == nil, OnActivate: func() { a.modelJob(modelTarget{}, nil, true) }})
 		if s.view.ModelsError != "" {
 			note := "连接失败：" + s.view.ModelsError
 			if !s.view.ModelsReadAt.IsZero() {
@@ -660,7 +552,7 @@ func (a *app) pageModelSettings(c *ui.Context) {
 			}
 			a.modelChoice(c, name+"的说话模型", modelTarget{field: config.CharacterModel, character: ch.ID})
 			a.modelChoice(c, name+"的后台模型", modelTarget{field: config.CharacterBackground, character: ch.ID})
-			a.settingsRow(c.Key("topic-"+ch.ID), name+"的话题模型", settings.ButtonOptions{Value: "话题还没做", MutedValue: true, Disabled: true})
+			a.settingsRow(c.Key("topic-"+ch.ID), name+"的话题模型", settingsRowOptions{Value: "话题还没做", MutedValue: true, Disabled: true})
 		}
 		a.settingsHeading(c, "后台任务")
 		a.modelChoice(c, "全局后台模型", modelTarget{field: config.BackgroundModel})
@@ -681,13 +573,12 @@ func (a *app) pageModelSettings(c *ui.Context) {
 		})
 		a.modelNote(c, s.reason(target), false)
 		a.modelNote(c, s.notes[target], true)
-		if lv := s.load.View(c.Now()); s.busy && s.pending == target && loadui.Visible(lv) { // 保存得快就不插这一行
+		if lv := s.load.View(c.Now()); s.busy && s.pending == target && loadui.Visible(lv) {
 			a.modelNote(c, "正在保存…", false)
 		}
-		a.settingsRow(c, "话题压缩门槛", settings.ButtonOptions{Value: "话题还没做", MutedValue: true, Disabled: true})
+		a.settingsRow(c, "话题压缩门槛", settingsRowOptions{Value: "话题还没做", MutedValue: true, Disabled: true})
 		a.modelLimitsSection(c)
 		a.settingsHeading(c, "识图")
-		a.settingsRow(c, "识图模型", settings.ButtonOptions{Value: "Go 还没做识图", MutedValue: true, Disabled: true})
+		a.settingsRow(c, "识图模型", settingsRowOptions{Value: "Go 还没做识图", MutedValue: true, Disabled: true})
 	})
-	a.modelDialogs(c)
 }

@@ -86,9 +86,6 @@ func TestWorkbenchModelNumbersSaveInline(t *testing.T) {
 			if ch.Field != tc.field || got != tc.want {
 				t.Fatalf("存的是 %v=%v，应是 %v=%v", ch.Field, got, tc.field, tc.want)
 			}
-			if h.a.models.numberBox.Open {
-				t.Fatal("不该再弹数字框")
-			}
 		})
 	}
 }

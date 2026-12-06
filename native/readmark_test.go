@@ -86,7 +86,7 @@ func newMarkEnv(t *testing.T, n, unread int) *markEnv {
 	a.list = a.newList()
 	a.rm.logf = func(format string, args ...any) { e.logs = append(e.logs, fmt.Sprintf(format, args...)) }
 	e.a = a
-	e.tt, _ = chatTester(a, 900, 700)
+	e.tt = testerOf(900, 700, a.workbenchChat)
 	return e
 }
 

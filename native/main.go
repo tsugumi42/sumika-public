@@ -1,4 +1,4 @@
-// Sumika 桌面入口（规格-界面接Go后台 1.1、第三节）：mygo 原生界面，聊天区使用 MewTypeUI，和 Go 后台在同一个进程里。
+// Sumika 桌面入口（规格-界面接Go后台 1.1、第三节）：mygo 原生界面，统一使用 winshell + chatui 工作台外壳，和 Go 后台在同一个进程里。
 // 四栏照 docs/信息架构.md「主窗口：四栏」：图标竖栏 → 会话列表 → 聊天窗口 → 右侧栏。
 // 默认只看历史（archive）：直接读 Go 的库，托盘里点"开始接收 QQ"才接收（ADR-209）；后台启动后本地私聊和群聊可发文字、停止，审批仅私聊，桌面外观可编辑。
 // -demo 显式选演示数据（mock.go，全是编的），标题写"演示数据"，单实例和数据都和正式的分开。
@@ -21,8 +21,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/tsugumi42/MewTypeUI/content"
-	"github.com/tsugumi42/MewTypeUI/dialogs"
 
 	"sumika-native/internal/api"
 	backend "sumika-native/internal/app"
@@ -83,7 +81,6 @@ type msg struct {
 	links       []segview.LinkRef
 	source      api.EventRef
 	forwardPath []string
-	markdown    map[[2]int]*content.MarkdownState // 跟消息而非虚拟行存活，流式替换继续沿用。
 	// 状态标记（bubble.go 的 notesOf）
 	unsent  string
 	aborted bool
@@ -109,10 +106,7 @@ type app struct {
 	moreConv bool // 会话还有没列出来的
 
 	rail           int       // 0 本地 1 QQ 2 记忆 3 运行 4 设置
-	pn             paneState // 会话列表和右侧栏的宽度、折叠（panes.go）
-	nav            dialogs.RailState
 	search         [2]string // 本地和 QQ 各留一份搜索词，切页不清空
-	dialogs        [2]conversationList
 	dialogRevision uint64
 	chars          []character
 	convs          []conv // QQ 群和私聊
@@ -145,7 +139,6 @@ type app struct {
 	speakers  map[string]bool // 在这个会话里说过话的角色 id：两个以上才在右边也写名字
 	list      ui.ListState
 	rowAt     int
-	avatarTop float32
 	downloads downloadStore
 	visFrame  uint64
 	visFirst  int
@@ -161,13 +154,11 @@ type app struct {
 	flashID   string    // 跳过去闪一下的那一行；flashAt 是它第一次构建的时刻
 	flashAt   time.Time
 
-	arr       arrivals
 	firstDone bool // 这个会话的第一份快照到了：之后的快照按"实时到"并进来
 	demoSeq   int64
 
 	input         string
 	demo          int
-	tab           int
 	localRuns     map[string]*localRun
 	stepOpen      map[string]*bool            // 过程气泡每一段的展开状态
 	composers     map[string]*chatui.Composer // 新界面每个会话一份输入区草稿
@@ -208,27 +199,22 @@ type app struct {
 	viewCancel context.CancelFunc // 概览订阅（换数据源时取消）
 	viewCtx    context.Context    // 当前数据源的寿命：小黄脸、图的后台活跟着它走
 	postFn     func(func())
-	savePanes  func(desksettings.Panes) // 把分栏的选择写进桌面设置（后台线程写）；设置读出来以后由外壳放进来，没有就不存
-	setBadge   func(int)                // 同步系统任务栏未读角标（mygo#2503）；未设或 App 未就绪时为空操作
+	setBadge   func(int) // 同步系统任务栏未读角标（mygo#2503）；未设或 App 未就绪时为空操作
 	badgeSet   bool
 	badgeCount int
 
 	faces     *faceStore
-	bodies    bodyStore
-	facesOnce sync.Once                    // boot 的后台线程和界面线程都会调 fs()，建一次
-	probe     func(name string) *ui.Handle // 只有测试设：见 row.go 的 probeOf
+	facesOnce sync.Once // boot 的后台线程和界面线程都会调 fs()，建一次
 
-	avatars        *avatarStore // 头像的存储（avatar.go），跟着数据源的寿命
-	rm             readMark     // 看了就标已读的状态（readmark.go）
-	imgs           *imageStore
-	forward        forwardViewState
-	imgFetch       func(ctx context.Context, ref api.MediaRef, tier int) ([]byte, error) // 测试里换掉取图的去处；不设走 reader
-	chatLightbox   chatLightbox                                                          // 新视图看大图；旧界面的灯箱仍挂在各自行上
-	mainView       string                                                                // legacy 或 workbench；空和 legacy 都是旧界面
-	winControls    *winshell.WindowControls                                              // 自己画的窗口按钮；Tester 没有真窗口时为 nil
-	mainViewLocked bool                                                                  // SUMIKA_MAIN_VIEW 只用于隔离演示，不写桌面设置
-	desktop        *desksettings.Store
-	workbench      workbenchState
+	avatars      *avatarStore // 头像的存储（avatar.go），跟着数据源的寿命
+	rm           readMark     // 看了就标已读的状态（readmark.go）
+	imgs         *imageStore
+	forward      forwardViewState
+	imgFetch     func(ctx context.Context, ref api.MediaRef, tier int) ([]byte, error) // 测试里换掉取图的去处；不设走 reader
+	chatLightbox chatLightbox                                                          // 窗口级看大图
+	winControls  *winshell.WindowControls                                              // 自己画的窗口按钮；Tester 没有真窗口时为 nil
+	desktop      *desksettings.Store
+	workbench    workbenchState
 }
 
 func main() {
@@ -275,11 +261,7 @@ func runMain() int {
 	mygo.App.SetPath(mygo.PathLogs, crashLogsDir(opt, demo))
 
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &app{ctx: ctx, cancel: cancel, auto: os.Getenv("SUMIKA_DEMO"), started: time.Now(), demoMode: demo, mainView: desksettings.MainViewWorkbench, recalled: map[string]bool{}, speakers: map[string]bool{}, keys: map[string]api.ConversationKey{}}
-	a.applyMainViewEnv()
-	if os.Getenv("SUMIKA_TAB") == "stats" {
-		a.tab = 2
-	}
+	a := &app{ctx: ctx, cancel: cancel, auto: os.Getenv("SUMIKA_DEMO"), started: time.Now(), demoMode: demo, recalled: map[string]bool{}, speakers: map[string]bool{}, keys: map[string]api.ConversationKey{}}
 	// 解码原图留下的空闲内存 Go 不急着还；软上限让它早点回收，空下来时每 20 秒还一次（2026-10-23 量的）
 	debug.SetMemoryLimit(512 << 20)
 	go func() {
@@ -349,7 +331,6 @@ func (a *app) attach(r api.Reader) {
 	a.sel, a.msgs, a.chars, a.convs, a.local, a.homes = "", nil, nil, nil, nil, nil
 	a.syncBadge()
 	a.dialogRevision++
-	a.dialogs = [2]conversationList{}
 	a.keys = map[string]api.ConversationKey{}
 	a.gen++
 	a.srcGen++

@@ -36,7 +36,6 @@ func (s *shell) initSettings() {
 	}
 	s.recvMu.Unlock()
 	s.settings.Store(st)
-	s.loadPanes(st)
 	s.loadAppearance(st)
 	s.loadMainView(st)
 }
@@ -151,16 +150,12 @@ func (s *shell) reportSettingsError(err error) {
 func (s *shell) loadAppearance(st *desksettings.Store) {
 	s.loadBundledFont()
 	settings, err := st.Appearance()
-	light, night, compileErr := settings.Compile()
-	if compileErr != nil {
-		panic(compileErr)
-	} // Store 已校验，默认预设也必须可编译。
-	upgraded := errors.Is(err, desksettings.ErrThemeUpgraded) || errors.Is(err, desksettings.ErrTextReset)
+	reset := errors.Is(err, desksettings.ErrTextReset)
 	if err != nil {
 		s.logf("读主题失败，使用默认：%v", err)
 	}
-	if upgraded {
-		// 旧格式只提醒这一次：换好的（默认配色 + 原来的模式）写回去，下次启动就不再报
+	if reset {
+		// 不合法的字号/字体已重置为默认：写回一次，下次启动不再重报。
 		if werr := st.SetAppearance(settings); werr != nil {
 			s.logf("存主题失败：%v", werr)
 		}
@@ -169,7 +164,7 @@ func (s *shell) loadAppearance(st *desksettings.Store) {
 		a := s.a
 		// 启动读取晚到时，用户已经改过的外观不能被旧快照覆盖。
 		if a.look.revision == 0 {
-			a.look.settings, a.look.light, a.look.night, a.look.current = settings, light, night, nil
+			a.look.settings, a.look.inited = settings, true
 			if err != nil {
 				a.look.notice = "读主题失败，已用默认：" + err.Error()
 			}

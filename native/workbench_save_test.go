@@ -90,8 +90,7 @@ func TestShellPanesLateLoadDoesNotOverwriteUserChange(t *testing.T) {
 	if err := st.SetShellPanes(desksettings.ShellPanes{ListRatio: 0.4}); err != nil {
 		t.Fatal(err)
 	}
-	a := shellApp()         // 桌面设置还没读回来：a.desktop 为空
-	a.mainViewLocked = true // 读盘不改主界面开关，继续画新界面
+	a := shellApp() // 桌面设置还没读回来：a.desktop 为空
 	a.postFn = func(f func()) { f() }
 	tt := shellTester(a, 2048, 1030)
 	w := &a.workbench.shell

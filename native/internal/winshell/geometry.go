@@ -1,6 +1,6 @@
 // Package winshell 是新界面的窗口外壳：导航、会话列表、标题栏、右侧栏、窄窗三层和抽屉。
 // 组件、令牌和几何都来自原型 cmd/sumika-proto（ADR-283～285），数据与动作全从参数进，不碰后台类型。
-// 依赖方向写死：只依赖 mygo 和 internal/chatui，不许依赖 MewTypeUI（archcheck 卡着）。
+// 依赖方向写死：只依赖 mygo 和 internal/chatui，不许依赖外部旧组件库（archcheck 卡着）。
 package winshell
 
 import (

@@ -53,14 +53,14 @@ func TestRealSettingsUnsupportedAndEmpty(t *testing.T) {
 		c.Memory.TopK = 12
 		c.Memory.Write.Places = []string{"owner-private", "platform-group"}
 	})
-	tt := testerOf(1300, 2400, func(c *ui.Context) { settingsApp(r, tabMemory).wbLegacySettings(c) }) // 记忆和学习页
+	tt := testerOf(1300, 2400, func(c *ui.Context) { settingsApp(r, tabMemory).wbSettingsPane(c) }) // 记忆和学习页
 	for _, want := range []string{"每次回话最多想起几条", "还没启用", "配置里写了：12 条", "你自己的 QQ 私聊、QQ 群", "没填", "Sumika 自带的本地模型"} {
 		if !tt.HasText(want) {
 			t.Errorf("记忆页缺 %q：%q", want, tt.Texts())
 		}
 	}
 	// embed.backend 以前落在"数据"页
-	if tt := testerOf(1300, 1400, func(c *ui.Context) { settingsApp(r, tabData).wbLegacySettings(c) }); tt.HasText("记忆检索用的向量后端") {
+	if tt := testerOf(1300, 1400, func(c *ui.Context) { settingsApp(r, tabData).wbSettingsPane(c) }); tt.HasText("记忆检索用的向量后端") {
 		t.Error("向量后端应该在记忆页，不在数据页")
 	}
 }
@@ -105,7 +105,7 @@ func TestRealSettingsFitWidth(t *testing.T) {
 				a := settingsApp(r, def.legacyTab)
 				a.realDetail = detail
 				a.workbench.shell.diagOpen = true
-				tt := testerOf(w, 4000, func(c *ui.Context) { a.wbLegacySettings(c) })
+				tt := testerOf(w, 4000, func(c *ui.Context) { a.wbSettingsPane(c) })
 				for _, it := range r.Value.Items.Items {
 					s := it.Value
 					if settingPage(s.Key) == noSettingsPage {

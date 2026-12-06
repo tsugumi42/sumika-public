@@ -10,11 +10,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ELY-Open-Source/CrychicUI/display"
 	"github.com/egoist/mygo/ui"
 
 	"sumika-native/internal/ctlproto"
 	"sumika-native/internal/loadui"
+	"sumika-native/internal/winshell"
 )
 
 // resourceForgetter 是读服务的可选能力：离开资源标签时丢掉采样的前值、放掉性能计数器句柄。
@@ -303,7 +303,7 @@ func (a *app) resourcesRuntime(c *ui.Context, rs ctlproto.RuntimeStats, narrow b
 	if rs.Other != nil {
 		other = fmtBytes(*rs.Other)
 	}
-	items := []display.KeyValuePair{
+	items := []winshell.KeyValue{
 		{Key: "运行时总量", Value: fmtBytes(rs.Total)},
 		{Key: "堆对象", Value: fmtBytes(rs.HeapObj)},
 		{Key: "栈", Value: fmtBytes(rs.Stacks)},

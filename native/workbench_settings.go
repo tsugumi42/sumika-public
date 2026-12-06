@@ -195,16 +195,16 @@ func (a *app) wbSettingsSpec(c *ui.Context, kit *winshell.Kit) *winshell.Setting
 	}
 }
 
-// wbLegacySettings 让旧界面外壳（MainViewLegacy）的“设置”入口也复用新界面的 7 分类设置面板，不再保留旧设置外壳。
-func (a *app) wbLegacySettings(c *ui.Context) {
-	kit := a.wbKit(a.look.dark, c.Theme().Font)
+// wbSettingsPane 以独立面板渲染 7 分类设置页（供独立视图测试复用）。
+func (a *app) wbSettingsPane(c *ui.Context) {
+	kit := a.wbKit(a.look.dark, a.lookFont())
 	c.SetTheme(&kit.Theme)
 	sp := a.wbSettingsSpec(c, kit)
 	_, h := c.Size()
 	if h <= 0 {
 		h = 900
 	}
-	kit.SettingsPane(c, "legacy-wb-settings", winshell.SettingsPaneSpec{
+	kit.SettingsPane(c, "wb-settings-pane", winshell.SettingsPaneSpec{
 		Categories: sp.Categories,
 		Selected:   sp.Selected,
 		OnSelect:   sp.OnSelect,
@@ -419,10 +419,7 @@ func (a *app) wbAppearance(c *ui.Context, kit *winshell.Kit) {
 // wbFontRow 是字体那一行：下拉，选项来自 fontChoices（文渊圆体、系统字体、本机装了的中文字体），当前字体不在里面也列出来。
 func (a *app) wbFontRow(c *ui.Context, kit *winshell.Kit) {
 	w := &a.workbench.shell
-	current := ""
-	if t := a.look.current; t != nil {
-		current = t.Typography().Font()
-	}
+	current := a.lookFont()
 	choices := fontChoices(current, fontInstalled)
 	labels := make([]string, len(choices))
 	idx := 0

@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/tsugumi42/MewTypeUI/settings"
 	"sumika-native/internal/api"
 	"sumika-native/internal/config"
 	"sumika-native/internal/linktemplate"
@@ -104,26 +103,14 @@ func (a *app) linkForwardPage(c *ui.Context, e config.LinkExpand) {
 	s := &a.linkSettings
 	f := &s.fwd
 	f.seed(e.Forward)
-	if k := a.settingsKit(); k != nil {
-		summary := "QQ 默认"
-		if e.Forward.NodeName != "" || e.Forward.Source != "" || len(e.Forward.News) > 0 || e.Forward.Summary != "" || e.Forward.Prompt != "" {
-			summary = "已自定义"
-		}
-		a.settingsHeading(c, "合并转发")
-		k.DisclosureRow(c, "fwd-card", "节点名和卡片文字", summary, f.open, false, func() { f.open = !f.open }, nil)
-	} else {
-		a.settingsHeading(c, "合并转发")
-		value := "展开"
-		if f.open {
-			value = "收起"
-		}
-		a.settingsRow(c.Key("fwd-card"), "节点名和卡片文字", settings.ButtonOptions{Value: value, Arrow: true, OnActivate: func() { f.open = !f.open }})
+	k := a.kit(c)
+	summary := "QQ 默认"
+	if e.Forward.NodeName != "" || e.Forward.Source != "" || len(e.Forward.News) > 0 || e.Forward.Summary != "" || e.Forward.Prompt != "" {
+		summary = "已自定义"
 	}
-	if k := a.settingsKit(); k != nil {
-		k.Disclose(c, "fwd-card-body", f.open, k.G.PaneInset, func() { a.linkForwardBody(c, f) }) // 展开收起：高度弹簧加淡变
-	} else if f.open {
-		a.linkForwardBody(c, f)
-	}
+	a.settingsHeading(c, "合并转发")
+	k.DisclosureRow(c, "fwd-card", "节点名和卡片文字", summary, f.open, false, func() { f.open = !f.open }, nil)
+	k.Disclose(c, "fwd-card-body", f.open, k.G.PaneInset, func() { a.linkForwardBody(c, f) })
 }
 
 // linkForwardBody 是“节点名和卡片文字”展开后的内容：说明、各个字段、插入占位符、预览、保存。
@@ -183,15 +170,9 @@ func (a *app) linkForwardCard(c *ui.Context, f *linkForwardState) {
 	if name == "" {
 		name = "她的 QQ 名字"
 	}
-	var line, ink, muted ui.Color
-	var pad, radius float32 = 12, 12
-	var bg ui.Color
-	if k := a.settingsKit(); k != nil {
-		line, ink, muted, bg = k.P.Line, k.P.Ink, k.P.Muted, k.P.Bubble
-		pad, radius = k.G.SpaceMedium, k.G.RadiusControl
-	} else {
-		line, ink, muted, bg = c.Theme().Border, c.Theme().Text, c.Theme().Text, c.Theme().Surface
-	}
+	k := a.kit(c)
+	line, ink, muted, bg := k.P.Line, k.P.Ink, k.P.Muted, k.P.Bubble
+	pad, radius := k.G.SpaceMedium, k.G.RadiusControl
 	ui.Column(c.Key("fwd-preview")).FillWidth().Padding(pad).Gap(6).Radius(radius).Background(bg).Border(1, line).Label("合并转发卡片预览").Children(func() {
 		title, _ := shown(0)
 		ui.Text(c.Key("fwd-pv-source"), title).TextColor(ink).Wrap()

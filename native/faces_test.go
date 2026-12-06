@@ -22,7 +22,6 @@ import (
 
 	"sumika-native/internal/api"
 	"sumika-native/internal/segview"
-	"sumika-native/internal/uitest"
 )
 
 // ───────────── 测试用的假网络和假的界面线程 ─────────────
@@ -211,11 +210,15 @@ func faceMsg(mine bool, id string, parts ...string) *msg {
 }
 
 func bubbleView(a *app, m *msg) func(c *ui.Context) {
+	if a.sel == "" {
+		a.sel = "qq:private:1"
+	}
+	if len(a.msgs) == 0 {
+		a.msgs = []*msg{m}
+	}
 	return func(c *ui.Context) {
-		page(c, func() {
-			a.envFor(c)
-			a.messageBody(c, m, true, true, time.Now())
-		})
+		a.applyLook(c)
+		a.workbenchChat(c)
 	}
 }
 
@@ -339,6 +342,7 @@ func TestFaceFetchOnceAnd404(t *testing.T) {
 	}
 	// 切会话：确认没有的清掉，用到时再取一次；有图的不重取
 	a.switchTo("qq:private:2")
+	a.msgs = []*msg{m}
 	tt.Frame()
 	a.fs().wg.Wait()
 	q.drain()
@@ -382,200 +386,6 @@ func TestFaceBadPNG(t *testing.T) {
 	}
 }
 
-// ───────────── T-face-size、T-dpi ─────────────
-
-func TestFaceSize(t *testing.T) {
-	t.Parallel()
-	for _, size := range []float32{12, 14, 16, 20.5} {
-		w, h := faceBox(size)
-		if w != size*1.375 || faceSize(size) != size*1.375 {
-			t.Fatalf("字号 %v：框宽 %v，脸边长 %v，应都是 %v", size, w, faceSize(size), size*1.375)
-		}
-		if h >= w || h <= 0 {
-			t.Fatalf("字号 %v：框高 %v 应比脸矮（脸往基线下沉）", size, h)
-		}
-		doc := inlineOf(segview.Block{Kind: segview.Inline, Runs: []segview.Run{{Text: "好"}, {Text: "[表情14]", Face: &segview.FaceRef{ID: "14"}}}}, size, nil, nil)
-		if len(doc.imgs) != 1 || doc.spans[1].ObjectWidth != size*1.375 {
-			t.Fatalf("字号 %v：span 的框宽 %v", size, doc.spans[1].ObjectWidth)
-		}
-		objs := ui.ShapeRichText(doc.spans, ui.Font{Size: size}, 300).Objects()
-		if len(objs) != 1 || objs[0].Rect.W != size*1.375 {
-			t.Fatalf("字号 %v：排出来的框 %+v", size, objs)
-		}
-	}
-}
-
-// 屏幕缩放比不改 DIP 排版：框的 DIP 尺寸不变，画出来的像素随比例变
-func TestFaceBoxIsDIPUnderScale(t *testing.T) {
-	n := &fakeNet{png: map[string][]byte{"14": facePNG(64, 64, red)}}
-	m := faceMsg(false, "a", "你好", "#14", "世界")
-	for _, scale := range []float32{1, 1.25, 2} {
-		a, q := faceApp(t, n, m)
-		a.fs().table = testTable
-		tt := ui.NewTester(bubbleView(a, m), 500, 300)
-		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-		tt.SetScale(scale)
-		tt.Frame()
-		a.fs().wg.Wait()
-		q.drain()
-		tt.Frame()
-		r := redBox(tt.Image())
-		wantPx := faceSize(14) * scale
-		if r.Dx() < int(wantPx)-2 || r.Dx() > int(wantPx)+2 || r.Dy() < int(wantPx)-2 || r.Dy() > int(wantPx)+2 {
-			t.Fatalf("缩放 %v：画出来 %dx%d 像素，应约 %.1f", scale, r.Dx(), r.Dy(), wantPx)
-		}
-	}
-}
-
-// redBox 图里纯红像素的外框
-func redBox(img *image.RGBA) image.Rectangle {
-	r := image.Rectangle{Min: image.Pt(1<<30, 1<<30)}
-	b := img.Bounds()
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			c := img.RGBAAt(x, y)
-			if c.R > 200 && c.G < 60 && c.B < 60 {
-				r.Min.X, r.Min.Y = min(r.Min.X, x), min(r.Min.Y, y)
-				r.Max.X, r.Max.Y = max(r.Max.X, x+1), max(r.Max.Y, y+1)
-			}
-		}
-	}
-	if r.Empty() {
-		return image.Rectangle{}
-	}
-	return r
-}
-
-// ───────────── 真实对象框与绘图 ─────────────
-
-const longFaceText = "今天天气很好，我们去公园散步，看到了很多鸫在树上唱歌，晚上想吃火锅还是烧烤，这个原型能不能用，要先看中文输入法和长列表顺不顺"
-
-// ───────────── 图画在框里 ─────────────
-
-// 红色的脸画在排版给出的框里；含脸的行不比没有脸的行高
-func TestFaceDrawnInsideBox(t *testing.T) {
-	uitest.RequireGlyphs(t)
-	n := &fakeNet{png: map[string][]byte{"14": facePNG(64, 64, red)}}
-	with := faceMsg(false, "a", "你好", "#14", "世界")
-	without := faceMsg(false, "b", "你好", "世界")
-	a, q := faceApp(t, n, with, without)
-	a.fs().table = testTable
-	var rcs []ui.Rect
-	var objs [][]ui.TextObject
-	drawCheck = func(rc ui.Rect, spans []ui.Span, o []ui.TextObject) {
-		rcs, objs = append(rcs[:0], rc), append(objs[:0], o)
-	}
-	defer func() { drawCheck = nil }()
-	tt := testerOf(500, 300, bubbleView(a, with))
-	a.fs().wg.Wait()
-	q.drain()
-	tt.Frame()
-	px := redBox(tt.Image())
-	if px.Empty() || len(objs) == 0 || len(objs[0]) != 1 {
-		t.Fatalf("没画出脸：红像素框 %v，框位置 %v", px, objs)
-	}
-	rc, o := rcs[0], objs[0][0].Rect
-	wantX, wantY := rc.X+o.X, rc.Y+o.Y
-	if d := float32(px.Min.X) - wantX; d < -1 || d > 1 {
-		t.Fatalf("脸的左边 %d，框在 %.1f", px.Min.X, wantX)
-	}
-	if d := float32(px.Min.Y) - wantY; d < -1 || d > 1 {
-		t.Fatalf("脸的上边 %d，框在 %.1f", px.Min.Y, wantY)
-	}
-	// 行高：有脸和没脸的一行一样高（脸往基线下沉，不撑高行）
-	_, lineWith := ui.ShapeRichText(inlineOf(with.blocks[0], 14, testTable, nil).spans, ui.Font{Size: 14}, 294).Size()
-	_, lineWithout := ui.ShapeRichText(inlineOf(without.blocks[0], 14, testTable, nil).spans, ui.Font{Size: 14}, 294).Size()
-	if lineWith != lineWithout {
-		t.Fatalf("含脸的一行 %.2f 高，没有脸的 %.2f", lineWith, lineWithout)
-	}
-}
-
-// 图没到时不画（框还在，行高不变），到了以后位置不跳
-func TestFaceBoxStaysWhenImageArrives(t *testing.T) {
-	n := &fakeNet{png: map[string][]byte{"14": facePNG(64, 64, red)}, gate: make(chan struct{})}
-	m := faceMsg(false, "a", "你好", "#14", "世界")
-	a, q := faceApp(t, n, m)
-	a.fs().table = testTable
-	var before, after image.Rectangle
-	var rcB, rcA ui.Rect
-	var oB, oA []ui.TextObject
-	drawCheck = func(rc ui.Rect, spans []ui.Span, o []ui.TextObject) { rcB, oB = rc, append([]ui.TextObject(nil), o...) }
-	tt := testerOf(500, 300, bubbleView(a, m))
-	tt.Frame()
-	before = redBox(tt.Image())
-	if !before.Empty() {
-		t.Fatal("图还没到就画了")
-	}
-	close(n.gate)
-	a.fs().wg.Wait()
-	q.drain()
-	drawCheck = func(rc ui.Rect, spans []ui.Span, o []ui.TextObject) { rcA, oA = rc, append([]ui.TextObject(nil), o...) }
-	defer func() { drawCheck = nil }()
-	tt.Frame()
-	after = redBox(tt.Image())
-	if after.Empty() {
-		t.Fatal("图到了以后没画")
-	}
-	if rcA != rcB || len(oA) != 1 || len(oB) != 1 || oA[0] != oB[0] {
-		t.Fatalf("图到了以后框跳了：%+v %+v → %+v %+v", rcB, oB, rcA, oA)
-	}
-}
-
-// ───────────── T-copy ─────────────
-
-func TestRestoreFaces(t *testing.T) {
-	t.Parallel()
-	const f = "￼"
-	copies := []string{"[微笑]", "[可爱]", "[骰子]"}
-	cases := []struct {
-		name       string
-		text       string
-		start, end int
-		want       string
-	}{
-		{"整段，两个脸", "你好" + f + "世界" + f + "再见", 0, 8, "你好[微笑]世界[可爱]再见"},
-		{"只选文字", "你好" + f + "世界" + f + "再见", 0, 2, "你好"},
-		{"只选一个脸", "你好" + f + "世界" + f + "再见", 2, 3, "[微笑]"},
-		{"选区不从头开始：前面的脸要先数过去", "你好" + f + "世界" + f + "再见", 3, 8, "世界[可爱]再见"},
-		{"选区从第二个脸开始", "你好" + f + "世界" + f + "再见", 5, 8, "[可爱]再见"},
-		{"连着三个脸", f + f + f, 0, 3, "[微笑][可爱][骰子]"},
-		{"连着三个脸，选中间一个", f + f + f, 1, 2, "[可爱]"},
-		{"脸比复制文字多：写 [表情]，不 panic", f + f + f + f, 0, 4, "[微笑][可爱][骰子][表情]"},
-		{"没有脸", "纯文字", 0, 3, "纯文字"},
-		{"空选区", "你好" + f, 1, 1, ""},
-		{"越界的选区被夹住", "你好" + f, -3, 99, "你好[微笑]"},
-		{"终点在起点前", "你好", 2, 1, ""},
-		{"一个字符占两个 UTF-16 单元也按字数", "😂" + f + "好", 1, 3, "[微笑]好"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := restoreFaces(c.text, c.start, c.end, copies); got != c.want {
-				t.Fatalf("得到 %q，想要 %q", got, c.want)
-			}
-		})
-	}
-}
-
-// 文字里自带的 U+FFFC 在进块时就去掉：不然数量和脸对不上，复制会错位
-func TestStrayObjectCharStripped(t *testing.T) {
-	t.Parallel()
-	bs := segview.BlocksOf(segmentViews(displaySegs(api.DisplaySegment{Kind: "text", Text: "a￼b"}, api.DisplaySegment{Kind: "face", Ref: "14"}, api.DisplaySegment{Kind: "text", Text: "c￼d"})))
-	if len(bs) != 1 || bs[0].Plain() != "ab[表情14]cd" {
-		t.Fatalf("得到 %v", descr(bs))
-	}
-	doc := inlineOf(bs[0], 14, testTable, nil)
-	n := 0
-	for _, sp := range doc.spans {
-		n += strings.Count(sp.Text, "￼")
-	}
-	if n != len(doc.imgs) || n != 1 {
-		t.Fatalf("U+FFFC 有 %d 个，脸 %d 个（应各 1）", n, len(doc.imgs))
-	}
-	if got := segview.TextBlocks("x￼y"); len(got) != 1 || got[0].Plain() != "xy" {
-		t.Fatalf("没有段的文字：%v", descr(got))
-	}
-}
-
 // 脸在块两头、连着、前后有空白：块修剪不丢脸
 func TestBlocksKeepFaces(t *testing.T) {
 	t.Parallel()
@@ -597,211 +407,6 @@ func TestMarkdownFacesNamed(t *testing.T) {
 	}
 	if got := plainNamed(b, nil); got != "看[表情14]和[表情900]" {
 		t.Fatalf("名字表没到：%q", got)
-	}
-}
-
-// 三层真的拖选 + Ctrl+C / 右键复制：脸还原成 [名字]，不能有 U+FFFC
-func TestCopyFacesOnScreen(t *testing.T) {
-	n := &fakeNet{png: map[string][]byte{"14": facePNG(64, 64, red), "21": facePNG(64, 64, blue)}}
-	m := faceMsg(false, "a", "你好", "#14", "世界", "#21", "再见")
-	a, q := faceApp(t, n, m)
-	a.fs().table = testTable
-	var rc ui.Rect
-	drawCheck = func(r ui.Rect, _ []ui.Span, _ []ui.TextObject) { rc = r }
-	defer func() { drawCheck = nil }()
-	tt := testerOf(500, 300, bubbleView(a, m))
-	a.fs().wg.Wait()
-	q.drain()
-	tt.Frame()
-	mid := rc.Y + rc.H/2
-	drag := func(x0, x1 float32) {
-		tt.Press(x0, mid)
-		tt.Move((x0+x1)/2, mid)
-		tt.Move(x1, mid)
-		tt.Release(x1, mid)
-		tt.Frame()
-	}
-	text := func() string { return clipText(tt) }
-	// 整段：从左边外面拖到右边外面
-	drag(rc.X-2, rc.X+rc.W+3)
-	tt.Key(ui.Cmd, ui.KeyC)
-	got := text()
-	if got != "你好[微笑]世界[可爱]再见" {
-		t.Fatalf("Ctrl+C 整段得到 %q", got)
-	}
-	if strings.ContainsRune(got, '￼') {
-		t.Fatal("剪贴板里有 U+FFFC")
-	}
-	// 右键菜单的复制走同一个 CopyData
-	tt.SetClipboard("")
-	tt.RightClickAt(rc.X+rc.W/2, mid)
-	if err := tt.ChooseMenuItem("Copy"); err != nil {
-		t.Fatalf("右键菜单：%v（菜单项 %q）", err, tt.Menu())
-	}
-	if got := text(); got != "你好[微笑]世界[可爱]再见" {
-		t.Fatalf("右键复制得到 %q", got)
-	}
-}
-
-// 选区不从头开始：拖的起点在第一个脸后面，复制出来前面的脸不算
-func TestCopyFacesPartialSelection(t *testing.T) {
-	n := &fakeNet{png: map[string][]byte{"14": facePNG(64, 64, red), "21": facePNG(64, 64, blue)}}
-	m := faceMsg(false, "a", "你好", "#14", "世界", "#21", "再见")
-	a, q := faceApp(t, n, m)
-	a.fs().table = testTable
-	var rc ui.Rect
-	var objs []ui.TextObject
-	drawCheck = func(r ui.Rect, _ []ui.Span, o []ui.TextObject) { rc, objs = r, o }
-	defer func() { drawCheck = nil }()
-	tt := testerOf(500, 300, bubbleView(a, m))
-	a.fs().wg.Wait()
-	q.drain()
-	tt.Frame()
-	if len(objs) != 2 {
-		t.Fatalf("框 %v", objs)
-	}
-	mid := rc.Y + rc.H/2
-	x0 := rc.X + objs[0].Rect.X + objs[0].Rect.W + 1 // 第一个脸的右边，“世”的左边
-	tt.Press(x0, mid)
-	tt.Move(rc.X+rc.W, mid)
-	tt.Move(rc.X+rc.W+3, mid)
-	tt.Release(rc.X+rc.W+3, mid)
-	tt.Frame()
-	tt.Key(ui.Cmd, ui.KeyC)
-	s := clipText(tt)
-	if s != "世界[可爱]再见" {
-		t.Fatalf("从第一个脸后面选到末尾得到 %q", s)
-	}
-}
-
-// 一条消息里有两个带脸的段落，中间隔着灰字占位：整条复制各段还原自己的脸，段与段空一行；
-// 只从第二段拖起，复制不带第一段的脸（按元素 id 找，不按出现顺序）
-func TestCopyFacesTwoParagraphs(t *testing.T) {
-	n := &fakeNet{png: map[string][]byte{"14": facePNG(64, 64, red), "21": facePNG(64, 64, blue)}}
-	m := faceMsg(false, "a", "甲")
-	m.segs = displaySegs(api.DisplaySegment{Kind: "text", Text: "甲"}, api.DisplaySegment{Kind: "face", Ref: "14"}, api.DisplaySegment{Kind: "voice"}, api.DisplaySegment{Kind: "text", Text: "乙"}, api.DisplaySegment{Kind: "face", Ref: "21"})
-	m.blocks = segview.BlocksOf(segmentViews(m.segs))
-	if len(m.blocks) != 3 {
-		t.Fatalf("块 %v", descr(m.blocks))
-	}
-	a, q := faceApp(t, n, m)
-	a.fs().table = testTable
-	tt := testerOf(500, 400, bubbleView(a, m))
-	a.fs().wg.Wait()
-	q.drain()
-	tt.Frame()
-	all, ok := tt.Find("乙[可爱]")
-	if !ok {
-		t.Fatalf("没画出第二段：%q", tt.Texts())
-	}
-	first, ok := tt.Find("甲[微笑]")
-	if !ok {
-		t.Fatalf("没画出第一段：%q", tt.Texts())
-	}
-	drag := func(x0, y0, x1, y1 float32) {
-		tt.Press(x0, y0)
-		tt.Move((x0+x1)/2, (y0+y1)/2)
-		tt.Move(x1, y1)
-		tt.Release(x1, y1)
-		tt.Frame()
-	}
-	// 整条：从第一段左上外面拖到第二段右下外面
-	drag(first.X-2, first.Y-1, all.X+200, all.Y+all.H+30)
-	tt.Key(ui.Cmd, ui.KeyC)
-	got := clipText(tt)
-	if strings.ContainsRune(got, '￼') {
-		t.Fatalf("剪贴板里有 U+FFFC：%q", got)
-	}
-	if !strings.Contains(got, "甲[微笑]") || !strings.Contains(got, "乙[可爱]") {
-		t.Fatalf("整条复制得到 %q", got)
-	}
-	if strings.Index(got, "[微笑]") > strings.Index(got, "[可爱]") || strings.Count(got, "[微笑]") != 1 || strings.Count(got, "[可爱]") != 1 {
-		t.Fatalf("脸的顺序或个数不对：%q", got)
-	}
-	// 只从第二段拖起
-	tt.SetClipboard("")
-	drag(all.X-2, all.Y+all.H/2, all.X+200, all.Y+all.H+30)
-	tt.Key(ui.Cmd, ui.KeyC)
-	got = clipText(tt)
-	if strings.Contains(got, "[微笑]") || !strings.Contains(got, "[可爱]") || strings.ContainsRune(got, '￼') {
-		t.Fatalf("只选第二段得到 %q", got)
-	}
-}
-
-// 选着字的时候脸的图确认没有（404）：脸从一个占位字符变成 [名字] 好几个字，选区的下标跟着变。
-// 前后各复制一次，都不能 panic、不能有 U+FFFC、不能丢掉脸
-func TestCopyFacesWhenImageGoesMissing(t *testing.T) {
-	n := &fakeNet{png: map[string][]byte{"14": facePNG(64, 64, red)}, gate: make(chan struct{})}
-	m := faceMsg(false, "a", "你好", "#14", "世界")
-	a, q := faceApp(t, n, m)
-	a.fs().table = testTable
-	var rc ui.Rect
-	drawCheck = func(r ui.Rect, _ []ui.Span, _ []ui.TextObject) { rc = r }
-	defer func() { drawCheck = nil }()
-	tt := testerOf(500, 300, bubbleView(a, m))
-	tt.Frame()
-	mid := rc.Y + rc.H/2
-	tt.Press(rc.X-2, mid)
-	tt.Move(rc.X+rc.W/2, mid)
-	tt.Move(rc.X+rc.W+3, mid)
-	tt.Release(rc.X+rc.W+3, mid)
-	tt.Frame()
-	tt.Key(ui.Cmd, ui.KeyC)
-	if got := clipText(tt); got != "你好[微笑]世界" {
-		t.Fatalf("图还在路上时复制得到 %q", got)
-	}
-	// 这张图确认没有：脸退成文字
-	n.mu.Lock()
-	delete(n.png, "14")
-	n.mu.Unlock()
-	close(n.gate)
-	a.fs().wg.Wait()
-	q.drain()
-	tt.Frame()
-	if a.fs().state("14") != faceMissing {
-		t.Fatalf("图删了以后状态是 %d，不是确认没有", a.fs().state("14"))
-	}
-	// 段落的字变了（框换成 [微笑]），mygo 会清掉原来的选区；重新选一遍再复制
-	r, ok := tt.Find("你好[微笑]世界")
-	if !ok {
-		t.Fatalf("脸没退成文字：%q", tt.Texts())
-	}
-	mid = r.Y + r.H/2
-	tt.Press(r.X-2, mid)
-	tt.Move(r.X+r.W/2, mid)
-	tt.Move(r.X+r.W+3, mid)
-	tt.Release(r.X+r.W+3, mid)
-	tt.Frame()
-	tt.SetClipboard("")
-	tt.Key(ui.Cmd, ui.KeyC)
-	got := clipText(tt)
-	if strings.ContainsRune(got, '￼') {
-		t.Fatalf("图没了以后剪贴板里有 U+FFFC：%q", got)
-	}
-	if got != "你好[微笑]世界" {
-		t.Fatalf("图没了以后复制得到 %q", got)
-	}
-}
-
-// 没有脸的消息、占位和小字也能整条选中复制，不丢字
-func TestCopyPlainBubble(t *testing.T) {
-	seg := `{"segs":[{"type":"text","text":"只有文字"},{"type":"record"}],"unsent":"自检：已撤回"}`
-	m := msgFrom("qq:private:1", event{ID: "a", ActorKind: "human", ActorID: "qq:42", SegmentsJSON: &seg}, nil)
-	a := chatApp([]*msg{m}, false)
-	tt := testerOf(500, 400, bubbleView(a, m))
-	r, ok := tt.Find("只有文字")
-	if !ok {
-		t.Fatalf("文字没画出来：%q", tt.Texts())
-	}
-	tt.Press(r.X-2, r.Y+r.H/2)
-	tt.Move(r.X+r.W, r.Y+r.H/2)
-	tt.Move(r.X+r.W+2, r.Y+r.H/2)
-	tt.Release(r.X+r.W+2, r.Y+r.H/2)
-	tt.Frame()
-	tt.Key(ui.Cmd, ui.KeyC)
-	s := clipText(tt)
-	if !strings.Contains(s, "只有文字") {
-		t.Fatalf("复制得到 %q", s)
 	}
 }
 

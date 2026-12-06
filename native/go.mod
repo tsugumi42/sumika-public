@@ -7,7 +7,6 @@ tool github.com/egoist/mygo/cmd/mygo
 require (
 	codeberg.org/readeck/go-readability/v2 v2.1.3
 	github.com/6tail/lunar-go v1.4.7
-	github.com/ELY-Open-Source/CrychicUI v0.0.0-20261110123803-1c55e6a884bb
 	github.com/JohannesKaufmann/html-to-markdown v1.6.0
 	github.com/Microsoft/go-winio v0.6.4
 	github.com/coder/websocket v1.8.15
@@ -22,7 +21,6 @@ require (
 	github.com/oklog/ulid/v2 v2.1.2
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/tetratelabs/wazero v1.12.0
-	github.com/tsugumi42/MewTypeUI v0.0.0
 	github.com/younland/onnxruntime v0.1.0
 	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.48.0
@@ -66,7 +64,3 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
-
-// MewTypeUI 是私有仓库、还没发版本，源码随仓库放在 third_party/MewTypeUI（来源和更新办法见那里的 来源.md）。
-// replace 的目标目录必须在仓库里且已被 git 跟踪，不许本机绝对路径或跳出仓库的路径：internal/archcheck 会查；发版本后改成正式版本、删掉这行 replace
-replace github.com/tsugumi42/MewTypeUI => ./third_party/MewTypeUI

@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"errors"
-	"image/color"
 	"sync"
 	"testing"
 
@@ -160,95 +159,5 @@ func TestAvatarFetchError(t *testing.T) {
 	settle(a, q)
 	if st.peek("user:90001") != nil || st.m["user:90001"].state != avMissing {
 		t.Fatalf("%+v", st.m["user:90001"])
-	}
-}
-
-func TestAvatarBesideMessages(t *testing.T) {
-	ms := msgsOf(t, view("a", "human", "豆沙包", "第一句", t0), view("b", "human", "豆沙包", "第二句", t0+10000), view("c", "human", "半糖", "另一组", t0+20000))
-	ms[0].avatar, ms[1].avatar, ms[2].avatar = "user:90001", "user:90001", "user:90002"
-	a, q := avatarApp(t, newAvatarReader(map[string][]byte{"user:90001": facePNG(32, 32, red), "user:90002": facePNG(32, 32, blue)}), ms)
-	tt, p := chatTester(a, 900, 700)
-	if !tt.HasText("豆沙包的头像") {
-		t.Fatal("缺少完整头像语义")
-	}
-	before := tt.Image()
-	settle(a, q)
-	p.refresh()
-	for _, tc := range []struct {
-		id   string
-		want color.RGBA
-	}{{"b", opaqueRed}, {"c", color.RGBA{R: 0, G: 0, B: 255, A: 255}}} {
-		row := p.box(t, "shell:"+tc.id+":0")
-		x, y := int(row.X+14+16), int(row.Y+row.H-2-16)
-		got := tt.Image().RGBAAt(x, y)
-		if !near(got, tc.want, 5) {
-			t.Fatalf("组尾33 DIP头像中心 (%d,%d)=%v want=%v", x, y, got, tc.want)
-		}
-		if before.RGBAAt(x, y) == got {
-			t.Fatal("加载首字未被位图替换")
-		}
-	}
-	if a, b := p.box(t, "body:a:0"), p.box(t, "body:b:0"); a.X != b.X {
-		t.Fatalf("分组正文未对齐 %+v %+v", a, b)
-	}
-}
-
-// 窄窗口、很长的话、图片气泡：有头像也不伸出窗口
-func TestAvatarNarrowNoOverflow(t *testing.T) {
-	long := ""
-	for range 12 {
-		long += "今天也是摸鱼的一天，"
-	}
-	for _, w := range []int{821, 900} {
-		ms := msgsOf(t, view("a", "human", "豆沙包", long, t0), withImage(view("b", "human", "半糖", "", t0+400_000), "mock:1:300:200"))
-		ms[0].avatar, ms[1].avatar = "user:90001", "user:90002"
-		a, q := avatarApp(t, newAvatarReader(map[string][]byte{"user:90001": facePNG(8, 8, red)}), ms)
-		_, p := chatTester(a, w, 900)
-		settle(a, q)
-		p.refresh()
-		for _, name := range []string{"body:a:0", "pic:b:mock:1:300:200"} {
-			r := p.box(t, name)
-			if r.X+r.W > float32(w)-20+0.5 {
-				t.Fatalf("宽 %d：%s 伸出了窗口 %+v", w, name, r)
-			}
-		}
-	}
-}
-
-// 头像完成后生成新快照；实际图像和行几何必须同步，缺图仍有首字。
-func TestWithAvatars(t *testing.T) {
-	r := newAvatarReader(map[string][]byte{"group:90002": facePNG(8, 8, red), "user:90001": facePNG(8, 8, blue)})
-	a, q := avatarApp(t, r, nil)
-	a.rail = 1
-	a.convs = []conv{
-		{Key: demoKey("qq:group:90002"), Title: "编造群", Last: lastLine{Text: "x", CreatedAt: 1}},
-		{Key: demoKey("qq:private:80001:90001"), Title: "编造私聊", Last: lastLine{Text: "x", CreatedAt: 1}},
-		{Key: demoKey("qq:group:90009"), Title: "没头像的群", Last: lastLine{Text: "x", CreatedAt: 1}},
-	}
-	tt := testerOf(300, 600, a.convList)
-	before, _ := tt.Find("编造群")
-	settle(a, q)
-	tt.Frame()
-	tt.Frame()
-	after, _ := tt.Find("编造群")
-	if before != after || after.H != 62 {
-		t.Fatalf("头像到达改变行几何: %+v→%+v", before, after)
-	}
-	for _, tc := range []struct {
-		name  string
-		color color.RGBA
-	}{{"编造群", color.RGBA{255, 0, 0, 255}}, {"编造私聊", color.RGBA{0, 0, 255, 255}}} {
-		row, _ := tt.Find(tc.name)
-		// 库的头像46×46，距行左10、顶8；采样图的中心。
-		got := tt.Image().RGBAAt(int(row.X+33), int(row.Y+31))
-		if got != tc.color {
-			t.Fatalf("%s头像未更新: %v", tc.name, got)
-		}
-	}
-	if !hasExact(tt, "没") {
-		t.Fatal("缺头像没有显示首字")
-	}
-	if len(r.asked) != 3 {
-		t.Fatalf("头像重复或漏请求: %v", r.asked)
 	}
 }

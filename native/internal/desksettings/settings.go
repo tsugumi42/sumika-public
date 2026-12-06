@@ -63,7 +63,10 @@ func (s *Store) SetSetting(ctx context.Context, key string, value json.RawMessag
 		if dec.Decode(&a) != nil || a == nil {
 			return errors.New("外观需要完整主题设置")
 		}
-		if _, _, err := a.Compile(); err != nil {
+		if a.Font == "" {
+			a.Font = DefaultFont
+		}
+		if err := a.Validate(); err != nil {
 			return err
 		}
 		v = *a

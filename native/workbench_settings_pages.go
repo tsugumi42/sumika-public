@@ -673,7 +673,6 @@ func (a *app) wbModelsPage(c *ui.Context, kit *winshell.Kit) {
 	})
 
 	if !s.loaded {
-		a.modelDialogs(c)
 		return
 	}
 
@@ -716,8 +715,6 @@ func (a *app) wbModelsPage(c *ui.Context, kit *winshell.Kit) {
 			})
 		})
 	})
-
-	a.modelDialogs(c)
 }
 
 // ── 4. 记忆与提醒 ─────────────────────────────────────────────────────────────

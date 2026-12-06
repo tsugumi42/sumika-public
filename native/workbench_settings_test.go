@@ -183,7 +183,7 @@ func TestShellAppearanceFontDropdown(t *testing.T) {
 	}
 	click(t, tt, "系统字体")
 	tt.Frame()
-	if got := a.look.current.Typography().Font(); got != desksettings.SystemFont {
+	if got := a.lookFont(); got != desksettings.SystemFont {
 		t.Fatalf("字体没改：%q", got)
 	}
 }
@@ -366,8 +366,8 @@ func TestShellAppearanceResetDefaults(t *testing.T) {
 	defLook := desksettings.DefaultLook()
 	defChat := lookFromDesk(defLook)
 	defApp := desksettings.DefaultAppearance()
-	if a.look.settings.Mode != defApp.Mode || a.legacyTextSize() != desksettings.DefaultTextSize || a.look.light.Typography().Font() != desksettings.DefaultFont {
-		t.Fatalf("桌面外观未恢复默认：mode=%q text=%v font=%q", a.look.settings.Mode, a.legacyTextSize(), a.look.light.Typography().Font())
+	if a.look.settings.Mode != defApp.Mode || a.legacyTextSize() != desksettings.DefaultTextSize || a.lookFont() != desksettings.DefaultFont {
+		t.Fatalf("桌面外观未恢复默认：mode=%q text=%v font=%q", a.look.settings.Mode, a.legacyTextSize(), a.lookFont())
 	}
 	got := a.workbench.shell.look
 	if got.Radius != defChat.Radius || got.Density != defChat.Density || got.Neutral != defChat.Neutral ||

@@ -494,13 +494,31 @@ func (s *shell) beforeQuit(e *mygo.QuitEvent) {
 	s.clearBadge()
 	s.a.status = "正在退出：收好后台再关"
 	h := s.host
-	pend, st := s.a.pn.unsaved(), s.settings.Load() // 分栏的选择改了不到半秒就退出，防抖还没写的那一份
+	st := s.settings.Load()
+	w := &s.a.workbench.shell
+	var pendingPanes *desksettings.ShellPanes
+	if w.panesDirty {
+		p := panesToDesk(w.st.Panes)
+		pendingPanes = &p
+	}
+	var pendingLook *desksettings.Look
+	if w.lookDirty {
+		l := s.a.lookToDesk(w.look)
+		pendingLook = &l
+	}
 	appearance, revision := s.a.look.settings, s.a.look.revision
 	go func() {
 		s.markQuitting()     // 先让守护进程知道这是用户要退出：收尾超时按异常码退出也不会被拉起
 		s.a.deskSaves.wait() // 已经排队的先写完，下面补写的才是最新的
-		if pend != nil && st != nil {
-			s.writePanes(st, *pend)
+		if pendingPanes != nil && st != nil {
+			if err := st.SetShellPanes(*pendingPanes); err != nil {
+				s.logf("存栏位偏好失败：%v", err)
+			}
+		}
+		if pendingLook != nil && st != nil {
+			if err := st.SetLook(*pendingLook); err != nil {
+				s.logf("存外观失败：%v", err)
+			}
 		}
 		if revision > 0 && st != nil {
 			s.writeAppearance(st, appearance, revision)

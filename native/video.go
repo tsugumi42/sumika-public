@@ -2,9 +2,7 @@ package main
 
 import (
 	"fmt"
-	"github.com/egoist/mygo/ui"
-	"github.com/tsugumi42/MewTypeUI/content"
-	"github.com/tsugumi42/MewTypeUI/theme"
+
 	"sumika-native/internal/api"
 	"sumika-native/internal/store"
 )
@@ -24,6 +22,7 @@ func videoDuration(ms int64) string {
 	}
 	return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
 }
+
 func videoNote(s seg) string {
 	state := s.FetchState
 	if state == "" {
@@ -47,66 +46,6 @@ func videoNote(s seg) string {
 	return "视频还没下载"
 }
 
-func (a *app) videoBubble(c *ui.Context, m *msg, s seg, index int) {
-	d := a.watchDownload(s)
-	if d != nil && d.resolved != nil {
-		s = *d.resolved
-	}
-	if d == nil && s.Media == nil {
-		ui.Text(c, videoNote(s)).Wrap().Opacity(.7)
-		return
-	}
-	c.Key(index)
-	host := ui.Column(c).MinWidth(0).Gap(theme.T(c).Metrics().Preview().MediaGap()).MaxWidth(a.mediaWidth(c, false))
-	host.Children(func() {
-		state := ui.Local(host, "open", func() videoOpenState { return videoOpenState{} })
-		width := a.mediaWidth(c, false)
-		// 固有占位保留元数据宽高比，不使用首帧尚未量出的列表宽度。
-		w := theme.T(c).Metrics().Media().MaxSize()
-		h := w * 9 / 16
-		if s.Width > 0 && s.Height > 0 {
-			h = w * float32(s.Height) / float32(s.Width)
-		}
-		status, progress, note := downloadPresentation(d, s.Media != nil)
-		label := downloadLabel(status, "视频")
-		if status == content.MediaReady {
-			label = "播放视频"
-		}
-		media := content.Media{ID: fmt.Sprintf("%s:video:%d", m.id, index), Label: label, Width: w, Height: h, Status: status}
-		if s.Cover != nil {
-			cover := segFromDisplay(api.DisplaySegment{Kind: "image", Media: s.Cover, Width: s.Width, Height: s.Height})
-			st := a.is()
-			e := st.getRef(keyOf(cover, width, false, st.scale), *s.Cover)
-			if e.state == imgOK {
-				media.Bitmap = e.bmp
-			}
-		}
-		media.Progress, media.StatusText = progress, note
-		duration := "视频"
-		if s.DurationMS > 0 {
-			duration = videoDuration(s.DurationMS)
-		}
-		options := content.MediaOptions{Appearance: content.Appearance{Outgoing: m.mine, Disabled: state.busy || d != nil && d.locked()}, Width: width, InBubble: true}
-		if s.Media != nil {
-			ref := *s.Media
-			options.OnOpen = func() { a.playVideo(ref, state) }
-		}
-		if d != nil {
-			options.OnDownload = func() { a.changeDownload(d, false) }
-			options.OnRetry = options.OnDownload
-			options.OnCancel = func() { a.changeDownload(d, true) }
-		}
-		// 播放标记照换库前的样子一直显示（MewTypeUI ShowPlay 改成显式开关以后）
-		root := content.Video(c, media, duration, content.VideoOptions{MediaOptions: options, ShowPlay: true})
-		a.probeOf("video:"+m.id+":"+s.mediaHash(), root)
-		if state.busy {
-			footnote(c, "正在打开视频…", m.mine)
-		}
-		if state.reason != "" {
-			footnote(c, state.reason, m.mine)
-		}
-	})
-}
 func (a *app) playVideo(ref api.MediaRef, state *videoOpenState) {
 	reader, ok := a.reader.(api.VideoReader)
 	if !ok {

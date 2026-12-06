@@ -249,14 +249,6 @@ func TestWorkbenchLinkPage(t *testing.T) {
 	}
 }
 
-// testMainView 是记忆页、运行页那两大组测试跑哪个界面：默认新界面；旧界面退役前可以 SUMIKA_TEST_MAIN_VIEW=legacy 再跑一遍。
-func testMainView() string {
-	if v := os.Getenv("SUMIKA_TEST_MAIN_VIEW"); v != "" {
-		return v
-	}
-	return "workbench"
-}
-
 // 记忆页、运行页在新界面里的样子：只出图（LOOK_SHOT），不判。
 func TestWorkbenchPagesLook(t *testing.T) {
 	dir := os.Getenv("LOOK_SHOT")

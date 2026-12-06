@@ -38,7 +38,7 @@ func TestDataLocationSurface(t *testing.T) {
 			defer sh.host.cancel()
 			sh.initDataLocationFrom(exe)
 			(<-q)()
-			tt := testerOf(width, 1030, a.wbLegacySettings)
+			tt := testerOf(width, 1030, a.wbSettingsPane)
 			if !tt.HasText("来源：sumika.root") || !tt.HasText(root) {
 				t.Fatalf("缺根和来源：%v", tt.Texts())
 			}
@@ -107,7 +107,7 @@ func TestDataLocationErrorAndDemo(t *testing.T) {
 	sh.host = newHost(sh.opt, func(hostState) {})
 	defer sh.host.cancel()
 	sh.initDataLocationFrom(exe)
-	for _, view := range []func(*ui.Context){a.wbLegacySettings, a.statusView} {
+	for _, view := range []func(*ui.Context){a.wbSettingsPane, a.statusView} {
 		tt := testerOf(2048, 1030, view)
 		if !tt.HasText(a.location.err.Error()) || !strings.Contains(a.location.err.Error(), "第 2 行") || !strings.Contains(a.location.err.Error(), file) {
 			t.Fatalf("解析错误没有文件、行号：%v", tt.Texts())
@@ -124,7 +124,7 @@ func TestDataLocationErrorAndDemo(t *testing.T) {
 	}
 	// 即使误接了保存回调，演示页也不能显示编辑入口。
 	a.demoMode = true
-	tt := testerOf(2048, 1030, a.wbLegacySettings)
+	tt := testerOf(2048, 1030, a.wbSettingsPane)
 	if _, ok := tt.Find("保存数据位置"); ok {
 		t.Error("演示显示保存入口")
 	}

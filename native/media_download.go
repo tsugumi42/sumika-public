@@ -3,8 +3,16 @@ package main
 import (
 	"context"
 	"errors"
-	"github.com/tsugumi42/MewTypeUI/content"
 	"sumika-native/internal/api"
+)
+
+type mediaStatus int
+
+const (
+	mediaRemote mediaStatus = iota
+	mediaLoading
+	mediaReady
+	mediaFailed
 )
 
 type downloadKey struct {
@@ -240,15 +248,15 @@ func (a *app) changeDownload(d *downloadUI, cancel bool) {
 		})
 	}()
 }
-func downloadPresentation(d *downloadUI, ready bool) (content.MediaStatus, float32, string) {
+func downloadPresentation(d *downloadUI, ready bool) (mediaStatus, float32, string) {
 	if d == nil {
 		if ready {
-			return content.MediaReady, 0, ""
+			return mediaReady, 0, ""
 		}
-		return content.MediaRemote, 0, "当前后台不能下载"
+		return mediaRemote, 0, "当前后台不能下载"
 	}
 	if d.err != "" {
-		return content.MediaFailed, 0, d.err
+		return mediaFailed, 0, d.err
 	}
 	p := d.progress
 	switch p.State {
@@ -259,26 +267,26 @@ func downloadPresentation(d *downloadUI, ready bool) (content.MediaStatus, float
 			ratio = min(1, float32(p.Received)/float32(p.Total))
 			text += " / " + humanSize(p.Total)
 		}
-		return content.MediaLoading, ratio, text
+		return mediaLoading, ratio, text
 	case api.VideoDownloaded:
-		return content.MediaReady, 1, "下载完成"
+		return mediaReady, 1, "下载完成"
 	case api.VideoDownloadFailed:
-		return content.MediaFailed, 0, p.Error
+		return mediaFailed, 0, p.Error
 	case api.VideoDownloadCanceled:
-		return content.MediaRemote, 0, "已取消，点一下重新下载"
+		return mediaRemote, 0, "已取消，点一下重新下载"
 	}
 	if ready {
-		return content.MediaReady, 1, ""
+		return mediaReady, 1, ""
 	}
-	return content.MediaRemote, 0, "点一下下载"
+	return mediaRemote, 0, "点一下下载"
 }
-func downloadLabel(status content.MediaStatus, kind string) string {
+func downloadLabel(status mediaStatus, kind string) string {
 	switch status {
-	case content.MediaLoading:
+	case mediaLoading:
 		return "取消" + kind + "下载"
-	case content.MediaFailed:
+	case mediaFailed:
 		return "重试下载" + kind
-	case content.MediaRemote:
+	case mediaRemote:
 		return "下载" + kind
 	}
 	return "打开" + kind

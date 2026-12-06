@@ -9,8 +9,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/tsugumi42/MewTypeUI/overlay"
-	"github.com/tsugumi42/MewTypeUI/settings"
 	"sumika-native/internal/api"
 	"sumika-native/internal/config"
 	"sumika-native/internal/loadstate"
@@ -29,11 +27,9 @@ type linkPageState struct {
 	load                            loadstate.Loader // 读取、保存的提示什么时候出现（延迟出现、出现后留够；见 loadstate）
 	request                         uint64
 	note                            string
-	chooser                         settings.ChooseState
-	siteOpen                        bool   // 新界面的站点下拉
+	siteOpen                        bool   // 站点下拉
 	siteQuery                       string // 下拉里的搜索字
-	choosing                        string
-	listBox, confirmBox, editBox    overlay.BoxState
+	listBox, confirmBox, editBox    dialogState
 	list                            ui.ListState
 	highlight                       int
 	query, filteredQuery            string
@@ -41,11 +37,11 @@ type linkPageState struct {
 	rows                            []linkRow
 	editKey                         config.LinkKey
 	editTitle, text, editError      string
-	number                          settings.NumberState
+	number                          numberState
 	numeric                         bool
 	// 模板编辑：当前站点、正在编辑的模板键（站点键或 站点键-forward）、文本、框
 	site, editSite, tplKey, tpl string
-	tplBox                      overlay.BoxState
+	tplBox                      dialogState
 	// 新界面的“网站与页面类型”：展开的网站、展开的页面类型（同一时间一个，共用一个模板缓冲区）、编辑的是不是合并转发里的模板
 	platOpen            map[string]bool
 	kindOpen            string
@@ -195,7 +191,6 @@ func (a *app) enterLinks() {
 func (s *linkPageState) leaveLinks() {
 	s.entered = false
 	s.load.Cancel()
-	s.chooser.Open = false
 	s.translateModelOpen = false
 	s.listBox.Open = false
 	s.confirmBox.Open = false
@@ -218,7 +213,7 @@ func (a *app) linkEdit(c *ui.Context, title string, key config.LinkKey, value st
 // linkEditShown 的 shown 是行上显示的字，value 是点开后输入框里的初值（留空时行上写“跟后台模型”这类说明，输入框仍是空的）
 func (a *app) linkEditShown(c *ui.Context, title string, key config.LinkKey, value, shown string, numeric bool) {
 	s := &a.linkSettings
-	a.settingsRow(c.Key(key), title, settings.ButtonOptions{Value: shown, Arrow: true, Disabled: s.busy, OnActivate: func() {
+	a.settingsRow(c.Key(key), title, settingsRowOptions{Value: shown, Arrow: true, Disabled: s.busy, OnActivate: func() {
 		s.editKey, s.editTitle, s.editSite = key, title, ""
 		s.text = value
 		s.number.Text = value
@@ -258,7 +253,7 @@ func (a *app) pageLinkSettingsBody(c *ui.Context) {
 	ui.Column(c).FillWidth().MinWidth(0).Gap(0).Children(func() {
 		a.settingsHeading(c, "内置插件")
 		a.pageFreeAPI(c)
-		a.settingsRow(c, "链接解析（link-reader）", settings.ButtonOptions{Value: func() string {
+		a.settingsRow(c, "链接解析（link-reader）", settingsRowOptions{Value: func() string {
 			if s.expanded {
 				return "收起"
 			}
@@ -266,7 +261,7 @@ func (a *app) pageLinkSettingsBody(c *ui.Context) {
 		}(), Arrow: true, OnActivate: func() { s.expanded = !s.expanded }})
 		for _, id := range s.view.Plugins {
 			if id != "link-reader" {
-				a.settingsRow(c.Key(id), id, settings.ButtonOptions{Value: "已注册 · 只读", Disabled: true, MutedValue: true})
+				a.settingsRow(c.Key(id), id, settingsRowOptions{Value: "已注册 · 只读", Disabled: true, MutedValue: true})
 			}
 		}
 		if !s.expanded {
@@ -305,8 +300,8 @@ func (a *app) pageLinkSettingsBody(c *ui.Context) {
 			hint = "所选会话不展开，其他合格QQ会话会展开"
 		}
 		a.modelNote(c, hint, false)
-		a.settingsRow(c, "选择会话", settings.ButtonOptions{Value: fmt.Sprintf("已选 %d 个", len(e.Conversations)), Arrow: true, Disabled: s.busy, OnActivate: func() { s.listBox.Open = true; s.query = ""; s.dirty = true; s.highlight = -1; a.linkJob(nil) }})
-		a.settingsRow(c, "刷新本机会话目录", settings.ButtonOptions{Disabled: s.busy, OnActivate: func() { a.linkJob(nil) }})
+		a.settingsRow(c, "选择会话", settingsRowOptions{Value: fmt.Sprintf("已选 %d 个", len(e.Conversations)), Arrow: true, Disabled: s.busy, OnActivate: func() { s.listBox.Open = true; s.query = ""; s.dirty = true; s.highlight = -1; a.linkJob(nil) }})
+		a.settingsRow(c, "刷新本机会话目录", settingsRowOptions{Disabled: s.busy, OnActivate: func() { a.linkJob(nil) }})
 		a.linkEdit(c, "每条消息最多几个链接", config.LinkMaxLinks, strconv.Itoa(e.MaxLinks), true)
 		a.linkToggle(c, "识别裸 BV / av 号", config.LinkBareBiliID, e.BareBiliID)
 		a.linkToggle(c, "图被拒收后旋转重发一次", config.LinkRotateOnReject, e.RotateOnReject)
@@ -320,13 +315,8 @@ func (a *app) pageLinkSettingsBody(c *ui.Context) {
 			shown = "跟后台模型"
 		}
 		a.linkEditShown(c, "翻译用的模型（留空跟后台模型）", config.LinkTranslateModel, e.Translate.Model, shown, false)
-		if k := a.settingsKit(); k != nil {
-			a.settingsHeading(c, "网站与页面类型")
-			a.linkPlatformsPage(c, k, e)
-		} else {
-			a.settingsHeading(c, "消息格式")
-			a.linkSitePage(c, e)
-		}
+		a.settingsHeading(c, "网站与页面类型")
+		a.linkPlatformsPage(c, a.kit(c), e)
 		a.linkForwardPage(c, e)
 		a.linkToggle(c, "下载视频", config.LinkVideoEnabled, e.Video.Enabled)
 		a.linkEdit(c, "单个视频超时（秒，1～600）", config.LinkVideoTimeout, strconv.Itoa(e.Video.TimeoutSeconds), true)
@@ -387,16 +377,30 @@ func (a *app) linkCheck(id string, value bool) {
 func (a *app) linkDialogs(c *ui.Context) {
 	s := &a.linkSettings
 	a.linkSiteDialogs(c)
-	a.settingsBox(c, "link-blacklist-confirm", &s.confirmBox, "切换为黑名单", overlay.BoxOptions{Actions: []overlay.BoxAction{{ID: "confirm", Label: "确认切换", Default: true, Disabled: s.busy}, {ID: "cancel", Label: "取消"}}, OnAction: func(id string) {
-		if id == "confirm" {
-			a.linkJob(&api.LinkSettingsChange{Key: config.LinkList, Mode: "blacklist", Conversations: slices.Clone(s.view.Configured.Expand.Conversations)})
-		}
-	}}, func() { ui.Text(c, "所选会话不展开，其他合格QQ会话会展开") })
-	a.settingsBox(c, "link-editor", &s.editBox, s.editTitle, overlay.BoxOptions{Actions: []overlay.BoxAction{{ID: "save", Label: "保存", Default: true, KeepOpen: true, Disabled: s.busy}, {ID: "cancel", Label: "取消"}}, OnAction: func(id string) {
-		if id == "save" {
-			a.linkEditSave()
-		}
-	}}, func() {
+	a.settingsDialog(c, "link-blacklist-confirm", &s.confirmBox.Open, settingsDialogSpec{
+		Title: "切换为黑名单",
+		Actions: []settingsDialogAction{
+			{ID: "confirm", Label: "确认切换", Default: true, Disabled: s.busy},
+			{ID: "cancel", Label: "取消"},
+		},
+		OnAction: func(id string) {
+			if id == "confirm" {
+				a.linkJob(&api.LinkSettingsChange{Key: config.LinkList, Mode: "blacklist", Conversations: slices.Clone(s.view.Configured.Expand.Conversations)})
+			}
+		},
+	}, func() { ui.Text(c, "所选会话不展开，其他合格QQ会话会展开") })
+	a.settingsDialog(c, "link-editor", &s.editBox.Open, settingsDialogSpec{
+		Title: s.editTitle,
+		Actions: []settingsDialogAction{
+			{ID: "save", Label: "保存", Default: true, KeepOpen: true, Disabled: s.busy},
+			{ID: "cancel", Label: "取消"},
+		},
+		OnAction: func(id string) {
+			if id == "save" {
+				a.linkEditSave()
+			}
+		},
+	}, func() {
 		if s.numeric {
 			limit := 1000
 			if s.editKey == config.LinkMaxLinks {
@@ -416,19 +420,19 @@ func (a *app) linkDialogs(c *ui.Context) {
 		}
 		a.modelNote(c, s.editError, true)
 	})
-	a.settingsBox(c, "link-multiselect", &s.listBox, "选择展开会话", overlay.BoxOptions{Wide: true, FullBody: true, BodyHeight: 450, Actions: []overlay.BoxAction{{ID: "close", Label: "完成"}}}, func() {
+	a.settingsDialog(c, "link-multiselect", &s.listBox.Open, settingsDialogSpec{
+		Title:      "选择展开会话",
+		Wide:       true,
+		BodyHeight: 450,
+		Actions:    []settingsDialogAction{{ID: "close", Label: "完成"}},
+	}, func() {
 		a.settingsSearch(c, "link-search", &s.query, "搜索会话")
 		s.filter()
 		s.list.Selected = &s.highlight
 		s.list.KeepAccent = true
-		if k := a.settingsKit(); k != nil {
-			s.list.SelectionColor = k.P.Selected
-			s.list.SelectionTextColor = k.P.Ink
-		} else {
-			t := c.Theme()
-			s.list.SelectionColor = t.SurfacePressed
-			s.list.SelectionTextColor = t.Text
-		}
+		k := a.kit(c)
+		s.list.SelectionColor = k.P.Selected
+		s.list.SelectionTextColor = k.P.Ink
 		s.list.Header = func(i int) bool { return s.rows[i].header != "" }
 		list := ui.List(c, &s.list, len(s.rows)).Grow(1).MinHeight(0).ItemKey(func(i int) any {
 			r := s.rows[i]

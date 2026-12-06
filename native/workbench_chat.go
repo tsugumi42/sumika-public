@@ -75,6 +75,9 @@ func (a *app) wbChatSpec(c *ui.Context, kit *winshell.Kit) winshell.ChatSpec {
 				if i > 0 {
 					v := chatMessage(a.msgs[i-1])
 					prev = &v
+				} else if a.topPrev != nil && a.topPrev.at <= m.at {
+					v := chatMessage(a.topPrev)
+					prev = &v
 				}
 				if i+1 < len(a.msgs) {
 					v := chatMessage(a.msgs[i+1])

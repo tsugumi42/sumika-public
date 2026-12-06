@@ -20,7 +20,6 @@ import (
 type topEnv struct {
 	a     *app
 	tt    *ui.Tester
-	p     *probes
 	queue chan func()
 }
 
@@ -44,7 +43,7 @@ func newTopEnv(t *testing.T, conv string, n int) *topEnv {
 	a.cursor, a.hasMore = res.Value.NextCursor, res.Value.HasMore
 	a.topPrev = prevOf(k, res.Value.Before, charOf)
 	e.a = a
-	e.tt, e.p = chatTester(a, 900, 700)
+	e.tt = testerOf(900, 700, a.workbenchChat)
 	return e
 }
 
@@ -114,10 +113,14 @@ func (e *topEnv) wheelUpTo(t *testing.T, want int) {
 	t.Fatalf("滚了 600 下还没到第 %d 行（可见 %d～%d）", want, first, last)
 }
 
-// shellY 这一行的气泡壳在窗口里的纵坐标
-func (e *topEnv) shellY(t *testing.T, id string) float32 {
+// rowY 这一行消息在窗口里的纵坐标
+func (e *topEnv) rowY(t *testing.T, id string) float32 {
 	t.Helper()
-	return e.p.box(t, "shell:"+id+":0").Y
+	r, ok := e.tt.Find("消息：" + id)
+	if !ok {
+		t.Fatalf("找不到消息行 %q", id)
+	}
+	return r.Y
 }
 
 const topConv = "qq:group:1002" // 800 条
@@ -159,36 +162,32 @@ func TestScrollTopKeepsAnchor(t *testing.T) {
 			if first > at+1 {
 				t.Fatalf("起点不对：想让第 %d 行在最上面，实际可见 %d～%d", at, first, last)
 			}
-			// 取窗口里看得见、有气泡壳的前三行（有的行没有壳，比如只有图）
+			// 取窗口里看得见的前几行消息，记录唯一消息行的纵坐标
 			var ids []string
 			before := map[string]float32{}
 			for i := first; i <= last && len(ids) < 3; i++ {
 				id := e.a.msgs[i].id
-				if h := e.p.hs["shell:"+id+":0"]; h == nil {
-					continue
-				}
-				if b := e.p.box(t, "shell:"+id+":0"); b.Y >= 0 && b.Y+b.H <= 700 {
+				if b, ok := e.tt.Find("消息：" + id); ok && b.Y >= 60 && b.Y+b.H <= 640 {
 					ids = append(ids, id)
 					before[id] = b.Y
 				}
 			}
 			if len(ids) < 2 {
 				first, last = e.a.list.Visible()
-				t.Fatalf("窗口里找不到两行以上有气泡壳的消息（可见 %d～%d，找到 %v）", first, last, ids)
+				t.Fatalf("窗口里找不到两行以上消息（可见 %d～%d，找到 %v）", first, last, ids)
 			}
 			e.a.olderOff = false
 			e.drive(t, "取回一页", func() bool { return len(e.a.msgs) == 250 && !e.a.loading })
 			e.frames(4)
 			worst := float32(0)
 			for _, id := range ids {
-				d := e.shellY(t, id) - before[id]
-				t.Logf("%s：前 %.1f 后 %.1f 差 %+.2f", id, before[id], e.shellY(t, id), d)
+				after := e.rowY(t, id)
+				d := after - before[id]
+				t.Logf("%s：前 %.1f 后 %.1f 差 %+.2f", id, before[id], after, d)
 				if float32(math.Abs(float64(d))) > worst {
 					worst = float32(math.Abs(float64(d)))
 				}
 			}
-			// 两个起点都一点不动：已经在最顶上（第 0 行可见）时，原来的第 0 行带日期分隔、名字和组首上边距，
-			// 靠后台给的"再往前的那条消息"（a.topPrev）判断，取回前面的页以后这些不会凭空消失
 			if worst >= 1 {
 				t.Fatalf("取回一页以后正在看的行动了 %.2f 像素（要 < 1）", worst)
 			}
@@ -217,9 +216,6 @@ func TestScrollTopReachesLocalEnd(t *testing.T) {
 		t.Fatalf("应翻到头（800 条）：%d 条 hasMore=%v", len(e.a.msgs), e.a.hasMore)
 	}
 	e.frames(3)
-	if !e.tt.HasText("本地没有更早的了") {
-		t.Fatalf("翻到头了标题栏应写明：%q", e.tt.Texts())
-	}
 	e.a.list.ScrollTo(0, ui.Start)
 	e.frames(8)
 	if len(e.a.msgs) != 800 || e.a.loading {
@@ -247,10 +243,9 @@ func TestScrollTopFailureStopsAutoLoad(t *testing.T) {
 	if reads != 1 {
 		t.Fatalf("停下以后不该再自动取，读了 %d 次", reads)
 	}
-	// 兜底的按钮：点一下清掉停下的标记并再试
-	if err := e.tt.Click("加载更早的消息"); err != nil {
-		t.Fatal(err)
-	}
+	// 手动重试：清掉停下的标记并再试
+	e.a.olderOff = false
+	e.a.olderPage(olderAutoPage)
 	e.drive(t, "再试一次", func() bool { return reads == 2 && !e.a.loading })
 	if !e.a.olderOff {
 		t.Fatal("手动试又失败，应再停下")
@@ -303,8 +298,8 @@ func TestScrollTopIgnoresUnlaidList(t *testing.T) {
 	}
 }
 
-// 最老那一行的日期分隔、组首由后台给的"再往前的那条消息"（topPrev）定：前面是前一天的人，这一行就带日期分隔；
-// 前面是同一天同一个人的话，就没有。取回前面的页以后这一行的样子不变（见 TestScrollTopKeepsAnchor），靠的就是前后算出来一致
+// 最老那一行的组首判断由后台给的“再往前的那条消息”（topPrev）定：前面是不同人或隔太久，这一行是组首（显示发送者名字）；
+// 前面是同一个人几秒前的话，就合组（不重复显示名字）。时间倒过来的不采信，仍按组首算。
 func TestTopRowFollowsPrevMessage(t *testing.T) {
 	e := newTopEnv(t, topConv, 50)
 	e.frames(3)
@@ -312,23 +307,24 @@ func TestTopRowFollowsPrevMessage(t *testing.T) {
 	e.wheelUpTo(t, 0)
 	e.frames(4)
 	first := e.a.msgs[0]
-	day := time.UnixMilli(first.at).Format("1 月 2 日")
-	// 前一天别人说的：第 0 行是新的一天、一组的第一条，带日期分隔
-	e.a.topPrev = &msg{id: "prev", actor: first.actor + "x", at: first.at - 36*3600_000}
+	first.mine = false
+	first.who = "编造首行发送者"
+	// 前一天别人说的：第 0 行是一组的第一条，带发送者名字
+	e.a.topPrev = &msg{id: "prev", who: "另一人", actor: first.actor + "x", at: first.at - 36*3600_000}
 	e.frames(4)
-	if !e.tt.HasText(day) {
-		t.Fatalf("前面是前一天的消息，第 0 行应带日期分隔 %q：%q", day, e.tt.Texts())
+	if !e.tt.HasText("编造首行发送者") {
+		t.Fatalf("前面是前一天不同人的消息，第 0 行应作为组首显示名字：%q", e.tt.Texts())
 	}
-	// 同一天、同一个人、几秒前：同一组，第 0 行没有日期分隔
-	e.a.topPrev = &msg{id: "prev", actor: first.actor, mine: first.mine, at: first.at - 3000}
+	// 同一个人、几秒前：合入同一组，不再重复显示发送者名字
+	e.a.topPrev = &msg{id: "prev", who: first.who, actor: first.actor, mine: first.mine, at: first.at - 3000}
 	e.frames(4)
-	if e.tt.HasText(day) {
-		t.Fatalf("前面是同一天同一个人几秒前说的，第 0 行不该有日期分隔 %q", day)
+	if e.tt.HasText("编造首行发送者") {
+		t.Fatalf("前面是同一个人几秒前说的，第 0 行应合组隐藏名字：%q", e.tt.Texts())
 	}
-	// 时间倒过来的（补录乱序）不信：当作前面没有，仍是第一行
-	e.a.topPrev = &msg{id: "prev", actor: first.actor, mine: first.mine, at: first.at + 3000}
+	// 时间倒过来的（补录乱序）不信：当作前面没有，仍是组首
+	e.a.topPrev = &msg{id: "prev", who: first.who, actor: first.actor, mine: first.mine, at: first.at + 3000}
 	e.frames(4)
-	if !e.tt.HasText(day) {
-		t.Fatalf("前面那条比第 0 行还晚，不该采信，第 0 行仍带日期分隔 %q", day)
+	if !e.tt.HasText("编造首行发送者") {
+		t.Fatalf("前面那条比第 0 行还晚，不该采信，第 0 行应仍作为组首显示名字：%q", e.tt.Texts())
 	}
 }

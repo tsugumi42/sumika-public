@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -11,6 +12,15 @@ import (
 	"sumika-native/internal/api"
 	"sumika-native/internal/winshell"
 )
+
+type forwardUIReader struct {
+	api.Reader
+	views map[string]api.ForwardView
+}
+
+func (r *forwardUIReader) ReadForward(_ context.Context, req api.ForwardRequest) (api.Result[api.ForwardView], error) {
+	return api.Result[api.ForwardView]{State: api.Ready, Value: r.views[req.ID]}, nil
+}
 
 // 新界面的合并转发在右栏：不是模态窗，聊天和窗口按钮都还在；嵌套能返回；看完右栏恢复原样。
 func TestWorkbenchForwardInSide(t *testing.T) {

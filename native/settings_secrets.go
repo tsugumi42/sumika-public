@@ -355,36 +355,18 @@ func (a *app) secretsSetPassphrase(sa api.SecretsAdmin) {
 	}()
 }
 
-// ───── 控件：新界面走 winshell 的 Kit，旧界面走原来的行、输入框和说明 ─────
+// ───── 控件：统一走 winshell.Kit ─────
 
 func (a *app) secretsRow(c *ui.Context, key, label, hint string, control func()) {
-	if k := a.settingsKit(); k != nil {
-		k.Row(c, key, label, hint, control)
-		return
-	}
-	row(c, label, hint, control)
+	a.kit(c).Row(c, key, label, hint, control)
 }
 
 func (a *app) secretsNote(c *ui.Context, text string, failure bool) {
-	if k := a.settingsKit(); k != nil {
-		k.Note(c, text, failure)
-		return
-	}
-	col := c.Theme().TextMuted
-	if failure {
-		col = c.Theme().Danger
-	}
-	// 和 typography.Caption 同一档字号（Rem(0.85)），只是不经组件库画。
-	ui.Text(c, text).FontSize(c.Theme().Rem(0.85)).TextColor(col).Wrap()
+	a.kit(c).Note(c, text, failure)
 }
 
 func (a *app) secretsField(c *ui.Context, key string, value *string, label string, password bool, onSubmit func()) ui.Element {
-	var e ui.Element
-	if k := a.settingsKit(); k != nil {
-		e = k.TextField(c, key, value, label)
-	} else {
-		e = ui.TextInput(c.Key(key), value).Label(label)
-	}
+	e := a.kit(c).TextField(c, key, value, label)
 	if password {
 		e = e.Password()
 	}
@@ -395,9 +377,5 @@ func (a *app) secretsField(c *ui.Context, key string, value *string, label strin
 }
 
 func (a *app) secretsCheck(c *ui.Context, key, label string, v *bool) {
-	if k := a.settingsKit(); k != nil {
-		k.Check(c, key, label, v, false)
-		return
-	}
-	ui.Checkbox(c.Key(key), v, label)
+	a.kit(c).Check(c, key, label, v, false)
 }

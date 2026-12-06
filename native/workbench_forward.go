@@ -10,7 +10,6 @@ import (
 
 // 合并转发详情放在右栏（待办“合并转发详情进右栏”；主人 2026-11-09：整块白盖住窗口，三个键也点不到）。
 // 不再是模态窗：聊天还能看，窗口按钮还在。右栏原来关着的，看完关掉时恢复原样。
-// 旧界面（mainView=legacy）还走 forwardWindow。
 
 // forwardSideState 记右栏是不是因为看转发才打开的。
 type forwardSideState struct {

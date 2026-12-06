@@ -14,7 +14,7 @@ func TestBotSettingsSurface(t *testing.T) {
 		c.Reply.Deny = map[string]string{"qq:91004": "blocked"}
 	})
 	a := settingsApp(r, tabAccounts)
-	tt := testerOf(2048, 1030, func(c *ui.Context) { a.wbLegacySettings(c) })
+	tt := testerOf(2048, 1030, func(c *ui.Context) { a.wbSettingsPane(c) })
 	for _, want := range []string{"复读与戳回去", "不接话名单", "群：复读关、戳回去关", "复读：开", "戳回去：关", "拉黑 1"} {
 		found := false
 		for _, text := range tt.Texts() {

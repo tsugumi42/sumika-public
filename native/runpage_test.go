@@ -20,7 +20,6 @@ func runApp(t *testing.T, src api.StatsReader, scan api.StorageScanner) (*app, *
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	a := &app{rail: 3, ctx: ctx, cancel: cancel, demoMode: true}
-	a.mainView = testMainView()
 	q := &uiQueue{}
 	a.postFn = q.post
 	a.attachStats(src, scan)

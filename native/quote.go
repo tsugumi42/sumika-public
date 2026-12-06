@@ -14,7 +14,6 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/tsugumi42/MewTypeUI/content"
 
 	"sumika-native/internal/api"
 	"sumika-native/internal/chatui"
@@ -30,7 +29,6 @@ type quote struct {
 	ok      bool   // 原消息读到了：能显示发言人和文字；否则写"原消息不在本地"
 	owner   bool   // 被引用的是主人：名字用强调色，别人的用正文色
 	preview bool   // 转发节点的引用只看预览，不跳到树外的原消息。
-	state   content.QuoteState
 	// thumb 是原消息里第一张能当缩略图的媒体（图片、贴纸、视频封面），来自后台给的引用投影，
 	// 凭据走和消息里的图片同一套加载；原消息不在已加载范围里也能取。nil 是没有。
 	thumb     *seg
@@ -39,11 +37,10 @@ type quote struct {
 
 const (
 	quoteGone     = "原消息不在本地"
-	quoteNoText   = "[消息]"                  // 原消息读到了，但没有文字（只有图之类）
-	quoteMaxRunes = 200                     // 画之前先截：只显示两行，太长的字不必进排版
-	flashSpan     = 1500 * time.Millisecond // 旧界面：被选中的底色持续多久
+	quoteNoText   = "[消息]" // 原消息读到了，但没有文字（只有图之类）
+	quoteMaxRunes = 200    // 画之前先截：只显示两行，太长的字不必进排版
 
-	// 新界面的强调（点引用跳转后）：总长照 Bun 的 --dur-flash（1.6 秒），前一半满强度、后一半淡出（su-flash 的 0%、50%、100%）。
+	// 点引用跳转后的强调：总长照 --dur-flash（1.6 秒），前一半满强度、后一半淡出。
 	// flashSettle 是滚动到位后等多久再开始：让人先看到目标落在哪，再被提醒。
 	workbenchFlash = 1600 * time.Millisecond
 	flashSettle    = 120 * time.Millisecond
@@ -163,23 +160,7 @@ func oneLine(s string) string {
 	return sb.String()
 }
 
-// 转发预览只展示；只有主历史里可定位的引用才提供跳转动作。
-func (a *app) quoteBlock(c *ui.Context, m *msg) {
-	q := m.quote
-	data := content.QuoteData{Name: q.who, Summary: q.text}
-	label := "引用的消息，点一下跳到原消息"
-	var activate func()
-	if q.ok && !q.preview {
-		activate = func() { a.jumpTo(q.target) }
-	}
-	if !q.ok {
-		data.Status, label = quoteGone, "引用的消息，原消息不在本地"
-	}
-	root := content.Quote(c, data, &q.state, content.QuoteOptions{Appearance: content.Appearance{Outgoing: m.mine}, Label: label, OnActivate: activate})
-	a.probeOf("quote:"+m.id, root)
-}
-
-// flashAlpha 是新界面里目标消息此刻的强调强度（Host.Flash 的实现）。
+// flashAlpha 是目标消息此刻的强调强度（Host.Flash 的实现）。
 // 起点：目标行已经进入可见范围（滚动到位）之后再等 flashSettle；前一半满强度，后一半按缓出淡到 0；
 // 系统要求减少动态效果时不淡出，满强度一段时间后直接消失。时间用窗口帧的时钟，测试里可以控制。
 func (a *app) flashAlpha(c *ui.Context) func(string) float32 {
