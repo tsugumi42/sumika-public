@@ -317,7 +317,7 @@ func (a *app) usageTable(c *ui.Context, rows map[string]*usageRow, roots []strin
 			switch col {
 			case 0:
 				ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, r.label).SingleLine().Tooltip(r.label)
+					cellText(c, r.label)
 					if r.note != "" {
 						ui.Text(c, r.note).TextColor(t.TextMuted).FontSize(t.Rem(0.85)).SingleLine()
 					}

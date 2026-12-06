@@ -41,7 +41,7 @@ func openDeskLog(opt backend.Options, now func() time.Time) (*applog.Root, error
 	desk := root.Logf(applog.Desk)
 	desk("桌面程序启动，数据目录 %s，配置文件 %s", dir, file)
 	if crashLogEnabled {
-		if _, err := openCrashLog(dir, now()); err != nil {
+		if err := openCrashLog(dir, now()); err != nil {
 			desk("崩溃记录打不开：%v（程序崩溃时出错信息会丢）", err)
 		}
 	}

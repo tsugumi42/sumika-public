@@ -66,6 +66,15 @@ func mutedText(c *ui.Context, s string) ui.Element {
 	return ui.Text(c, s).TextColor(c.Theme().TextMuted).SingleLine()
 }
 
+// cellText 是表格里的单行文字：只在上一帧确实被裁断时才挂完整内容的悬停提示（mygo#1968）。
+func cellText(c *ui.Context, s string) ui.Element {
+	e := ui.Text(c, s).SingleLine()
+	if e.Truncated() {
+		e.Tooltip(s)
+	}
+	return e
+}
+
 // barOf 是横向小条：frac 在 0 到 1 之间，轨道用边框色，填充用强调色（单色，不另起色板）
 func barOf(c *ui.Context, frac float64, h float32) {
 	t := c.Theme()

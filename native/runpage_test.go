@@ -41,6 +41,52 @@ func TestRunPageShellKeepsStatusTab(t *testing.T) {
 	}
 }
 
+func TestCellTextTooltipOnlyWhenTruncated(t *testing.T) {
+	long := "这是一段非常长在窄列里必然会被截断的表格单元格文字内容"
+	short := "短词"
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Padding(12).Gap(12).Children(func() {
+			ui.Box(c.Key("narrow")).Width(72).Children(func() {
+				cellText(c, long).FillWidth()
+			})
+			ui.Box(c.Key("wide")).Width(320).Children(func() {
+				cellText(c, short).FillWidth()
+			})
+		})
+	}, 420, 200)
+	tt.Frame()
+	tt.Frame()
+	count := func(want string) int {
+		n := 0
+		for _, s := range tt.Texts() {
+			if s == want {
+				n++
+			}
+		}
+		return n
+	}
+	wideR, ok := tt.Find(short)
+	if !ok {
+		t.Fatalf("找不到短词：%v", tt.Texts())
+	}
+	tt.Move(wideR.X+wideR.W/2, wideR.Y+wideR.H/2)
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	if got := count(short); got != 1 {
+		t.Fatalf("未截断单元格悬停时不应弹 Tooltip，文本出现 %d 次：%v", got, tt.Texts())
+	}
+	narrowR, ok := tt.Find(long)
+	if !ok {
+		t.Fatalf("找不到长词：%v", tt.Texts())
+	}
+	tt.Move(narrowR.X+narrowR.W/2, narrowR.Y+narrowR.H/2)
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	if got := count(long); got != 2 {
+		t.Fatalf("截断单元格悬停时应弹出完整 Tooltip，文本出现 %d 次：%v", got, tt.Texts())
+	}
+}
+
 // ───────────── 假读服务和测试台 ─────────────
 
 type fakeStats struct {

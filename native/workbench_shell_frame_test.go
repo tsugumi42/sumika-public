@@ -56,7 +56,7 @@ func TestShellTopRowsAligned(t *testing.T) {
 	}
 }
 
-// A2：三栏宽度：导航 64、列表默认 300、右栏占 320、聊天拿剩下的；两个分隔条各占 1。
+// A2：三栏宽度：导航 64、列表默认 300、右栏占 320、聊天拿剩下的（SplitGap(0) 不占布局宽）。
 func TestShellColumnWidths(t *testing.T) {
 	a := shellAppFlat()
 	a.workbench.shell.st.Panes.SideOpen = true
@@ -66,7 +66,7 @@ func TestShellColumnWidths(t *testing.T) {
 		t.Fatalf("导航 %v 列表 %v 右栏 %v，应为 64 / 300 / 320", nav.Box.W, list.Box.W, side.Box.W)
 	}
 	chat := boxOf(t, tt, "chat-local:r1")
-	if want := float32(2048 - 64 - 300 - 320 - 2); !closeTo(chat.Box.W, want) {
+	if want := float32(2048 - 64 - 300 - 320); !closeTo(chat.Box.W, want) {
 		t.Fatalf("聊天宽 %v，应为 %v", chat.Box.W, want)
 	}
 }

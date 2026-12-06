@@ -250,7 +250,7 @@ func (a *app) resourcesProcesses(c *ui.Context, rep ctlproto.ResourcesReport) {
 			if r.Label != "" {
 				name += " · " + r.Label
 			}
-			ui.Text(c, name).SingleLine().Tooltip(name)
+			cellText(c, name)
 		case 1:
 			ui.Text(c, categoryLabel(r.Category)).SingleLine()
 		case 2:
@@ -364,7 +364,10 @@ func (a *app) resourcesQueues(c *ui.Context, queues []ctlproto.QueueRow) {
 			case 0:
 				ui.Text(c, q.Label).SingleLine()
 			case 1:
-				ui.Text(c, strings.TrimSpace(q.Err)).SingleLine().TextColor(t.Danger).Tooltip(q.Err)
+				e := ui.Text(c, strings.TrimSpace(q.Err)).SingleLine().TextColor(t.Danger)
+				if e.Truncated() {
+					e.Tooltip(q.Err)
+				}
 			}
 			return
 		}

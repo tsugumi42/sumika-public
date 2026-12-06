@@ -8,8 +8,7 @@ import (
 	"testing"
 )
 
-// 连续画很多张卡，量进程私有内存。mygo 的每个 Tester 都带一整套 DirectWrite 字体且没有释放接口，
-// 每张卡新建一个就一张卡漏一套（本机量过：画一遍 linkexpand 的测试峰值 1.6 GB）。
+// 连续画很多张卡，量进程私有内存，守住 ui.Render 的文字引擎复用与释放（mygo#1902/#1903/#2085）不回退。
 // 规模测试，-short 不跑，放每日整套；日志里每隔 10 张记一行。
 func TestRenderMemoryStaysFlat(t *testing.T) {
 	if testing.Short() {

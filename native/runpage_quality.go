@@ -276,7 +276,7 @@ func (a *app) qualityMain(c *ui.Context, rows []ctlproto.QualityRow) {
 		if l.reason != nil {
 			switch col {
 			case 0:
-				ui.Text(c, l.reason.Class).SingleLine().Tooltip(l.reason.Class)
+				cellText(c, l.reason.Class)
 			case 1:
 				numText(c, fmtCount(l.reason.Count))
 			case 6:
@@ -296,7 +296,7 @@ func (a *app) qualityMain(c *ui.Context, rows []ctlproto.QualityRow) {
 		}
 		switch col {
 		case 0:
-			ui.Text(c, r.Label).SingleLine().Tooltip(r.Label)
+			cellText(c, r.Label)
 		case 1:
 			numText(c, fmtCount(r.Runs))
 		case 2:
@@ -355,7 +355,7 @@ func (a *app) qualitySlowest(c *ui.Context, rows []ctlproto.QualitySlow) {
 			if r.Model != "" {
 				label += " · " + r.Model
 			}
-			e = ui.Text(c, label).SingleLine().Tooltip(label)
+			e = cellText(c, label)
 		case 1:
 			e = numText(c, fmtCount(r.Samples))
 		case 2:
@@ -395,7 +395,7 @@ func (a *app) qualitySpans(c *ui.Context, rep ctlproto.SpansReport) {
 		switch col {
 		case 0:
 			label := spanLabel(s.Kind, s.Name)
-			ui.Text(c, label).SingleLine().Tooltip(label)
+			cellText(c, label)
 		case 1:
 			numText(c, fmtCount(s.Count))
 		case 2:
@@ -442,7 +442,7 @@ func (a *app) qualityRebuild(c *ui.Context, rep ctlproto.RebuildReport) {
 			if r.Date != "" {
 				label = r.Date
 			}
-			ui.Text(c, label).SingleLine().Tooltip(label)
+			cellText(c, label)
 		case 1:
 			numText(c, fmtCount(r.Rebuilds))
 		case 2:
@@ -461,7 +461,7 @@ func (a *app) qualityRebuild(c *ui.Context, rep ctlproto.RebuildReport) {
 			numText(c, fmtCount(r.Covered))
 		case 5:
 			why := rebuildWhy(r)
-			ui.Text(c, why).SingleLine().Tooltip(why)
+			cellText(c, why)
 		}
 	})
 }
@@ -506,7 +506,7 @@ func (a *app) qualityTools(c *ui.Context, rows []ctlproto.QualityTool) {
 		r := byKey[k]
 		switch col {
 		case 0:
-			ui.Text(c, r.Name).SingleLine().Tooltip(r.Name)
+			cellText(c, r.Name)
 		case 1:
 			numText(c, fmtCount(r.Runs))
 		case 2:
@@ -565,9 +565,9 @@ func (a *app) qualityRecent(c *ui.Context, rep ctlproto.QualityReport) {
 			if f.Model != "" {
 				label += " · " + f.Model
 			}
-			ui.Text(c, label).SingleLine().Tooltip(label)
+			cellText(c, label)
 		case 2:
-			ui.Text(c, f.Class).SingleLine().Tooltip(f.Class)
+			cellText(c, f.Class)
 		case 3:
 			ui.Text(c, f.Place).SingleLine()
 		case 4:

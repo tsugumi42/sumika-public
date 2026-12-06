@@ -74,6 +74,10 @@ type shell struct {
 	beat atomic.Pointer[watchdog.Beater]
 	// quitApp 是请求退出（mygo 的 App.Quit：它回到界面线程，触发 beforeQuit），托盘的退出项、sumika-ctl 的 quit 和退出流程最后一步都走它；测试里换掉
 	quitApp func()
+	// keepRunning 防止窗口藏到托盘后系统把后台进程降频到能效核（mygo#2197）；测试里可替换
+	keepRunning func(reason string) func()
+	// setBadgeCount 同步系统任务栏未读角标（mygo#2503）；测试里可替换
+	setBadgeCount func(int)
 
 	// 运行页存储统计（storage.go）：整个桌面程序一份，累计媒体新增字节；退出时写回
 	storageMu  sync.Mutex
@@ -91,10 +95,11 @@ type shell struct {
 	ctlPipe   string
 
 	// 以下只在界面线程读写
-	quit      int
-	trayErr   error
-	exitCode  int
-	hostState hostState
+	quit               int
+	trayErr            error
+	exitCode           int
+	hostState          hostState
+	releaseKeepRunning func()
 }
 
 // desktopToggles 把托盘菜单里的桌面开关同步给设置页（QQ 与接入）：启动后自动接收 QQ、开机自动启动。
@@ -106,8 +111,32 @@ type desktopToggles struct {
 }
 
 func newShell(a *app, opt backend.Options, demo bool) *shell {
-	s := &shell{a: a, opt: opt, demo: demo, openAtLogin: mygo.App.OpenAtLogin, setOpenAtLogin: mygo.App.SetOpenAtLogin, quitApp: mygo.App.Quit}
+	s := &shell{
+		a:              a,
+		opt:            opt,
+		demo:           demo,
+		openAtLogin:    mygo.App.OpenAtLogin,
+		setOpenAtLogin: mygo.App.SetOpenAtLogin,
+		quitApp:        mygo.App.Quit,
+		keepRunning: func(reason string) func() {
+			if !mygo.App.IsReady() {
+				return nil
+			}
+			return mygo.Power.KeepRunning(reason)
+		},
+		setBadgeCount: func(n int) {
+			if !mygo.App.IsReady() {
+				return
+			}
+			mygo.App.SetBadgeCount(n)
+		},
+	}
 	if a != nil {
+		a.setBadge = func(n int) {
+			if s.setBadgeCount != nil {
+				s.setBadgeCount(n)
+			}
+		}
 		a.deskToggles = desktopToggles{
 			autoReceive: func() (bool, bool) {
 				return s.autoRecv.Load(), !s.demo && s.settings.Load() != nil
@@ -347,6 +376,7 @@ func (s *shell) applyHost(st hostState) {
 	}
 	s.hostState = st
 	s.a.host = st
+	s.syncKeepRunning(s.quit == quitRunning && (st.Phase == phaseReceiving || st.Phase == phaseLocal))
 	if st.Phase != phaseStopping && st.Phase != phaseStopped {
 		s.a.attach(st.Reader)
 		s.a.attachMemory(st.Memory)
@@ -461,6 +491,8 @@ func (s *shell) beforeQuit(e *mygo.QuitEvent) {
 	}
 	e.PreventDefault()
 	s.quit = quitStopping
+	s.releasePowerKeepRunning()
+	s.clearBadge()
 	s.a.status = "正在退出：收好后台再关"
 	h := s.host
 	pend, st := s.a.pn.unsaved(), s.settings.Load() // 分栏的选择改了不到半秒就退出，防抖还没写的那一份
@@ -498,6 +530,40 @@ func (s *shell) beforeQuit(e *mygo.QuitEvent) {
 			mygo.App.Exit(1)
 		}
 	}()
+}
+
+func (s *shell) syncKeepRunning(active bool) {
+	if s.demo || !active {
+		s.releasePowerKeepRunning()
+		return
+	}
+	if s.releaseKeepRunning != nil || s.keepRunning == nil {
+		return
+	}
+	s.releaseKeepRunning = s.keepRunning("Sumika 后台运行与消息接收")
+}
+
+func (s *shell) releasePowerKeepRunning() {
+	if rel := s.releaseKeepRunning; rel != nil {
+		s.releaseKeepRunning = nil
+		rel()
+	}
+}
+
+func (s *shell) clearBadge() {
+	if s.a != nil {
+		s.a.applyBadgeCount(0)
+		return
+	}
+	if s.setBadgeCount != nil {
+		s.setBadgeCount(0)
+	}
+}
+
+func (s *shell) willQuit() {
+	s.releasePowerKeepRunning()
+	s.clearBadge()
+	s.destroyTray()
 }
 
 func (s *shell) destroyTray() {

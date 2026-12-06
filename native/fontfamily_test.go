@@ -93,6 +93,11 @@ func TestVariableWeightAndFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	weights := []int{300, 400, 500, 700}
+	// 非整百字重（深色模式实际用 360/460/560/660，mygo#2142 修了 Windows DirectWrite 吸附整百）：
+	// 在字体原内部族名（SumikaTestRounded，走 DirectWrite AddFontFile）下同字号墨迹随字重严格递增；
+	// 注：mygo@v0.11.1 对自定义别名（givenFaces → AddFontFaceReference）在 Windows 上仍会吸附整百。
+	fineWeights := []int{300, 360, 400, 460, 500}
+	const nativeFam = "SumikaTestRounded"
 	var widths [4]float32
 	tt := ui.NewTester(func(c *ui.Context) {
 		for i, w := range weights {
@@ -104,14 +109,30 @@ func TestVariableWeightAndFallback(t *testing.T) {
 					ui.Text(c.Key(f+tx), tx).Font(f).FontSize(48).TextColor(ui.Hex("#000000")).Label(f + "|" + tx)
 				}
 			}
+			for _, w := range fineWeights {
+				key := "w-" + string(rune('0'+w/100)) + string(rune('0'+(w/10)%10))
+				ui.Text(c.Key(key), "你好 Hello").Font(nativeFam).FontSize(40).FontWeight(w).TextColor(ui.Hex("#000000")).Label(key)
+			}
 		})
-	}, 600, 400)
+	}, 600, 640)
 	tt.Frame()
 	tt.Frame()
 	for i := 1; i < len(weights); i++ {
 		if widths[i] <= widths[i-1] {
 			t.Fatalf("字重 %d 的宽度 %v 没有比 %d 的 %v 宽，可变字重没起作用", weights[i], widths[i], weights[i-1], widths[i-1])
 		}
+	}
+	var prevInk int
+	for i, w := range fineWeights {
+		key := "w-" + string(rune('0'+w/100)) + string(rune('0'+(w/10)%10))
+		ink := inkOf(tt, key)
+		if ink <= 0 {
+			t.Fatalf("非整百字重 %d 没画出墨迹：%d", w, ink)
+		}
+		if i > 0 && ink <= prevInk {
+			t.Fatalf("非整百字重 %d 墨迹 %d 没有大于 %d 的 %d（可能被吸附到整百字重）", w, ink, fineWeights[i-1], prevInk)
+		}
+		prevInk = ink
 	}
 	rare, sys := inkOf(tt, fam+"|龘"), inkOf(tt, "|龘")
 	if rare <= 0 || rare != sys {

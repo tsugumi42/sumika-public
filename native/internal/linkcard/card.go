@@ -78,7 +78,7 @@ type Options struct {
 	// EmojiDir 是 Twemoji 的 SVG 目录（文件名是码位，如 1f44d.svg）；空就找 exe 旁边的 twemoji/，再找本机开发用的 native/twemoji。
 	// 都没有时表情交字体画，并写一条加载问题
 	EmojiDir string
-	// register 只给测试换：注册字体给 mygo；nil 用 uiFonts（同一份字体一个进程只注册一次）
+	// register 只给测试换：注册字体给 mygo；nil 直接用 ui.RegisterFont（mygo v0.11+ 已内置按字族与内容去重）
 	register func([]byte, string) error
 }
 type request struct {
@@ -110,7 +110,7 @@ func NewWith(o Options) *Renderer {
 		o.Now = time.Now
 	}
 	if o.register == nil {
-		o.register = uiFonts // 同一份字体一个进程只交给 mygo 一次（fontonce.go）
+		o.register = ui.RegisterFont
 	}
 	r := &Renderer{jobs: make(chan request), stop: make(chan struct{}), done: make(chan struct{}), opt: o}
 	go func() {
@@ -242,7 +242,7 @@ func render(d Data) (Output, error) {
 	t := theme.Light()
 	h := 0
 	var bg ui.Color
-	img := renderOffscreen(func(c *ui.Context) {
+	img := ui.Render(func(c *ui.Context) {
 		theme.Apply(c, t)
 		bg = c.Theme().Background
 		c.Root().Background(ui.Transparent) // 根节点默认铺主题底色（不透明），文字落在上面会按子像素画

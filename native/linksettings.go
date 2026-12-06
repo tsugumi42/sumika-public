@@ -420,6 +420,15 @@ func (a *app) linkDialogs(c *ui.Context) {
 		a.settingsSearch(c, "link-search", &s.query, "搜索会话")
 		s.filter()
 		s.list.Selected = &s.highlight
+		s.list.KeepAccent = true
+		if k := a.settingsKit(); k != nil {
+			s.list.SelectionColor = k.P.Selected
+			s.list.SelectionTextColor = k.P.Ink
+		} else {
+			t := c.Theme()
+			s.list.SelectionColor = t.SurfacePressed
+			s.list.SelectionTextColor = t.Text
+		}
 		s.list.Header = func(i int) bool { return s.rows[i].header != "" }
 		list := ui.List(c, &s.list, len(s.rows)).Grow(1).MinHeight(0).ItemKey(func(i int) any {
 			r := s.rows[i]

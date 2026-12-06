@@ -209,6 +209,9 @@ type app struct {
 	viewCtx    context.Context    // 当前数据源的寿命：小黄脸、图的后台活跟着它走
 	postFn     func(func())
 	savePanes  func(desksettings.Panes) // 把分栏的选择写进桌面设置（后台线程写）；设置读出来以后由外壳放进来，没有就不存
+	setBadge   func(int)                // 同步系统任务栏未读角标（mygo#2503）；未设或 App 未就绪时为空操作
+	badgeSet   bool
+	badgeCount int
 
 	faces     *faceStore
 	bodies    bodyStore
@@ -268,6 +271,8 @@ func runMain() int {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return 0 // 已经开着的那个会把主窗口叫出来（OnSecondInstance）
 	}
+	// 在 App.Run() 前覆盖 PathLogs，阻止 mygo v0.11+ 内置 logCrashes() 在 %APPDATA%\Sumika*\logs\ 落盘（见 crashlog.go）。
+	mygo.App.SetPath(mygo.PathLogs, crashLogsDir(opt, demo))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &app{ctx: ctx, cancel: cancel, auto: os.Getenv("SUMIKA_DEMO"), started: time.Now(), demoMode: demo, mainView: desksettings.MainViewWorkbench, recalled: map[string]bool{}, speakers: map[string]bool{}, keys: map[string]api.ConversationKey{}}
@@ -299,7 +304,7 @@ func runMain() int {
 	mygo.App.OnNotificationClick(sh.notificationClicked)
 	mygo.App.OnWindowAllClosed(func() {}) // 窗口平时只隐藏；真没有窗口了也由退出流程决定
 	mygo.App.OnBeforeQuit(sh.beforeQuit)
-	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { sh.destroyTray() })
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { sh.willQuit() })
 	mygo.App.WhenReady(sh.ready)
 	// notify 工具的系统通知出口：mygo 的桌面通知（Show 会自己回到主线程）
 	tools.SetNotifier(func(title, body string) error {
@@ -342,6 +347,7 @@ func (a *app) attach(r api.Reader) {
 	a.localRuns, a.composers, a.approvals, a.approvalState, a.approvalErr, a.localStatus, a.heldBy = nil, nil, nil, nil, "", nil, nil
 	a.questions, a.questionState, a.questionErr = nil, nil, ""
 	a.sel, a.msgs, a.chars, a.convs, a.local, a.homes = "", nil, nil, nil, nil, nil
+	a.syncBadge()
 	a.dialogRevision++
 	a.dialogs = [2]conversationList{}
 	a.keys = map[string]api.ConversationKey{}
@@ -437,6 +443,7 @@ func (a *app) applyOverview(gen uint64, v api.Result[api.Overview]) {
 		}
 	}
 	a.dialogRevision++
+	a.syncBadge()
 	a.moreConv = o.Conversations.HasMore
 	a.caps, a.runtime = o.Capabilities, o.Runtime
 	if a.demoMode && a.set == nil {
@@ -452,6 +459,37 @@ func (a *app) applyOverview(gen uint64, v api.Result[api.Overview]) {
 	if a.sel == "" && len(a.local) > 0 {
 		a.open(a.local[0].Key.Conversation)
 		a.autoDemo()
+	}
+}
+
+// totalUnread 汇总全部会话（本地私聊、本地群聊、QQ 会话）的未读数，负数按 0 计。
+func (a *app) totalUnread() int {
+	total := 0
+	for _, list := range [][]conv{a.local, a.homes, a.convs} {
+		for _, c := range list {
+			if c.Unread > 0 {
+				total += c.Unread
+			}
+		}
+	}
+	return total
+}
+
+// syncBadge 把当前总未读数同步到系统任务栏角标（mygo#2503）。
+func (a *app) syncBadge() {
+	a.applyBadgeCount(a.totalUnread())
+}
+
+func (a *app) applyBadgeCount(n int) {
+	if n < 0 {
+		n = 0
+	}
+	if a.badgeSet && a.badgeCount == n {
+		return
+	}
+	a.badgeCount, a.badgeSet = n, true
+	if a.setBadge != nil {
+		a.setBadge(n)
 	}
 }
 

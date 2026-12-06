@@ -258,7 +258,10 @@ func (a *app) modelNote(c *ui.Context, text string, failure bool) {
 	style := theme.T(c).Typography().Body()
 	ui.Row(c).FillWidth().Justify(ui.End).Padding(0, m.ButtonNoIconPaddingRight(), c.Theme().Space(0.5), m.ButtonNoIconPaddingLeft()).Children(func() {
 		// 状态和失败原因直接替换，避免文字过渡保留旧的加载提示。
-		e := ui.Text(c, text).Font(theme.T(c).Typography().Font()).FontSize(style.Size() * c.Preferences().TextScale).FontWeight(style.Weight()).TextColor(c.Theme().TextMuted).SingleLine().MinWidth(0).Tooltip(text)
+		e := ui.Text(c, text).Font(theme.T(c).Typography().Font()).FontSize(style.Size() * c.Preferences().TextScale).FontWeight(style.Weight()).TextColor(c.Theme().TextMuted).SingleLine().MinWidth(0)
+		if e.Truncated() {
+			e.Tooltip(text)
+		}
 		if failure {
 			e.TextColor(c.Theme().Danger)
 		}
