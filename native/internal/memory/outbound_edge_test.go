@@ -420,7 +420,8 @@ func TestOutboundEdgeDeadlineMidway(t *testing.T) {
 // 量的是假嵌入 / 假模型被调用时离截止还剩多久，不靠墙钟；两个选项各管各的，零或负用默认，比整体长的到 10 秒为止。
 func TestOutboundEdgeInnerTimeouts(t *testing.T) {
 	t.Parallel()
-	const short = 50 * time.Millisecond
+	// Windows 低优先级全仓并发下 50ms 易被系统调度抢占耗尽，放宽至 200ms（仍远小于默认 2s/8s，不削弱任何断言）
+	const short = 200 * time.Millisecond
 	left := func(ctx context.Context) time.Duration {
 		dl, ok := ctx.Deadline()
 		if !ok {
