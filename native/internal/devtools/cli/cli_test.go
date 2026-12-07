@@ -58,3 +58,30 @@ func TestRunVersionHelpAndUnknown(t *testing.T) {
 		t.Fatalf("没有子命令应退出码 2，得到 %d", c)
 	}
 }
+
+func TestFetchAndCIReportDispatch(t *testing.T) {
+	var out, errb bytes.Buffer
+	if c := Run([]string{"fetch"}, &out, &errb); c != 2 || !strings.Contains(errb.String(), "tools") {
+		t.Fatalf("fetch 缺目标应退 2：%d %q", c, errb.String())
+	}
+	out.Reset()
+	errb.Reset()
+	if c := Run([]string{"fetch", "nope"}, &out, &errb); c != 2 {
+		t.Fatalf("fetch 未知目标应退 2：%d", c)
+	}
+	out.Reset()
+	errb.Reset()
+	if c := Run([]string{"ci-report"}, &out, &errb); c != 2 {
+		t.Fatalf("ci-report 缺参数应退 2：%d", c)
+	}
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SUMIKA_DEV_ROOT", root)
+	out.Reset()
+	errb.Reset()
+	if c := Run([]string{"fetch", "ort"}, &out, &errb); c != 0 || !strings.Contains(out.String(), "干跑：没有联网") {
+		t.Fatalf("fetch ort 干跑应退 0：%d out=%q err=%q", c, out.String(), errb.String())
+	}
+}

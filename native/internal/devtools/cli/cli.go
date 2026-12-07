@@ -9,8 +9,10 @@ import (
 	"sort"
 	"strings"
 
+	"sumika-native/internal/devtools/cireport"
 	"sumika-native/internal/devtools/conflicts"
 	"sumika-native/internal/devtools/docs"
+	"sumika-native/internal/devtools/fetch"
 	"sumika-native/internal/devtools/gofmt"
 	"sumika-native/internal/devtools/hook"
 	"sumika-native/internal/devtools/notice"
@@ -42,6 +44,10 @@ const usage = `sumika-dev：Sumika 的开发工具（仓库脚本和钩子的 Go
   sumika-dev notice [--reports 目录] [--no-ci]
                         主会话的报告提醒（原 scripts/report-notice.ts，Claude Code 的 UserPromptSubmit 钩子）：从标准输入读钩子 JSON，
                         把近两天复盘、巡检、早报里这个会话没看过的“## 给主会话”，加上 gh 查到的公开仓库 main 近 48 小时 CI 失败（--no-ci 不查）打出来；永远退出码 0，出错不挡发消息
+  sumika-dev fetch <tools|assets|twemoji|ort> [参数]
+                        下载并核验开发与 CI 所需的工具/素材（rg/fd、文渊圆体、Twemoji、onnxruntime.dll；twemoji 与 ort 默认干跑，加 --yes 才落盘）
+  sumika-dev ci-report <go-test.json> [out.txt]
+                        解析 go test -json 输出包结论、红用例折叠原文、跳过汇总，并在检测到 CI 必需依赖缺失导致的跳过时判红
 
 环境变量：
   SUMIKA_DEV_ROOT=<native 或仓库根>   指定模块根（默认从程序所在位置往上找 native/go.mod）
@@ -142,6 +148,18 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			return 0
 		}
 		return notice.Run(args[1:], root, os.Stdin, stdout, stderr)
+	case "fetch":
+		if len(args) >= 2 && fetch.HasTarget(args[1]) {
+			root, err := repoRoot()
+			if err != nil {
+				fmt.Fprintln(stderr, "错误：", err)
+				return 1
+			}
+			return fetch.Run(args[1:], root, stdout, stderr)
+		}
+		return fetch.Run(args[1:], "", stdout, stderr)
+	case "ci-report":
+		return cireport.Run(args[1:], stdout, stderr)
 	case "-h", "-help", "--help", "help":
 		fmt.Fprint(stdout, usage)
 		return 0
