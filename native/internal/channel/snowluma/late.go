@@ -135,6 +135,8 @@ func (a *Adapter) lateReply(lc lateCall, frame []byte, hook func(types.LateRecei
 		a.logf("发送回包迟到了 %d 毫秒（之前已按“写出以后没有回包”交了结果未知）：仍不能确认（%s）", after.Milliseconds(), r.Err)
 	}
 	if hook != nil {
-		hook(types.LateReceipt{Receipt: r, After: after})
+		// 另起协程交：回调要拿出口的认领锁、读库、写插件日志，不能卡住收帧（复核问题 5）。
+		// 晚交一点不要紧：随后的回声若先被认领，出口看到段已确认就不再处理这个回包
+		go hook(types.LateReceipt{Receipt: r, After: after})
 	}
 }

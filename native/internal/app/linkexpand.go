@@ -333,8 +333,10 @@ func (a *App) recallDupRefusal(conv types.Conversation, orig, dup linkplugin.Par
 	if why != "" {
 		return "补发份：" + why
 	}
+	// 补发份只靠迟到回包确认的（ADR-400）：库里仍是结果未知，但协议端已经说了它以这个号发出去了，出口记着，也算确认（复核问题 1）
+	byLateReply := dp.State == store.PartUnknown && a.outlet.RepliedID(dup.PlanID, dup.Idx) == dup.PlatformID
 	switch {
-	case dp.State != store.PartConfirmed || dp.PlatformID != dup.PlatformID || (dp.Via != types.ViaEcho && dp.Via != types.ViaReply):
+	case !byLateReply && (dp.State != store.PartConfirmed || dp.PlatformID != dup.PlatformID || (dp.Via != types.ViaEcho && dp.Via != types.ViaReply)):
 		return "补发份不是确认送到的那一段"
 	case dp.SentAt <= 0 || a.now().Sub(time.UnixMilli(dp.SentAt)) > linkplugin.RecallWithin:
 		return "超过 2 分钟"

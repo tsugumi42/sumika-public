@@ -1,3 +1,5 @@
+//go:build manual
+
 package app
 
 // 真实模型试验：只在设了 SUMIKA_REAL_IMAGES_OUT（输出目录）时跑，经本机 Magpie 发真请求；数据全在临时目录。

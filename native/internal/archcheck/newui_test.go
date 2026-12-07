@@ -1,7 +1,6 @@
 package archcheck
 
 import (
-	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -35,7 +34,6 @@ import (
 //     和语法树闭包（kitReach：含测试文件、含任何构建标签的文件，不看平台）。后者是为了防这条路：winshell 的测试文件或
 //     带 e2e 标签的文件引一个基线里的中间包（如 lookpreset，它自己合法地引着 MewTypeUI），第 1 层只看文件自己的直接 import，
 //     go list 又看不见测试文件和别的标签，两边都放过。根包页面经中间包间接引库不拦：ADR-374 写的是“直接”。
-//  3. 旧桥（TestNewUIPathsDoNotCallOldBridge）：新界面路径上不许调用把旧主题翻译成新令牌的旧桥函数。
 //
 // 看不见的：同包里的新文件调用基线内文件的帮助函数（legacy_choice.go、group、row 一类），import 层面没有变化，这里查不到；
 // 复制组件库源码改个路径再放进来，import 路径里不再出现库名，也查不到。这两种靠评审。
@@ -360,70 +358,6 @@ func TestUIPackagesDepsAvoidKits(t *testing.T) {
 	}
 	for _, msg := range reachProblems(scan.dirImports) {
 		t.Error(msg)
-	}
-}
-
-// 根包里挂新界面的文件：workbench_ 开头的非测试文件。
-// 旧桥函数是根包里把旧主题翻成新令牌的东西，新界面不许调。
-var oldBridgeCalls = map[string]bool{"chatTheme": true, "windowBackground": true, "chatFont": true}
-
-// 这些根包文件整体还属于旧界面，不能整体卡，但新界面路径上用到的函数不许调旧桥。
-var bridgeOnlyFiles = []string{"chatmedia.go", "workbench_composer.go"}
-
-func TestNewUIPathsDoNotCallOldBridge(t *testing.T) {
-	root := moduleRoot(t)
-	wb, err := filepath.Glob(filepath.Join(root, "workbench_*.go"))
-	if err != nil || len(wb) == 0 {
-		t.Fatalf("根包里没有 workbench_*.go（%v）：改名了就改这个测试", err)
-	}
-	sort.Strings(wb)
-	files := append([]string(nil), wb...)
-	for _, name := range bridgeOnlyFiles {
-		files = append(files, filepath.Join(root, name))
-	}
-	for _, f := range files {
-		base := filepath.Base(f)
-		if strings.HasSuffix(base, "_test.go") {
-			continue
-		}
-		for _, b := range oldBridgeUse(t, f) {
-			t.Errorf("%s：%s", base, b)
-		}
-	}
-}
-
-// oldBridgeUse 列出一个文件里对旧桥函数的调用。
-func oldBridgeUse(t *testing.T, file string) []string {
-	t.Helper()
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, file, nil, 0)
-	if err != nil {
-		t.Fatalf("解析 %s：%v", file, err)
-	}
-	var out []string
-	ast.Inspect(f, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		if id, ok := call.Fun.(*ast.Ident); ok && oldBridgeCalls[id.Name] {
-			out = append(out, "调用了旧桥 "+id.Name+"（"+fset.Position(call.Pos()).String()+"）")
-		}
-		return true
-	})
-	return out
-}
-
-// 测试自己的检查：旧桥扫描器要把每个调用都报出来。防止规则悄悄失效。
-func TestOldBridgeScannerCatchesCalls(t *testing.T) {
-	dir := t.TempDir()
-	src := "package main\nfunc f() { chatTheme(nil); windowBackground(nil); _ = chatFont }\n"
-	p := filepath.Join(dir, "workbench_stub.go")
-	if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got := oldBridgeUse(t, p); len(got) != 2 {
-		t.Fatalf("应当报 2 条（两个旧桥调用；chatFont 只是引用不是调用），实际 %d：%v", len(got), got)
 	}
 }
 

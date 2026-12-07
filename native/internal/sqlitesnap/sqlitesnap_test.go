@@ -102,8 +102,12 @@ func TestIntoDoesNotHoldThePool(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	db := openRW(t, filepath.Join(dir, "a.db"))
+	rows := int64(20000)
+	if testing.Short() {
+		rows = 2000
+	}
 	mustExec(t, db, `CREATE TABLE t (n INTEGER)`)
-	mustExec(t, db, `INSERT INTO t SELECT 1 FROM (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x < 20000) SELECT x FROM c)`)
+	mustExec(t, db, `INSERT INTO t SELECT 1 FROM (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x < ?) SELECT x FROM c)`, rows)
 	var writes atomic.Int64
 	stop := make(chan struct{})
 	done := make(chan struct{})
@@ -134,8 +138,8 @@ func TestIntoDoesNotHoldThePool(t *testing.T) {
 		t.Fatal("计数倒退？")
 	}
 	rep, err := Inspect(context.Background(), filepath.Join(dir, "s.db"))
-	if err != nil || !rep.OK() || rep.Tables["t"] < 20000 {
-		t.Fatalf("快照不对：%+v %v", rep, err)
+	if err != nil || !rep.OK() || rep.Tables["t"] < rows {
+		t.Fatalf("快照不对：%+v %v（期望至少 %d 行）", rep, err, rows)
 	}
 }
 

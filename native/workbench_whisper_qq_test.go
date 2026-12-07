@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"sumika-native/internal/api"
-	"sumika-native/internal/llm/llmtest"
+	backend "sumika-native/internal/app"
 	"sumika-native/internal/segview"
 )
 
@@ -23,24 +23,45 @@ func (s stubWhisper) SendWhisper(_ context.Context, k api.ConversationKey, parts
 	return api.WhisperReceipt{Batch: "编造批号"}, nil
 }
 
-// qqWhisperUI 开新界面，切到一个编造的 QQ 会话（不连 QQ、不读真实数据），列表里放一条群友的话。
+// qqWhisperUI 直接用轻量 shellAppFlat + shellTester 挂载假后端，切到一个编造的 QQ 会话，不启真实 SQLite/app.App/llmtest。
 func qqWhisperUI(t *testing.T, key api.ConversationKey, observers []string) (*localUIHarness, *observedWhisper) {
 	t.Helper()
-	h := wbUI(t, llmtest.Script{Reply: llmtest.Text("编造回复")}, nil)
-	ow := observeWhisper(h)
-	h.a.reader = stubWhisper{ow}
+	ctx, cancel := context.WithCancel(context.Background())
+	a := shellAppFlat()
+	a.ctx = ctx
+	a.demoMode = false
+	a.host = hostState{Mode: backend.Receive}
+	a.firstDone = true
+	q := &uiQueue{}
+	a.postFn = q.post
+	ow := &observedWhisper{}
+	a.reader = stubWhisper{ow}
+	a.chars = []character{
+		{ID: "char00", Name: "编造角色char00", Model: "test/local"},
+		{ID: "char01", Name: "编造角色char01", Model: "test/local"},
+	}
+	a.local = []conv{
+		{Key: api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: "console:char00"}, Kind: "local", Title: "编造角色char00", Observers: []string{"char00"}},
+		{Key: api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: "console:char01"}, Kind: "local", Title: "编造角色char01", Observers: []string{"char01"}},
+	}
+	for _, c := range a.local {
+		a.keys[c.Key.Conversation] = c.Key
+	}
 	kind := "group"
 	if key.Scene == "private" {
 		kind = "private"
 	}
-	h.a.convs = append(h.a.convs, conv{Key: key, Kind: kind, Title: "编造的 QQ 会话", Observers: observers})
-	h.a.sel, h.a.title, h.a.group = key.Conversation, "编造的 QQ 会话", key.Scene == "group"
-	h.a.keys[key.Conversation] = key
-	h.a.msgs = []*msg{{id: "qq-e1", who: "编造群友", actor: "300", text: "群友编的一句", blocks: segview.TextBlocks("群友编的一句"), at: 60000}}
-	h.a.list = h.a.newList()
-	h.tt.Frame()
-	h.tt.Frame()
-	return h, ow
+	a.convs = []conv{{Key: key, Kind: kind, Title: "编造的 QQ 会话", Observers: observers}}
+	a.sel, a.title, a.group = key.Conversation, "编造的 QQ 会话", key.Scene == "group"
+	a.keys[key.Conversation] = key
+	a.msgs = []*msg{{id: "qq-e1", who: "编造群友", actor: "300", text: "群友编的一句", blocks: segview.TextBlocks("群友编的一句"), at: 60000}}
+	a.list = a.newList()
+	tt := shellTester(a, 2048, 1030)
+	t.Cleanup(func() {
+		a.workbench.shell.sideLog.reset("")
+		cancel()
+	})
+	return &localUIHarness{a: a, q: q, tt: tt}, ow
 }
 
 func qqGroup(id string) api.ConversationKey {

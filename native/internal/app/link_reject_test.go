@@ -304,6 +304,13 @@ func (p *rejectPeer) answerRecall(c *websocket.Conn, echo string, data []byte) {
 	}
 }
 
+// resetRecalls 清掉收到过的 delete_msg（夹具里插件自己撤过以后，测试再单独测宿主门槛）
+func (p *rejectPeer) resetRecalls() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.recalls = nil
+}
+
 func (p *rejectPeer) recallSnapshot() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()

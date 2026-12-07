@@ -1,3 +1,5 @@
+//go:build manual
+
 package memsource
 
 // 真实库探针（平时跳过）：Bun 格式的行 Go 没有写入代码，造的数据只能证明"照我理解的格式读得出"，合并前要在真实库上量一次。

@@ -152,3 +152,56 @@ func TestSplitPartID(t *testing.T) {
 		}
 	}
 }
+
+// 回声先认领了，随后的迟到回包不覆盖回声的记录（直接测 echoBook.replied：LateReceipt 的库状态检查会先挡住，测不到这一支，复核问题 6）
+// 改坏检查：replied 里去掉 !r.note.FromReply 的判断，这条红
+func TestRepliedKeepsEchoRecord(t *testing.T) {
+	t.Parallel()
+	var b echoBook
+	now := time.Unix(1_800_000_000, 0)
+	b.claimed(now, time.Minute, linkSrc, "p1", 0, EchoNote{PlatformID: "7001", Strong: true, MediaMissing: true})
+	if fn := b.replied(now, time.Minute, linkSrc, "p1", 0, EchoNote{PlatformID: "7001", FromReply: true}); fn != nil {
+		t.Fatal("没放弃过，不交回调")
+	}
+	if r := b.notes[partID("p1", 0)]; r.note.FromReply || !r.note.Strong || !r.note.MediaMissing {
+		t.Fatalf("回声的记录（图在不在、强匹配）不能被回包盖掉：%+v", r.note)
+	}
+	// 回包的记录可以被后来的回包换掉（同一段只会有一个回包，这里只验不卡住）
+	b.replied(now, time.Minute, linkSrc, "p2", 0, EchoNote{PlatformID: "7002", FromReply: true, LatencyMS: 1})
+	b.replied(now, time.Minute, linkSrc, "p2", 0, EchoNote{PlatformID: "7002", FromReply: true, LatencyMS: 2})
+	if r := b.notes[partID("p2", 0)]; r.note.LatencyMS != 2 {
+		t.Fatalf("%+v", r.note)
+	}
+}
+
+// 适配器交了超时、出口还没写成结果未知（段仍是发送中）时回包落进来：照样接住，等的人随后拿得到（复核问题 3）。
+// RepliedID 给出回包确认的号；回声认领后不再算“只靠回包”
+// 改坏检查：LateReceipt 只接 PartUnknown，这条红
+func TestLateReceiptWhileSendingAndRepliedID(t *testing.T) {
+	t.Parallel()
+	h := newOH(t, mediaCaps, unguardedLinks)
+	h.withIntake()
+	h.unknownReceipts()
+	id := h.sendPics("看图", 1)
+	h.waitPlan(id, store.PlanUnknown)
+	st := h.st
+	if _, err := st.Events.Exec(`UPDATE outbound_parts SET state = ? WHERE plan_id = ? AND idx = 0`, store.PartSending, id); err != nil {
+		t.Fatal(err)
+	}
+	h.out.LateReceipt(h.ad.Name(), lateOK(id, 0, "7001", 10*time.Second))
+	if _, err := st.Events.Exec(`UPDATE outbound_parts SET state = ? WHERE plan_id = ? AND idx = 0`, store.PartUnknown, id); err != nil {
+		t.Fatal(err)
+	}
+	if n, ok := h.out.AwaitPart(context.Background(), linkSrc, id, 0, 0); !ok || !n.FromReply || n.PlatformID != "7001" {
+		t.Fatalf("发送中落进来的回包也接住：%+v %v", n, ok)
+	}
+	if got := h.out.RepliedID(id, 0); got != "7001" {
+		t.Fatalf("RepliedID：%q", got)
+	}
+	if !h.claim(picEcho("7001", "看图", md5Of(1)+".png")) {
+		t.Fatal("回声该认领得到")
+	}
+	if got := h.out.RepliedID(id, 0); got != "" {
+		t.Fatalf("回声认领后不再是只靠回包：%q", got)
+	}
+}

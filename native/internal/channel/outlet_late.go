@@ -45,12 +45,30 @@ func (o *Outlet) LateReceipt(channelName string, lr types.LateReceipt) {
 	if err := o.db(func() (e error) { plan, e = db.GetPlan(planID); return }); err != nil {
 		return
 	}
-	if idx < 0 || idx >= len(plan.Parts) || plan.Parts[idx].State != store.PartUnknown {
-		return // 回声已经先认领了（或别的终态）：不用再说
+	if idx < 0 || idx >= len(plan.Parts) {
+		return
+	}
+	if st := plan.Parts[idx].State; st != store.PartUnknown && st != store.PartSending {
+		// 回声已经先认领了（或别的终态）：不用再说。发送中也接：适配器交了超时、出口还没写成结果未知的那一下，
+		// 回包可能正好落进来；迟到表的条目已经取走，这里不接就再没人接了（复核问题 3）
+		return
 	}
 	note := EchoNote{PlatformID: r.PlatformID, Account: plan.Account, LatencyMS: lr.After.Milliseconds(), FromReply: true}
 	notify = o.echoes.replied(o.clock.Now(), o.cfg.EchoWindow, plan.Origin, planID, idx, note)
 	o.logf("会话 %s 的计划 %s（来源 %s）第 %d 段：回包迟到 %d 毫秒，协议端确认已发出（库里仍记结果未知，等回声认领）", plan.Conversation, planID, plan.Origin, idx, lr.After.Milliseconds())
+}
+
+// RepliedID 是这一段迟到回包确认的平台消息号（窗口内、还没被真回声的记录盖掉；没有为空串）。
+// 宿主撤补发份时用：补发份只靠迟到回包确认、库里仍是结果未知，协议端也已经说了它以这个号发出去了（复核问题 1）
+func (o *Outlet) RepliedID(planID string, idx int) string {
+	b := &o.echoes
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	r, ok := b.notes[partID(planID, idx)]
+	if !ok || !o.clock.Now().Before(r.until) || !r.note.FromReply {
+		return ""
+	}
+	return r.note.PlatformID
 }
 
 // splitPartID 拆 partID（“计划号:段序”）

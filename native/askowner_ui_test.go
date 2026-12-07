@@ -57,12 +57,14 @@ func TestAskOwnerCardClickOption(t *testing.T) {
 	if !h.tt.HasText("先不答") || !h.a.localRun("console:char00").busy {
 		t.Fatalf("卡片或忙碌状态不对：%v", h.tt.Texts())
 	}
-	h.shotComposerRegion(t, "question-card-light.png")
-	h.tt.SetDark(true)
-	h.tt.Frame()
-	h.shotComposerRegion(t, "question-card-dark.png")
-	h.tt.SetDark(false)
-	h.tt.Frame()
+	if os.Getenv("SUMIKA_SHOT_DIR") != "" {
+		h.shotComposerRegion(t, "question-card-light.png")
+		h.tt.SetDark(true)
+		h.tt.Frame()
+		h.shotComposerRegion(t, "question-card-dark.png")
+		h.tt.SetDark(false)
+		h.tt.Frame()
+	}
 	h.click(t, "方案甲")
 	h.until(t, "答完说完", func() bool { return !h.a.localRun("console:char00").busy && h.tt.HasText("好的，按甲做") })
 	if h.tt.HasText("方案乙") || h.tt.HasText("先不答") {
