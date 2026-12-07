@@ -3,10 +3,11 @@
 // 名单里只有一个编造号码；SUMIKA_SCAN_DATA 指向一个没有名单的空目录，被改道的话扫描会读到空名单、退出 2 或放行，而不是拦下。
 import { Database } from 'bun:sqlite'
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { devEnv, devExe } from './lib/sumika-dev.ts'
+import { pathToFileURL } from 'node:url'
+import { devEnv, devExe, installBuiltExe } from './lib/sumika-dev.ts'
 
 // --parallel=8 下同时起 sh、git、sumika-dev 偶尔超过默认 5 秒，放宽防超时上限（不放宽任何断言）
 setDefaultTimeout(30_000)
@@ -123,3 +124,48 @@ test('生产构建的程序见到 SUMIKA_SCAN_DATA、SUMIKA_SCAN_MAIBOT（含小
     expect(out).toContain('拒绝扫描')
   }
 })
+
+test('devExe 并发冷启动与改名冲突兜底：排他锁回收陈旧锁、多进程并发无 EPERM/ENOENT，目标已存在时改名失败删临时文件复用', async () => {
+  // 1) installBuiltExe 兜底分支：目标已存在时改名抛 EPERM -> 删临时文件并复用；目标不存在或 0 字节 -> 删临时文件并抛错
+  const d = tmp()
+  const existingExe = join(d, 'sumika-dev.exe')
+  const tmpOk = `${existingExe}.new.1`
+  writeFileSync(existingExe, 'existing-binary')
+  writeFileSync(tmpOk, 'fresh-binary')
+  const eperm = Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+  installBuiltExe(tmpOk, existingExe, () => { throw eperm })
+  expect(existsSync(tmpOk)).toBe(false)
+  expect(readFileSync(existingExe, 'utf8')).toBe('existing-binary')
+
+  const missingExe = join(d, 'missing.exe')
+  const tmpFail = `${missingExe}.new.2`
+  writeFileSync(tmpFail, 'fresh-binary')
+  expect(() => installBuiltExe(tmpFail, missingExe, () => { throw eperm })).toThrow('EPERM')
+  expect(existsSync(tmpFail)).toBe(false)
+
+  // 2) 干净目录 + 陈旧锁（已退出 PID）下 3 进程并发调 devExe：全部成功，无锁与临时文件残留
+  const cold = tmp()
+  mkdirSync(join(cold, 'native/bin'), { recursive: true })
+  for (const f of ['go.mod', 'go.sum']) copyFileSync(join(repoRoot, 'native', f), join(cold, 'native', f))
+  for (const sub of ['cmd/sumika-dev', 'internal/devtools', 'internal/jsjson', 'internal/netsafe'])
+    cpSync(join(repoRoot, 'native', sub), join(cold, 'native', sub), { recursive: true })
+  const dead = Bun.spawn([process.execPath, '-e', ''], { stdout: 'ignore', stderr: 'ignore' })
+  await dead.exited
+  writeFileSync(join(cold, 'native/bin/.sumika-dev-build.lock'), JSON.stringify({ pid: dead.pid, at: new Date().toISOString() }))
+
+  const modUrl = pathToFileURL(join(repoRoot, 'scripts/lib/sumika-dev.ts')).href
+  const script = `import { devExe, devEnv } from ${JSON.stringify(modUrl)}; const exe = devExe(${JSON.stringify(cold)}); const v = Bun.spawnSync([exe, 'version'], { env: devEnv(), stdout: 'pipe', stderr: 'pipe' }); if (v.exitCode !== 0) { console.error(v.stderr.toString()); process.exit(v.exitCode ?? 1) }; console.log(exe)`
+  const procs = Array.from({ length: 3 }, () => Bun.spawn([process.execPath, '-e', script], { cwd: repoRoot, env: cleanEnv(), stdout: 'pipe', stderr: 'pipe' }))
+  const results = await Promise.all(procs.map(async (p) => ({
+    code: await p.exited,
+    out: await new Response(p.stdout).text(),
+    err: await new Response(p.stderr).text(),
+  })))
+  for (const r of results) {
+    if (r.code !== 0) throw new Error(`并发 devExe 失败（exit ${r.code}）：${r.err}`)
+    expect(r.out.trim()).toBe(join(cold, 'native/bin/sumika-dev.exe'))
+  }
+  expect(statSync(join(cold, 'native/bin/sumika-dev.exe')).size).toBeGreaterThan(0)
+  const leftover = readdirSync(join(cold, 'native/bin')).filter((f) => f.includes('.new.') || f === '.sumika-dev-build.lock')
+  expect(leftover).toEqual([])
+}, 120_000)
