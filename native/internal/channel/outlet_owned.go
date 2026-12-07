@@ -1,9 +1,47 @@
 package channel
 
 import (
+	"time"
+
 	"sumika-native/internal/channel/types"
 	"sumika-native/internal/store"
 )
+
+func (o *Outlet) endRelease() {
+	o.mu.Lock()
+	o.releasing--
+	if o.releasing == 0 && o.releaseDone != nil {
+		close(o.releaseDone)
+		o.releaseDone = nil
+	}
+	o.mu.Unlock()
+}
+
+func (o *Outlet) waitReleases(limit time.Duration) {
+	o.mu.Lock()
+	if o.releasing == 0 {
+		o.mu.Unlock()
+		return
+	}
+	ch := make(chan struct{})
+	o.releaseDone = ch
+	o.mu.Unlock()
+	if limit <= 0 {
+		<-ch
+		return
+	}
+	t := time.NewTimer(limit)
+	defer t.Stop()
+	select {
+	case <-ch:
+	case <-t.C:
+		o.mu.Lock()
+		if o.releaseDone == ch {
+			o.releaseDone = nil
+		}
+		o.mu.Unlock()
+	}
+}
 
 func (o *Outlet) releaseResources(resources []*types.MediaResource) {
 	for _, r := range resources {
@@ -80,9 +118,14 @@ func (o *Outlet) finishPlan(pr *planRun) {
 		pr.cancel()
 		o.mu.Lock()
 		delete(o.plans, pr.id)
+		hasRes := len(pr.resources) > 0
+		if hasRes {
+			o.releasing++
+		}
 		o.mu.Unlock()
-		if len(pr.resources) > 0 {
+		if hasRes {
 			go func() {
+				defer o.endRelease()
 				pr.calls.Wait()
 				immediate, delayed := o.splitDeferredResources(pr)
 				if len(immediate) > 0 {

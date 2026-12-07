@@ -35,8 +35,7 @@ func fileURIToPath(t *testing.T, uri string) string {
 	return filepath.FromSlash(p)
 }
 
-func countFilesUnder(t *testing.T, root string) int {
-	t.Helper()
+func countFilesUnder(root string) (int, error) {
 	n := 0
 	err := filepath.WalkDir(root, func(_ string, d os.DirEntry, err error) error {
 		if os.IsNotExist(err) {
@@ -50,10 +49,7 @@ func countFilesUnder(t *testing.T, root string) int {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return n
+	return n, err
 }
 
 func newSendEnvWithMediaDir(t *testing.T, reply replyFunc, mediaDir string, unknownHold time.Duration) *sendEnv {
@@ -204,7 +200,8 @@ func TestLargeSingleImageUsesManagedFileURIAndCleansUp(t *testing.T) {
 	// 完成后临时文件必须彻底清理，不留孤儿
 	waitFor(t, func() bool {
 		_, err := os.Stat(gotPath)
-		return os.IsNotExist(err) && countFilesUnder(t, mediaDir) == 0
+		n, walkErr := countFilesUnder(mediaDir)
+		return os.IsNotExist(err) && walkErr == nil && n == 0
 	})
 }
 
@@ -252,7 +249,10 @@ func TestLargeForwardPartSpoolsAllImagesToFileURI(t *testing.T) {
 			t.Fatalf("节点 %d 未走 file:///：%+v", i, n.Data.Content)
 		}
 	}
-	waitFor(t, func() bool { return countFilesUnder(t, mediaDir) == 0 })
+	waitFor(t, func() bool {
+		n, err := countFilesUnder(mediaDir)
+		return err == nil && n == 0
+	})
 }
 
 // 验证走 file:/// 的大图同时满足：
@@ -334,7 +334,8 @@ func TestFileImageUnknownHoldEchoMatchAndUploadTimeout(t *testing.T) {
 		e.clk.Advance(hold)
 		waitFor(t, func() bool {
 			_, err := os.Stat(p)
-			return os.IsNotExist(err) && countFilesUnder(t, mediaDir) == 0
+			n, walkErr := countFilesUnder(mediaDir)
+			return os.IsNotExist(err) && walkErr == nil && n == 0
 		})
 	})
 

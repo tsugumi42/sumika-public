@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -292,4 +293,114 @@ func TestVideoEchoMD5StrongMatchAndMismatchProtection(t *testing.T) {
 	if h.out.ClaimedStrong(id2, 0, "8003") {
 		t.Fatal("不透明视频回声不能算强匹配")
 	}
+}
+
+// Close 必须等待正在收尾的 finishPlan 异步资源释放协程完成，再清理实例临时目录并返回，
+// 防止 Close 返回后文件句柄仍未关闭或实例临时目录删不掉残留磁盘。
+func TestOutletCloseWaitsForFinishPlanResourceRelease(t *testing.T) {
+	t.Parallel()
+	t.Run("Close等待finishPlan异步释放完成", func(t *testing.T) {
+		t.Parallel()
+		h := newOH(t, videoCaps, unguardedLinks)
+		h.run(nil)
+		h.ad.OnSend(func(_ context.Context, c fake.SendCall) (types.Receipt, error) {
+			return fake.Confirmed(c.Part.ID, "-3001", c.At), nil
+		})
+
+		dir := filepath.Join(t.TempDir(), "slow-release")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "clip.mp4")
+		if err := os.WriteFile(path, []byte("video-close-wait"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		releaseEntered := make(chan struct{})
+		allowRelease := make(chan struct{})
+		var released atomic.Int32
+		vid, err := types.FileMedia("vid-wait", "video/mp4", f, func() error {
+			close(releaseEntered)
+			<-allowRelease
+			released.Add(1)
+			return os.RemoveAll(dir)
+		})
+		if err != nil {
+			f.Close()
+			t.Fatal(err)
+		}
+
+		id, err := h.out.SendOwned(context.Background(), "ca", "automation:link-reader", group("g1"),
+			[]types.Part{{Kind: types.PartMessage, Body: []types.BodySegment{{Kind: types.BodyVideo, Media: vid}}}},
+			[]*types.MediaResource{vid})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.waitPlan(id, store.PlanDone)
+		<-releaseEntered
+
+		closeDone := make(chan struct{})
+		go func() {
+			h.out.Close()
+			close(closeDone)
+		}()
+
+		// 等待 Close 真正进入 waitReleases，确认它不会在 finishPlan 释放完前提前返回
+		for {
+			h.out.mu.Lock()
+			waiting := h.out.releaseDone != nil
+			h.out.mu.Unlock()
+			if waiting {
+				break
+			}
+			select {
+			case <-closeDone:
+				t.Fatal("Close 在 finishPlan 释放资源前就返回了")
+			default:
+				runtime.Gosched()
+			}
+		}
+		select {
+		case <-closeDone:
+			t.Fatal("allowRelease 未放行时 Close 不应返回")
+		default:
+		}
+
+		close(allowRelease)
+		<-closeDone
+		if released.Load() != 1 {
+			t.Fatalf("Close 返回后资源应已释放完毕：released=%d", released.Load())
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("Close 返回后临时视频文件仍残留：%v", err)
+		}
+	})
+
+	t.Run("大图落盘后立即Close彻底清理实例目录", func(t *testing.T) {
+		t.Parallel()
+		mediaDir := t.TempDir()
+		caps := videoCaps
+		caps.MediaGroup.ImageFile = true
+		h := newOH(t, caps, unguardedLinks, func(c *OutletConfig) { c.MediaTempDir = mediaDir })
+		h.run(nil)
+		h.ad.OnSend(func(_ context.Context, c fake.SendCall) (types.Receipt, error) {
+			return fake.Confirmed(c.Part.ID, "-3002", c.At), nil
+		})
+		big := types.MemoryMedia("big-img", "image/png", 10, 10, make([]byte, types.ImageFileSingleBytes))
+		id, err := h.out.SendOwned(context.Background(), "ca", "automation:link-reader", group("g1"),
+			[]types.Part{{Kind: types.PartMessage, Body: []types.BodySegment{{Kind: types.BodyImage, Media: big}}}},
+			[]*types.MediaResource{big})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.waitPlan(id, store.PlanDone)
+		h.out.Close()
+		instDir := filepath.Join(mediaDir, h.out.tempInstance)
+		if _, err := os.Stat(instDir); !os.IsNotExist(err) {
+			t.Fatalf("Close 返回后出口实例临时目录应已清空删除：%v", err)
+		}
+	})
 }

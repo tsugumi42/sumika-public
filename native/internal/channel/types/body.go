@@ -17,7 +17,7 @@ type MediaResource struct {
 	Width  int    `json:"width,omitempty"`
 	Height int    `json:"height,omitempty"`
 	Size   int64  `json:"size"`
-	// MD5 是静态图、动图内容的 md5（小写十六进制），出口入队时算好随计划存下：回声里图的标识要和它比（媒体发完会释放，事后算不了）
+	// MD5 是静态图、动图和视频（≤256 MiB）内容的 md5（小写十六进制），出口入队时算好随计划存下：回声里媒体标识要和它比（媒体发完会释放，事后算不了）
 	MD5      string `json:"md5,omitempty"`
 	mu       sync.RWMutex
 	data     []byte

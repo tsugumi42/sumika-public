@@ -24,7 +24,7 @@ import (
 //
 // 触发第 2 级的：协议端明确拒收这一张（failed 且是“协议端拒绝”），或没确认送达又在 echoWaitMS 内等不到回声（echo.go）。
 // 能力缺失（协议端说这个场合发不了这种段）转图帮不上，照旧换不转的合并转发试一次，再不行文字版并记场合降级；
-// 动图、视频不转：动图原样 → 文字版（能力缺失时仍可走不转的合并转发），视频被拒直接文字版。
+// 动图、视频不转：动图原样 → 文字版（能力缺失时仍可走不转的合并转发）；留有本地硬链接备份的独立视频走方案 A 两级退路（无损换哈希直接重发 → 合并转发 → 文字版），无备份视频直退文字版。
 // rotateOnReject 关着时第 2 级换成不转的合并转发。网站的 imageMode：rotate 从第 2 级起，forward 起步就包成合并转发并转图，不成直接文字版。
 // 被出口中止的后续段（从没发出过）原样补发，不跟着变形。每一步写 link · form_degrade（转 180° 那步另写 link · rotate_retry），不写正文。
 
@@ -73,7 +73,7 @@ type delivery struct {
 	known    []types.Part    // 已经确认送到的段，文字版据此判断链接是不是已经出现过
 	unsure   []types.Part    // 结果不明的段：不补发，只是记下
 	blocks   []types.Part    // 协议端明确说发不了的形式，文字版确认后记组合（能力缺失按场合降级）
-	videos   *videoKeep      // 合并转发里的视频留的硬链接（视频进转发不支持时单独补发用）
+	videos   *videoKeep      // 本地文件视频留的硬链接备份（供合并转发退回单独发与独立视频方案 A 两级退路使用）
 	hardFail bool            // 有段没送到又没有补救
 	broken   bool            // 被取消或没能入队：不再发任何东西
 	why      []string        // 没送到的原因（写进插件日志的 error），不含正文
@@ -277,15 +277,26 @@ func (d *delivery) firstItems(parts []types.Part, resources []*types.MediaResour
 // runParts 把一串段发出去：连续的普通段一起发成一个计划；按图记的结论说整段都已知会被拒的，直接走换形式，不再往 QQ 提交。
 // first 为真时，第一个计划没能入队就返回错误（这时还没有任何东西发出去）。
 func (d *delivery) runParts(items []sendItem, depth int, first bool) error {
+	handed := make([]bool, len(items))
+	defer func() {
+		for idx, it := range items {
+			if !handed[idx] {
+				releaseItem(it)
+			}
+		}
+	}()
 	for i := 0; i < len(items) && !d.broken; {
 		if d.skipSplit(items[i].backup) {
 			d.logf("第 %d 段属于已有一条被拒的拆条组，后面的不再发", i+1)
+			handed[i] = true
+			releaseItem(items[i])
 			first = false
 			i++
 			continue
 		}
 		if d.moded(items[i].backup) {
 			d.logf("第 %d 段按这个网站的发图方式（%s）从「%s」起发", i+1, d.mode, d.startForm(items[i].backup))
+			handed[i] = true
 			releaseItem(items[i])
 			d.ladder(items[i].backup, CategoryRejected, i, d.minRank(), true)
 			first = false
@@ -297,6 +308,9 @@ func (d *delivery) runParts(items []sendItem, depth int, first bool) error {
 			k++
 		}
 		if k > i {
+			for j := i; j < k; j++ {
+				handed[j] = true
+			}
 			if err := d.sendGroup(items[i:k], depth, first); err != nil {
 				return err
 			}
@@ -310,6 +324,7 @@ func (d *delivery) runParts(items []sendItem, depth int, first bool) error {
 		} else {
 			d.logf("第 %d 段的图之前被这个场合明确拒收过，不再原样提交，直接换形式", i+1)
 		}
+		handed[i] = true
 		releaseItem(items[i])
 		d.failedPart(items[i].backup, cat, i, false)
 		first = false

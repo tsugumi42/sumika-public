@@ -187,14 +187,16 @@ type Outlet struct {
 	deferredWG   sync.WaitGroup // 延迟释放的 PartUnknown 本地文件清理协程，Close 等它们安全释放完再返回
 	tempInstance string         // 本实例在 MediaTempDir 下的隔离目录名
 
-	mu       sync.Mutex
-	resultMu sync.Mutex          // 串行认领与结果通知，避免回包和回声各通知一次
-	flights  map[string]*flight  // 正在发的段（段号 → 通知口），回声认领成功时叫醒它
-	plans    map[string]*planRun // 包括未 Start 的 Held，关闭时也要交还资源。
-	origins  map[string]*originPermit
-	echoes   echoBook               // 认领到的回声（段号 → 回声的样子）、等某一段回声的人、按来源登记的认领回调
-	sources  planSources            // 计划号 → 它是为哪条源消息发的（只在内存里，撤回补发的宿主门槛用，outlet_source.go）
-	unknowns map[string]unknownPart // 按结果未知计过数、还没补救上的段（mu 保护，outlet_rescue.go）
+	mu          sync.Mutex
+	releasing   int                 // 正在执行 finishPlan 资源释放的协程数（mu 保护）
+	releaseDone chan struct{}       // releasing 归零时关闭，供 Close 等待（mu 保护）
+	resultMu    sync.Mutex          // 串行认领与结果通知，避免回包和回声各通知一次
+	flights     map[string]*flight  // 正在发的段（段号 → 通知口），回声认领成功时叫醒它
+	plans       map[string]*planRun // 包括未 Start 的 Held，关闭时也要交还资源。
+	origins     map[string]*originPermit
+	echoes      echoBook               // 认领到的回声（段号 → 回声的样子）、等某一段回声的人、按来源登记的认领回调
+	sources     planSources            // 计划号 → 它是为哪条源消息发的（只在内存里，撤回补发的宿主门槛用，outlet_source.go）
+	unknowns    map[string]unknownPart // 按结果未知计过数、还没补救上的段（mu 保护，outlet_rescue.go）
 }
 
 var _ types.Outbox = (*Outlet)(nil)
@@ -843,6 +845,7 @@ func (o *Outlet) Close() {
 			o.finishPlan(pr)
 			<-pr.done
 		}
+		o.waitReleases(leakGrace)
 		o.deferredWG.Wait()
 		if o.cfg.MediaTempDir != "" && o.tempInstance != "" {
 			_ = os.Remove(filepath.Join(o.cfg.MediaTempDir, o.tempInstance))

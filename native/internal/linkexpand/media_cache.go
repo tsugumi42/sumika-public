@@ -273,6 +273,9 @@ func (m *MediaManager) doCached(ctx context.Context, key string, timeout time.Du
 		if lastWaiter {
 			if !finished {
 				cancelFn = call.cancel
+				if m.inflight[key] == call {
+					delete(m.inflight, key)
+				}
 			} else if call.entry != nil && call.holdRef {
 				call.holdRef = false
 				call.entry.refs--
@@ -300,7 +303,9 @@ func (m *MediaManager) runFlight(key string, call *mediaFlight, flightCtx contex
 
 	var dropDirs []string
 	m.cacheMu.Lock()
-	delete(m.inflight, key)
+	if m.inflight[key] == call {
+		delete(m.inflight, key)
+	}
 	call.finished = true
 	if err == nil && entry != nil {
 		now := m.now()

@@ -6,6 +6,7 @@ import (
 	"crypto/md5"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"image/png"
 	"io"
 	"io/fs"
@@ -556,4 +557,98 @@ func TestForwardQuoteReplyStrippedUpfrontWhenCapsFalse(t *testing.T) {
 	if s := fOn.out.sent(); len(s) != 1 || !s[0].reply {
 		t.Fatalf("Caps.ForwardQuoteReply == true 时应保留 ReplyTo：%+v", s)
 	}
+}
+
+type failingSubmitOut struct {
+	err error
+}
+
+func (o failingSubmitOut) Submit(_ context.Context, _ string, _ types.Conversation, _ []types.Part, res []*types.MediaResource) (channel.Held, error) {
+	for _, r := range res {
+		_ = r.Release()
+	}
+	return channel.Held{}, o.err
+}
+func (failingSubmitOut) CancelPlan(string) {}
+
+// runParts 因前段入队失败置 broken 或首组返回错提前退出时，必须释放后续未送出的 sendItem.res（避免泄漏本地视频文件句柄与临时目录）。
+func TestRunPartsReleasesRemainingResourcesOnEarlyAbort(t *testing.T) {
+	t.Parallel()
+	t.Run("前段moded入队失败置broken时释放后段视频资源", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "inst")
+		vid := makeTempVideo(t, root, syntheticMP4([]byte("video-tail-leak-check")))
+		img := picture(t, 4)
+
+		f := newFlow(t, nil, nil)
+		f.r.p.opt.Expand.Outlet = failingSubmitOut{err: errors.New("outlet closed")}
+
+		parts := []types.Part{
+			{Kind: types.PartMessage, Body: []types.BodySegment{{Kind: types.BodyImage, Media: img}}},
+			{Kind: types.PartMessage, Body: []types.BodySegment{{Kind: types.BodyVideo, Media: vid}}},
+		}
+		snap := expandSettings(func(e *config.LinkExpand) {
+			if e.Platforms == nil {
+				e.Platforms = map[string]config.LinkPlatform{}
+			}
+			pl := e.Platforms["x"]
+			pl.ImageMode = config.ImageModeRotate
+			e.Platforms["x"] = pl
+		})()
+		run := &expansionRun{
+			source: channel.Stored{Character: "c1", Seq: 1, Inbound: types.Inbound{Conv: g1, PlatformID: "src1"}},
+			ctx:    context.Background(),
+		}
+		rep, err := f.r.p.deliver(run, retryInput{snapshot: snap, result: &linkreader.Result{Platform: "x", CleanURL: "https://x.com/paper/status/1"}}, parts, []*types.MediaResource{img, vid})
+		if err != nil {
+			t.Fatalf("moded 路径应置 broken 而非返回 error：%v", err)
+		}
+		if !rep.broken {
+			t.Fatalf("应置 broken：%+v", rep)
+		}
+		if vid.Available() {
+			t.Fatal("提前退出后后段视频资源仍未释放")
+		}
+		if left := countFilesUnder(t, root); len(left) != 0 {
+			t.Fatalf("提前退出后不应残留视频临时文件：%v", left)
+		}
+	})
+
+	t.Run("首组sendGroup返回错时释放后续未发送分组资源", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "inst")
+		vid := makeTempVideo(t, root, syntheticMP4([]byte("video-second-group-leak")))
+		img := picture(t, 4)
+
+		f := newFlow(t, nil, nil)
+		f.r.p.opt.Expand.Outlet = failingSubmitOut{err: errors.New("submit rejected")}
+
+		parts := []types.Part{
+			{Kind: types.PartMessage, Body: []types.BodySegment{{Kind: types.BodyText, Text: "首段文字"}}},
+			{Kind: types.PartMessage, Body: []types.BodySegment{{Kind: types.BodyImage, Media: img}}},
+			{Kind: types.PartMessage, Body: []types.BodySegment{{Kind: types.BodyVideo, Media: vid}}},
+		}
+		snap := expandSettings(func(e *config.LinkExpand) {
+			if e.Platforms == nil {
+				e.Platforms = map[string]config.LinkPlatform{}
+			}
+			pl := e.Platforms["x"]
+			pl.ImageMode = config.ImageModeRotate
+			e.Platforms["x"] = pl
+		})()
+		run := &expansionRun{
+			source: channel.Stored{Character: "c1", Seq: 1, Inbound: types.Inbound{Conv: g1, PlatformID: "src1"}},
+			ctx:    context.Background(),
+		}
+		_, err := f.r.p.deliver(run, retryInput{snapshot: snap, result: &linkreader.Result{Platform: "x", CleanURL: "https://x.com/paper/status/1"}}, parts, []*types.MediaResource{img, vid})
+		if err == nil {
+			t.Fatal("首组入队失败应返回错误")
+		}
+		if img.Available() || vid.Available() {
+			t.Fatalf("首组返回错误后剩余分组资源未释放：img=%v vid=%v", img.Available(), vid.Available())
+		}
+		if left := countFilesUnder(t, root); len(left) != 0 {
+			t.Fatalf("首组返回错误后不应残留视频临时文件：%v", left)
+		}
+	})
 }

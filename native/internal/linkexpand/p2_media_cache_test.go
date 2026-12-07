@@ -497,3 +497,69 @@ func TestMediaCacheLRUEvictsLeastRecentlyUsed(t *testing.T) {
 		t.Fatalf("最久未用的 item-1 应已被淘汰重下：reqs=%d", reqs[1].Load())
 	}
 }
+
+// 单飞最后一位等待者取消时必须立即把已取消的 flight 从 inflight 摘除，
+// 防止新调用方在旧 flight 尚未退出前搭上已取消的便车并无辜收到 context.Canceled。
+func TestMediaCacheSingleflightCancelDoesNotPoisonNextCaller(t *testing.T) {
+	pngBytes := mediaPNG(t, color.RGBA{R: 30, G: 180, B: 90, A: 255})
+	var reqCount atomic.Int32
+	req1Started := make(chan struct{})
+	allowReq1Exit := make(chan struct{})
+
+	f, err := linkreader.NewFetcher(linkreader.FetchOptions{
+		Rate: linkreader.RateOptions{RequestsPerMinute: 10000},
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			n := reqCount.Add(1)
+			if n == 1 {
+				close(req1Started)
+				// 模拟底层传输尚未及时响应取消、flight 协程仍在收尾的窗口
+				<-allowReq1Exit
+				return nil, req.Context().Err()
+			}
+			return &http.Response{
+				StatusCode:    200,
+				Header:        http.Header{"Content-Type": []string{"image/png"}},
+				ContentLength: int64(len(pngBytes)),
+				Body:          io.NopCloser(bytes.NewReader(pngBytes)),
+			}, nil
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m := NewMedia(f, t.TempDir())
+	src := linkreader.Media{Type: "image", URL: mediaField("https://pbs.twimg.com/stale-cancel.png")}
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	err1Ch := make(chan error, 1)
+	go func() {
+		_, e := m.Image(ctx1, "x", src)
+		err1Ch <- e
+	}()
+
+	<-req1Started
+	cancel1()
+	if e := <-err1Ch; !errors.Is(e, context.Canceled) {
+		t.Fatalf("调用方 1 取消应返回 context.Canceled：%v", e)
+	}
+
+	// 旧 flight 仍在阻塞未退出时，调用方 2 应独立发起新 flight 并立即成功，不得继承调用方 1 的取消
+	loaded2, err := m.Image(context.Background(), "x", src)
+	if err != nil {
+		close(allowReq1Exit)
+		_ = m.Close()
+		t.Fatalf("调用方 2 不应继承已取消旧 flight 的错误：%v", err)
+	}
+	if err := loaded2.Resource.Release(); err != nil {
+		t.Fatalf("释放调用方 2 资源失败：%v", err)
+	}
+	if reqCount.Load() != 2 {
+		t.Fatalf("调用方 2 应发起第 2 次请求：got=%d", reqCount.Load())
+	}
+
+	close(allowReq1Exit)
+	if err := m.Close(); err != nil {
+		t.Fatalf("Close 失败：%v", err)
+	}
+}
