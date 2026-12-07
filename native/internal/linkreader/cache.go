@@ -31,16 +31,21 @@ type flight struct {
 	err     error
 }
 
+// defaultFlightTimeout 与 linkplugin JobTimeout（45 秒）对齐：
+// 让 timeout_retry 的“全超时后隔 5 秒丢死连接重连重试”在 X 三路超时（约 20 秒）后仍有 ≥13 秒预算真正生效。
+const defaultFlightTimeout = 45 * time.Second
+
 // Service 的生命周期由宿主管理；Close 必须早于关库。
 type Service struct {
-	stores  store.Stores
-	fetcher ContentFetcher
-	ttl     time.Duration
-	now     func() time.Time
-	mu      sync.Mutex
-	flights map[string]*flight
-	closed  bool
-	wg      sync.WaitGroup
+	stores        store.Stores
+	fetcher       ContentFetcher
+	ttl           time.Duration
+	flightTimeout time.Duration
+	now           func() time.Time
+	mu            sync.Mutex
+	flights       map[string]*flight
+	closed        bool
+	wg            sync.WaitGroup
 }
 
 func NewService(stores store.Stores, fetcher ContentFetcher, o CacheOptions) (*Service, error) {
@@ -53,7 +58,7 @@ func NewService(stores store.Stores, fetcher ContentFetcher, o CacheOptions) (*S
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Service{stores: stores, fetcher: fetcher, ttl: time.Duration(o.TTLHours) * time.Hour, now: o.Now, flights: map[string]*flight{}}, nil
+	return &Service{stores: stores, fetcher: fetcher, ttl: time.Duration(o.TTLHours) * time.Hour, flightTimeout: defaultFlightTimeout, now: o.Now, flights: map[string]*flight{}}, nil
 }
 func (s *Service) Close() {
 	s.mu.Lock()
@@ -86,18 +91,23 @@ func (s *Service) GetPermitted(ctx context.Context, raw string, permit func(*Res
 	if l.Platform != "pixiv" {
 		return s.get(ctx, l)
 	}
-	r, err := s.getStage(ctx, l, true)
+	r, err := s.getStage(ctx, l, true, nil)
 	if err != nil {
 		return Result{}, err
 	}
 	if !permit(&r) {
 		return r, nil
 	}
-	return s.get(ctx, l)
+	if r.Stage != "metadata" {
+		return r, nil
+	}
+	return s.getStage(ctx, l, false, &r)
 }
 
-func (s *Service) get(ctx context.Context, l Link) (Result, error) { return s.getStage(ctx, l, false) }
-func (s *Service) getStage(ctx context.Context, l Link, metadata bool) (Result, error) {
+func (s *Service) get(ctx context.Context, l Link) (Result, error) {
+	return s.getStage(ctx, l, false, nil)
+}
+func (s *Service) getStage(ctx context.Context, l Link, metadata bool, meta *Result) (Result, error) {
 	key := l.Clean
 	if metadata {
 		key += "\x00metadata"
@@ -125,14 +135,18 @@ func (s *Service) getStage(ctx context.Context, l Link, metadata bool) (Result, 
 		}
 		if f == nil {
 			// singleflight 不管理等待者引用数；这里最后一个离开才取消共享任务。
-			work, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ft := s.flightTimeout
+			if ft <= 0 {
+				ft = defaultFlightTimeout
+			}
+			work, cancel := context.WithTimeout(context.Background(), ft)
 			f = &flight{done: make(chan struct{}), cancel: cancel}
 			s.flights[key] = f
 			s.wg.Add(1)
 			go func() {
 				defer s.wg.Done()
 				defer cancel()
-				r, err := s.load(work, l, metadata)
+				r, err := s.load(work, l, metadata, meta)
 				s.mu.Lock()
 				f.result, f.err = r, err
 				if s.flights[key] == f {
@@ -170,7 +184,7 @@ func (s *Service) getStage(ctx context.Context, l Link, metadata bool) (Result, 
 		}
 	}
 }
-func (s *Service) load(ctx context.Context, l Link, metadata bool) (Result, error) {
+func (s *Service) load(ctx context.Context, l Link, metadata bool, meta *Result) (Result, error) {
 	st := s.stores.TraceStore()
 	if l.Kind == "short" {
 		target, at, found, err := st.LinkAlias(ctx, l.Clean)
@@ -198,7 +212,7 @@ func (s *Service) load(ctx context.Context, l Link, metadata bool) (Result, erro
 				return Result{}, err
 			}
 		}
-		return s.getStage(ctx, resolved, metadata)
+		return s.getStage(ctx, resolved, metadata, meta)
 	}
 	cached, found, err := st.LinkResult(ctx, l.Clean)
 	if err != nil {
@@ -230,12 +244,14 @@ func (s *Service) load(ctx context.Context, l Link, metadata bool) (Result, erro
 		r.Stage = "metadata"
 		return r, nil
 	}
-	if staged, ok := s.fetcher.(StagedFetcher); ok && l.Platform == "pixiv" {
-		meta, e := s.getStage(ctx, l, true)
-		if e != nil {
-			return Result{}, e
+	// 已有分阶段元信息（来自 GetPermitted 许可通过后）直接走 Complete 续补正文，不重复拉取主接口；
+	// 普通 Service.Get 直接一次 Fetch，消除过去先 Metadata 再 Complete 重复发两遍 /ajax/illust/<id> 的问题。
+	if meta != nil {
+		if staged, ok := s.fetcher.(StagedFetcher); ok {
+			r, err = staged.Complete(ctx, l, *meta)
+		} else {
+			r, err = s.fetcher.Fetch(ctx, l)
 		}
-		r, err = staged.Complete(ctx, l, meta)
 	} else {
 		r, err = s.fetcher.Fetch(ctx, l)
 	}

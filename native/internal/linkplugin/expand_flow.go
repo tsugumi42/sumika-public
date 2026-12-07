@@ -94,47 +94,45 @@ func (f *linkFlow) startFetch(l linkreader.Link, began time.Time, viaRun bool) *
 	return t
 }
 
-// fetch 取一条链接。viaRun 为真时随展开的上下文取消；给她看的任务（j.context）展开关闭不取消它，只随插件关闭和自己的时限
+// fetch 取一条链接。只发单次 Service.Get：
+//   - j.context 为真时使用不随展开取消的 ctx，避免 context+expand 同开时并发双读 SQLite 缓存与双倍 JSON 深拷贝；
+//     若取数期间展开被取消（j.run.ctx），仍保留上下文关联 t.association，展开侧按取消记账并不再翻译/发送；
+//   - 仅展开（!j.context && viaRun）时直接绑定 j.run.ctx，取消展开可立刻中止在途取数。
 func (f *linkFlow) fetch(t *fetchTask, viaRun bool) {
 	p, j := f.p, f.j
 	ctx, cancel := context.WithTimeout(f.meta, p.opt.JobTimeout)
 	defer cancel()
-	type ctxGet struct {
-		r   linkreader.Result
-		err error
-	}
-	var contextResult chan ctxGet
-	if j.context && j.run != nil {
-		ch := make(chan ctxGet, 1)
-		contextResult = ch
-		go func() { r, e := p.opt.Service.Get(ctx, t.link.Raw); ch <- ctxGet{r, e} }()
-	}
 	var r linkreader.Result
 	var err error
-	if viaRun {
+	switch {
+	case j.context:
+		r, err = p.getLink(ctx, t.link.Raw)
+		if err == nil {
+			assoc := r
+			t.association = &assoc
+		}
+		if viaRun && j.run.ctx.Err() != nil {
+			r, err = linkreader.Result{}, j.run.ctx.Err()
+		}
+	case viaRun:
 		fetchCtx, stop := context.WithCancel(ctx)
 		stopExpansion := context.AfterFunc(j.run.ctx, stop)
-		r, err = p.opt.Service.Get(fetchCtx, t.link.Raw)
+		r, err = p.getLink(fetchCtx, t.link.Raw)
 		stopExpansion()
 		stop()
-	} else {
-		r, err = p.opt.Service.Get(ctx, t.link.Raw)
+		if err == nil {
+			assoc := r
+			t.association = &assoc
+		}
+	default:
+		r, err = p.getLink(ctx, t.link.Raw)
+		if err == nil {
+			assoc := r
+			t.association = &assoc
+		}
 	}
 	p.traceFetch(t.link, t.began, r, err)
 	t.result, t.err = r, err
-	if err == nil {
-		t.association = &t.result
-	}
-	// 上下文消费者有自己的合法等待；展开关闭不会取消它。
-	if contextResult != nil {
-		c := <-contextResult
-		if c.err == nil {
-			cr := c.r
-			t.association = &cr
-		} else if err != nil {
-			t.association = nil
-		}
-	}
 	// 取到就开始翻译，和别的链接的取数、前面链接的发送重叠
 	if j.run != nil {
 		t.trans = p.startTranslate(j, &t.result, t.err)
@@ -322,6 +320,7 @@ func (f *linkFlow) deliverOne(result fetched, i int) bool {
 		f.failed = true
 		return true
 	}
+	waitStart(j.run)
 	rep, err := p.deliver(j.run, retryInput{snapshot: j.snapshot, result: &result.result}, prepared.Parts, prepared.Resources)
 	if err != nil {
 		p.errorf("结果未入队（%s）", reason(err))

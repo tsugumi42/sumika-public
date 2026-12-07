@@ -88,9 +88,18 @@ func (f *Fetcher) fetchPixiv(ctx context.Context, l Link, metadata bool) (Result
 		r.Tags = available(tags)
 	}
 	if metadata {
+		saved := r
+		work := p
+		f.savePixivStaged(l.Clean, func(c context.Context) (Result, error) {
+			return f.completePixivWork(c, base, work, saved), nil
+		})
 		r.Stage = "metadata"
 		return r, nil
 	}
+	return f.completePixivWork(ctx, base, p, r), nil
+}
+
+func (f *Fetcher) completePixivWork(ctx context.Context, base string, p pixivWork, r Result) Result {
 	// 图片下载另步做；只把固定 Referer 和返回地址一起保存，不能携带 Cookie。
 	// 首页多图 URL 可能全空；原图是否可取，以正常 pages 响应为准。
 	originalMissing := p.URLs.Original == nil || *p.URLs.Original == ""
@@ -131,7 +140,7 @@ func (f *Fetcher) fetchPixiv(ctx context.Context, l Link, metadata bool) (Result
 	if p.Type != nil && *p.Type == 2 {
 		r.Ugoira = f.fetchUgoira(ctx, base+"/ugoira_meta")
 	}
-	return r, nil
+	return r
 }
 func pixivImage(urls pixivURLs, width, height *int) Media {
 	image := imageMetadata(pixivURL(urls.Original))

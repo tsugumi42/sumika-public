@@ -66,9 +66,18 @@ func (f *Fetcher) fetchPixivNovel(ctx context.Context, l Link, metadata bool) (R
 	pixivFlags(&r, p.Restrict, p.AIType)
 	r.Series = mapPixivNav(p.SeriesNav, "novel")
 	if metadata {
+		saved := r
+		novel := p
+		f.savePixivStaged(l.Clean, func(context.Context) (Result, error) {
+			return completePixivNovel(novel, saved), nil
+		})
 		r.Stage = "metadata"
 		return r, nil
 	}
+	return completePixivNovel(p, r), nil
+}
+
+func completePixivNovel(p pixivNovel, r Result) Result {
 	r.Novel = &NovelInfo{Description: stringField(p.Description), CharacterCount: missing[int64]("interface_omitted"), Cover: missing[Media]("interface_omitted")}
 	if p.CoverURL != nil && *p.CoverURL != "" {
 		// 封面和正文里的插图分开放：它不进 Media，免得被当成第一张正文插图
@@ -126,7 +135,7 @@ func (f *Fetcher) fetchPixivNovel(ctx context.Context, l Link, metadata bool) (R
 			add(id)
 		}
 	}
-	return r, nil
+	return r
 }
 
 func pixivDescription(raw string) string {

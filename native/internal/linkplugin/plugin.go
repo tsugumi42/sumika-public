@@ -64,7 +64,7 @@ type Options struct {
 	Degrade        *taskrun.Degrader                // 队列满等"没取"的情况记进 task_runs；nil 就不记
 	Now            func() time.Time
 	MaxLinks       int           // 每条消息最多处理几个链接（3，ADR-217）
-	Workers        int           // 同时取几条消息（2）
+	Workers        int           // 同时取几条消息（5）
 	Queue          int           // 队列长度（256）
 	JobTimeout     time.Duration // 一条消息的所有链接最多取多久（45 秒）
 	Wait           time.Duration // 拼参考信息时最多等在取的多久（2 秒；内核给这个钩子 5 秒）
@@ -96,15 +96,25 @@ type Plugin struct {
 	pending map[string]*pend // 会话 → 还在取的消息
 	active  map[string]*expansionRun
 	// verdicts 记图被协议端拒收的结论（按场合加图片内容哈希），见 clone.go
-	verdicts verdictBook
-	plans    planBook       // 最近发出去的计划是哪个链接的（迟到回声的日志用），见 echo.go
-	quirks   quirkBook      // 会话的合并转发里放不了视频 / 引用（6 小时），见 echo.go
-	guards   guardBook      // 大图等不到回声、按没送到换形式时开的晚到回声看守，见 late.go
-	lateWG   sync.WaitGroup // 晚到回声触发的撤回协程，Close 等它们退出
+	verdicts   verdictBook
+	plans      planBook       // 最近发出去的计划是哪个链接的（迟到回声的日志用），见 echo.go
+	quirks     quirkBook      // 会话的合并转发里放不了视频 / 引用（6 小时），见 echo.go
+	guards     guardBook      // 大图等不到回声、按没送到换形式时开的晚到回声看守，见 late.go
+	concludeWG sync.WaitGroup // 并发 start 与异步群聊 conclude 收尾协程，Close 在 worker 退出后排空
+	lateWG     sync.WaitGroup // 晚到回声触发的撤回协程，Close 等它们退出
 	// tracer 是宿主给的插件日志（Setup 时换上，停掉时清掉）；nil 不记。取数和发送都在队列的协程里，所以要原子地换
 	tracer atomic.Pointer[func(plugintrace.Event)]
 	// legacyOverOnce 只提示一次“站点还写着 forwardOver（x、telegram 已改按字节）”
 	legacyOverOnce sync.Once
+	// getLinkHook 只供测试统计单条链接触发了几次 Service.Get；nil 时直调 p.opt.Service.Get。
+	getLinkHook func(context.Context, string) (linkreader.Result, error)
+}
+
+func (p *Plugin) getLink(ctx context.Context, raw string) (linkreader.Result, error) {
+	if p.getLinkHook != nil {
+		return p.getLinkHook(ctx, raw)
+	}
+	return p.opt.Service.Get(ctx, raw)
 }
 
 type pend struct {
@@ -127,7 +137,7 @@ func New(opt Options) (*Plugin, error) {
 		opt.MaxLinks = 3
 	}
 	if opt.Workers <= 0 {
-		opt.Workers = 2
+		opt.Workers = 5
 	}
 	if opt.Queue <= 0 {
 		opt.Queue = 256
@@ -197,6 +207,7 @@ func (p *Plugin) Close() {
 	p.mu.Unlock()
 	p.cancel()
 	p.wg.Wait()
+	p.concludeWG.Wait()
 	p.lateWG.Wait()
 	p.mu.Lock()
 	for k, pd := range p.pending {

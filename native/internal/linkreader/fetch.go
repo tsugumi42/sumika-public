@@ -70,6 +70,62 @@ type Fetcher struct {
 	retry retryTiming
 	// dohAAAAGrace 是 A 记录拿到有效公网 IPv4 后等待 AAAA 的短宽限期；0 用默认 defaultDoHAAAAGrace（dns.go）
 	dohAAAAGrace time.Duration
+	// pixivStaged 暂存 Metadata 阶段已拉到的 pixiv 主响应续补函数（短时 30s、限容 32 条），供许可通过后的 Complete 复用而不重复发主请求。
+	pixivStagedMu sync.Mutex
+	pixivStaged   map[string]pixivStagedEntry
+}
+
+type pixivStagedEntry struct {
+	exp      time.Time
+	complete func(context.Context) (Result, error)
+}
+
+const (
+	pixivStagedTTL = 30 * time.Second
+	pixivStagedMax = 32
+)
+
+func (f *Fetcher) savePixivStaged(clean string, complete func(context.Context) (Result, error)) {
+	now := time.Now()
+	f.pixivStagedMu.Lock()
+	defer f.pixivStagedMu.Unlock()
+	if f.pixivStaged == nil {
+		f.pixivStaged = map[string]pixivStagedEntry{}
+	}
+	for k, v := range f.pixivStaged {
+		if !now.Before(v.exp) {
+			delete(f.pixivStaged, k)
+		}
+	}
+	for len(f.pixivStaged) >= pixivStagedMax {
+		var oldestKey string
+		var oldestExp time.Time
+		for k, v := range f.pixivStaged {
+			if oldestKey == "" || v.exp.Before(oldestExp) {
+				oldestKey, oldestExp = k, v.exp
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(f.pixivStaged, oldestKey)
+	}
+	f.pixivStaged[clean] = pixivStagedEntry{exp: now.Add(pixivStagedTTL), complete: complete}
+}
+
+func (f *Fetcher) takePixivStaged(clean string) (func(context.Context) (Result, error), bool) {
+	now := time.Now()
+	f.pixivStagedMu.Lock()
+	defer f.pixivStagedMu.Unlock()
+	e, ok := f.pixivStaged[clean]
+	if !ok {
+		return nil, false
+	}
+	delete(f.pixivStaged, clean)
+	if !now.Before(e.exp) || e.complete == nil {
+		return nil, false
+	}
+	return e.complete, true
 }
 
 func NewFetcher(o FetchOptions) (*Fetcher, error) {
@@ -407,6 +463,23 @@ func (f *Fetcher) Metadata(ctx context.Context, l Link) (Result, error) {
 }
 
 func (f *Fetcher) Complete(ctx context.Context, l Link, _ Result) (Result, error) {
+	canonical, ok := Recognize(l.Clean)
+	if !ok || canonical.Platform != l.Platform || canonical.Kind != l.Kind || canonical.ID != l.ID {
+		return Result{}, failure("invalid_target", "")
+	}
+	raw := l.Raw
+	l = canonical
+	if finish, ok := f.takePixivStaged(l.Clean); ok {
+		ctx, cancel := context.WithTimeout(ctx, f.roundTime)
+		defer cancel()
+		r, err := finish(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		f.inspectMedia(ctx, &r)
+		r.DisplayURL = githubDisplay(raw, l)
+		return r, nil
+	}
 	return f.Fetch(ctx, l)
 }
 

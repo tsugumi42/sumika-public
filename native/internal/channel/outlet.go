@@ -428,9 +428,13 @@ type partJSON struct {
 	Unset   bool                `json:"unset,omitempty"`
 }
 
-// pauseFor：第二段起的文字段，发之前停 min(上限, 字数 × 每字多久)（qq.ts:762）；第一段、别的种类不停（戳回去不占停顿，10.5）
-func (o *Outlet) pauseFor(i int, p types.Part) time.Duration {
-	if i == 0 || p.Kind != types.PartMessage {
+// originLinkReader 是链接自动展开插件的注册来源名；其拆条发消息属于自动化信息推送，豁免模拟人工打字停顿。
+const originLinkReader = types.OriginAutomationPrefix + "link-reader"
+
+// pauseFor：第二段起的文字段，发之前停 min(上限, 字数 × 每字多久)（qq.ts:762）；
+// 第一段、别的种类（戳回去等，10.5）以及自动化链接展开（automation:link-reader）不停顿，保持真人/AI 对话回复拆条的自然停顿。
+func (o *Outlet) pauseFor(origin string, i int, p types.Part) time.Duration {
+	if i == 0 || p.Kind != types.PartMessage || origin == originLinkReader {
 		return 0
 	}
 	d := time.Duration(utf8.RuneCountInString(types.BodyTextOf(p.Body))) * o.cfg.Pace.PerChar
@@ -621,7 +625,7 @@ func (o *Outlet) sendHeld(ctx context.Context, characterID, origin string, conv 
 	for i, p := range parts {
 		p.ID, p.Conv = partID(pr.id, i), conv // 段号和会话由出口填
 		pr.parts = append(pr.parts, p)
-		pause := o.pauseFor(i, p).Truncate(time.Millisecond)
+		pause := o.pauseFor(origin, i, p).Truncate(time.Millisecond)
 		pr.pauses = append(pr.pauses, pause)
 		text, ref := "", p.Ref
 		switch p.Kind {

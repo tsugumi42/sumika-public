@@ -114,24 +114,31 @@ func (f *Fetcher) fetchPixivSeries(ctx context.Context, l Link, metadata bool) (
 	pixivFlags(&r, nil, nil)
 	stat(&r, "total", s.Total)
 	r.Series = &SeriesInfo{Type: "manga", ID: l.ID, Title: r.Title, Order: missing[int64]("not_applicable"), Total: int64Field(s.Total), FirstID: string(s.First), LatestID: string(s.Latest)}
+	complete := func(base Result) Result {
+		text := s.Description
+		if text == nil || *text == "" {
+			text = s.Caption
+		}
+		if text != nil {
+			desc := pixivDescription(*text)
+			base.Text = previewField(&desc)
+		}
+		if s.Cover != nil && *s.Cover != "" {
+			cover := imageMetadata(pixivURL(s.Cover))
+			cover.Referer = "https://www.pixiv.net/"
+			base.Media = available([]Media{cover})
+		}
+		return base
+	}
 	if metadata {
+		saved := r
+		f.savePixivStaged(l.Clean, func(context.Context) (Result, error) {
+			return complete(saved), nil
+		})
 		r.Stage = "metadata"
 		return r, nil
 	}
-	text := s.Description
-	if text == nil || *text == "" {
-		text = s.Caption
-	}
-	if text != nil {
-		desc := pixivDescription(*text)
-		r.Text = previewField(&desc)
-	}
-	if s.Cover != nil && *s.Cover != "" {
-		cover := imageMetadata(pixivURL(s.Cover))
-		cover.Referer = "https://www.pixiv.net/"
-		r.Media = available([]Media{cover})
-	}
-	return r, nil
+	return complete(r), nil
 }
 
 func (f *Fetcher) fetchPixivNovelSeries(ctx context.Context, l Link, metadata bool) (Result, error) {
@@ -184,25 +191,32 @@ func (f *Fetcher) fetchPixivNovelSeries(ctx context.Context, l Link, metadata bo
 	stat(&r, "total", total)
 	stat(&r, "characters", p.Characters)
 	r.Series = &SeriesInfo{Type: "novel", ID: l.ID, Title: r.Title, Order: missing[int64]("not_applicable"), Total: int64Field(total), FirstID: string(p.First), LatestID: string(p.Latest)}
+	complete := func(base Result) Result {
+		if p.Caption != nil {
+			desc := pixivDescription(*p.Caption)
+			base.Text = previewField(&desc)
+		}
+		if p.Cover != nil {
+			for _, size := range []string{"1200x1200", "480mw", "original"} {
+				if u := p.Cover.URLs[size]; u != "" {
+					cover := imageMetadata(available(u))
+					cover.Referer = "https://www.pixiv.net/"
+					base.Media = available([]Media{cover})
+					break
+				}
+			}
+		}
+		return base
+	}
 	if metadata {
+		saved := r
+		f.savePixivStaged(l.Clean, func(context.Context) (Result, error) {
+			return complete(saved), nil
+		})
 		r.Stage = "metadata"
 		return r, nil
 	}
-	if p.Caption != nil {
-		desc := pixivDescription(*p.Caption)
-		r.Text = previewField(&desc)
-	}
-	if p.Cover != nil {
-		for _, size := range []string{"1200x1200", "480mw", "original"} {
-			if u := p.Cover.URLs[size]; u != "" {
-				cover := imageMetadata(available(u))
-				cover.Referer = "https://www.pixiv.net/"
-				r.Media = available([]Media{cover})
-				break
-			}
-		}
-	}
-	return r, nil
+	return complete(r), nil
 }
 
 // WorkURL 是系列里某一话的链接（系列卡里的“最新话”“首话”）；没有 ID 返回空串。
