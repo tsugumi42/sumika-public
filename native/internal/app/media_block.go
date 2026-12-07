@@ -99,7 +99,7 @@ func (b *mediaBlocks) record(conv types.Conversation, p types.Part, now time.Tim
 	return fresh
 }
 
-// narrow 把记下失败的组合从能力里拿掉，其余原样。ImageBase64 不动：它是传输方式，不是媒体种类
+// narrow 把记下失败的组合从能力里拿掉，其余原样。ImageBase64、ImageFile 不动：它们是传输方式，不是媒体种类
 func (b *mediaBlocks) narrow(scene string, c types.MediaCaps, now time.Time) (direct, forward types.MediaCaps) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -107,8 +107,8 @@ func (b *mediaBlocks) narrow(scene string, c types.MediaCaps, now time.Time) (di
 		until, ok := b.off[scene+"|"+kind]
 		return ok && now.Before(until)
 	}
-	direct = types.MediaCaps{Image: c.Image && !off(mediaImage), ImageBase64: c.ImageBase64, Video: c.Video && !off(mediaVideo), GIF: c.GIF && !off(mediaGIF)}
-	forward = types.MediaCaps{Image: c.ForwardImage && !off(mediaFwdImage), ImageBase64: c.ImageBase64, Video: c.ForwardVideo && !off(mediaFwdVideo), GIF: c.ForwardGIF && !off(mediaFwdGIF)}
+	direct = types.MediaCaps{Image: c.Image && !off(mediaImage), ImageBase64: c.ImageBase64, ImageFile: c.ImageFile, Video: c.Video && !off(mediaVideo), GIF: c.GIF && !off(mediaGIF)}
+	forward = types.MediaCaps{Image: c.ForwardImage && !off(mediaFwdImage), ImageBase64: c.ImageBase64, ImageFile: c.ImageFile, Video: c.ForwardVideo && !off(mediaFwdVideo), GIF: c.ForwardGIF && !off(mediaFwdGIF)}
 	return direct, forward
 }
 

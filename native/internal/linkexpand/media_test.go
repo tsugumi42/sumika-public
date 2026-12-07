@@ -129,7 +129,8 @@ func TestMediaPreparationAndCleanup(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	m := NewMedia(f, t.TempDir())
+	m := NewMediaWithOptions(f, t.TempDir(), MediaOptions{DisableCache: true})
+	defer m.Close()
 	src := linkreader.Media{Type: "image", URL: mediaField("https://i.pximg.net/original.png"), Fallback: &linkreader.MediaFallback{URL: mediaField("https://i.pximg.net/regular.png"), AboveBytes: 100 * 1024 * 1024}}
 	loaded, e := m.Image(context.Background(), "pixiv", src)
 	if e != nil {

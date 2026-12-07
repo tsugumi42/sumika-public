@@ -11,7 +11,7 @@ func TestMediaCapsDeclaredByDefault(t *testing.T) {
 	caps := New(nil).Caps()
 	for _, scene := range []string{types.SceneGroup, types.ScenePrivate} {
 		m := caps.Media(scene)
-		if !m.Image || !m.ImageBase64 || !m.Video || !m.GIF || !m.ForwardImage || !m.ForwardVideo || !m.ForwardGIF {
+		if !m.Image || !m.ImageBase64 || !m.ImageFile || !m.Video || !m.GIF || !m.ForwardImage || !m.ForwardVideo || !m.ForwardGIF {
 			t.Fatalf("%s 的媒体能力缺项：%+v", scene, m)
 		}
 	}

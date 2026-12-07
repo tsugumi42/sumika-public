@@ -40,9 +40,6 @@ func (m *MediaManager) FileImage(ctx context.Context, loaded Loaded) (out Loaded
 		return Loaded{}, e
 	}
 	e = original.Read(func(r io.Reader) error { _, e := io.Copy(f, contextReader{ctx: ctx, r: r}); return e })
-	if e == nil {
-		e = f.Sync()
-	}
 	e = errors.Join(e, f.Close())
 	if e != nil {
 		return Loaded{}, e
@@ -58,6 +55,7 @@ func (m *MediaManager) FileImage(ctx context.Context, loaded Loaded) (out Loaded
 	if e != nil {
 		return Loaded{}, errors.Join(e, file.Close())
 	}
+	resource.Width, resource.Height, resource.MD5 = original.Width, original.Height, original.MD5
 	loaded.Resource = resource
 	handed = true
 	return loaded, nil

@@ -2,6 +2,7 @@ package linkexpand
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -32,20 +33,60 @@ const (
 )
 
 // MediaManager 不持有协议端。图片槽（6）与视频/动图重任务槽（2）独立隔离，文件只进自己的实例目录。
+// 内置短期 LRU 媒体缓存与 singleflight（默认 10 分钟 TTL、256 MiB 容量），跨群并发只下载/转码一次。
 type MediaManager struct {
 	fetch          *linkreader.Fetcher
 	root, instance string
 	imageSlots     chan struct{}
 	videoSlots     chan struct{}
+
+	cacheOff      bool
+	cacheTTL      time.Duration
+	cacheMaxBytes int64
+	nowFn         func() time.Time
+
+	baseCtx    context.Context
+	baseCancel context.CancelFunc
+	flightWG   sync.WaitGroup
+	activeWG   sync.WaitGroup
+
+	cacheMu    sync.Mutex
+	closed     bool
+	cacheBytes int64
+	lru        *list.List
+	entries    map[string]*cachedMedia
+	inflight   map[string]*mediaFlight
 }
 
 func NewMedia(fetch *linkreader.Fetcher, dataDir string) *MediaManager {
+	return NewMediaWithOptions(fetch, dataDir, MediaOptions{})
+}
+
+func NewMediaWithOptions(fetch *linkreader.Fetcher, dataDir string, opt MediaOptions) *MediaManager {
+	ttl := opt.CacheTTL
+	if ttl <= 0 {
+		ttl = defaultMediaCacheTTL
+	}
+	maxBytes := opt.CacheMaxBytes
+	if maxBytes <= 0 {
+		maxBytes = defaultMediaCacheMaxBytes
+	}
+	baseCtx, baseCancel := context.WithCancel(context.Background())
 	return &MediaManager{
-		fetch:      fetch,
-		root:       filepath.Join(dataDir, "go", "tmp", "link-expand"),
-		instance:   rand.Text(),
-		imageSlots: make(chan struct{}, defaultImageSlots),
-		videoSlots: make(chan struct{}, defaultVideoSlots),
+		fetch:         fetch,
+		root:          filepath.Join(dataDir, "go", "tmp", "link-expand"),
+		instance:      rand.Text(),
+		imageSlots:    make(chan struct{}, defaultImageSlots),
+		videoSlots:    make(chan struct{}, defaultVideoSlots),
+		cacheOff:      opt.DisableCache,
+		cacheTTL:      ttl,
+		cacheMaxBytes: maxBytes,
+		nowFn:         opt.Now,
+		baseCtx:       baseCtx,
+		baseCancel:    baseCancel,
+		lru:           list.New(),
+		entries:       map[string]*cachedMedia{},
+		inflight:      map[string]*mediaFlight{},
 	}
 }
 func acquireSlot(ctx context.Context, slots chan struct{}) error {
@@ -95,12 +136,43 @@ func (m *MediaManager) job() (string, error) {
 	return p, os.MkdirAll(p, 0700)
 }
 func (m *MediaManager) Image(ctx context.Context, platform string, src linkreader.Media) (Loaded, error) {
+	if src.URL.State != "available" || strings.TrimSpace(src.URL.Value) == "" {
+		return Loaded{}, ErrPlayback
+	}
+	hasPixivFallback := platform == "pixiv" && src.Fallback != nil && src.Fallback.URL.State == "available" && src.Fallback.URL.Value != ""
+	if src.Size.State == "available" && src.Size.Value > imageLimit && !hasPixivFallback {
+		return Loaded{}, linkreader.ErrMediaLimit
+	}
+	if m.cacheOff {
+		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		return m.fetchImageDirect(ctx, platform, src)
+	}
+	key := imageCacheKey(platform, src)
+	budget := &linkreader.ByteBudget{Limit: imageLimit}
+	return m.doCached(ctx, key, 20*time.Second, imageLimit, budget, func(flightCtx context.Context) (*cachedMedia, error) {
+		loaded, err := m.fetchImageDirect(flightCtx, platform, src)
+		if err != nil {
+			return nil, err
+		}
+		return &cachedMedia{
+			kind:     loaded.Kind,
+			mime:     loaded.Resource.MIME,
+			width:    loaded.Resource.Width,
+			height:   loaded.Resource.Height,
+			size:     loaded.Resource.Size,
+			note:     loaded.Note,
+			received: loaded.Received,
+			mem:      loaded.Resource,
+		}, nil
+	})
+}
+
+func (m *MediaManager) fetchImageDirect(ctx context.Context, platform string, src linkreader.Media) (Loaded, error) {
 	if e := m.acquireImage(ctx); e != nil {
 		return Loaded{}, e
 	}
 	defer m.doneImage()
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
 	if src.URL.State != "available" {
 		return Loaded{}, ErrPlayback
 	}
@@ -158,12 +230,88 @@ func (m *MediaManager) Video(ctx context.Context, platform string, r *linkreader
 	if !limits.Enabled {
 		return Loaded{}, ErrVideoDisabled
 	}
+	key := ""
+	if !m.cacheOff && limits.Bytes > 0 {
+		key = videoCacheKey(platform, r, src, limits, toGIF)
+	}
+	if key == "" {
+		ctx, cancel := context.WithTimeout(ctx, limits.Timeout)
+		defer cancel()
+		return m.fetchVideoDirect(ctx, platform, r, src, limits, toGIF)
+	}
+	maxBytes := limits.Bytes
+	if toGIF && imageLimit < maxBytes {
+		maxBytes = imageLimit
+	}
+	budget := &linkreader.ByteBudget{Limit: limits.Bytes}
+	return m.doCached(ctx, key, limits.Timeout, maxBytes, budget, func(flightCtx context.Context) (*cachedMedia, error) {
+		return m.fetchVideoForCache(flightCtx, platform, r, src, limits, toGIF)
+	})
+}
+
+func (m *MediaManager) fetchVideoDirect(ctx context.Context, platform string, r *linkreader.Result, src linkreader.Media, limits VideoLimits, toGIF bool) (loaded Loaded, err error) {
 	if e := m.acquireVideo(ctx); e != nil {
 		return Loaded{}, e
 	}
 	defer m.doneVideo()
-	ctx, cancel := context.WithTimeout(ctx, limits.Timeout)
-	defer cancel()
+	return m.downloadVideo(ctx, platform, r, src, limits, toGIF)
+}
+
+func (m *MediaManager) fetchVideoForCache(ctx context.Context, platform string, r *linkreader.Result, src linkreader.Media, limits VideoLimits, toGIF bool) (*cachedMedia, error) {
+	if e := m.acquireVideo(ctx); e != nil {
+		return nil, e
+	}
+	defer m.doneVideo()
+	loaded, err := m.downloadVideo(ctx, platform, r, src, limits, toGIF)
+	if err != nil {
+		return nil, err
+	}
+	if toGIF || !loaded.Resource.FileAvailable() {
+		return &cachedMedia{
+			kind:     loaded.Kind,
+			mime:     loaded.Resource.MIME,
+			width:    loaded.Resource.Width,
+			height:   loaded.Resource.Height,
+			size:     loaded.Resource.Size,
+			note:     loaded.Note,
+			received: loaded.Received,
+			mem:      loaded.Resource,
+		}, nil
+	}
+	srcPath, err := loaded.Resource.FileName()
+	if err != nil {
+		_ = loaded.Resource.Release()
+		return nil, err
+	}
+	size, mime, w, h, kind, note, received := loaded.Resource.Size, loaded.Resource.MIME, loaded.Resource.Width, loaded.Resource.Height, loaded.Kind, loaded.Note, loaded.Received
+	cacheDir, err := m.cacheEntryDir()
+	if err != nil {
+		_ = loaded.Resource.Release()
+		return nil, err
+	}
+	cachePath := filepath.Join(cacheDir, "video.mp4")
+	// 先建硬链接（不拷数据、不依赖关闭原句柄，Windows 下可安全跨目录链接），再释放本次下载的临时目录及中间轨文件。
+	if err := linkOrCopyFile(srcPath, cachePath); err != nil {
+		_ = os.RemoveAll(cacheDir)
+		_ = loaded.Resource.Release()
+		return nil, err
+	}
+	_ = loaded.Resource.Release()
+	return &cachedMedia{
+		kind:     kind,
+		mime:     mime,
+		width:    w,
+		height:   h,
+		size:     size,
+		note:     note,
+		received: received,
+		filePath: cachePath,
+		fileDir:  cacheDir,
+		fileName: "video.mp4",
+	}, nil
+}
+
+func (m *MediaManager) downloadVideo(ctx context.Context, platform string, r *linkreader.Result, src linkreader.Media, limits VideoLimits, toGIF bool) (loaded Loaded, err error) {
 	budget := &linkreader.ByteBudget{Limit: limits.Bytes}
 	playback := linkreader.Playback{}
 	var videoCandidates []linkreader.Media

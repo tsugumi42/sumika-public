@@ -138,7 +138,7 @@ func (a *App) linkCaps(conv types.Conversation) types.Caps {
 	c := a.adapter.Caps()
 	direct, forward := a.mediaBlocks.narrow(conv.Scene, c.Media(conv.Scene), a.now())
 	narrowed := types.MediaCaps{
-		Image: direct.Image, ImageBase64: direct.ImageBase64, Video: direct.Video, GIF: direct.GIF,
+		Image: direct.Image, ImageBase64: direct.ImageBase64, ImageFile: direct.ImageFile, Video: direct.Video, GIF: direct.GIF,
 		ForwardImage: forward.Image, ForwardVideo: forward.Video, ForwardGIF: forward.GIF,
 	}
 	switch conv.Scene {

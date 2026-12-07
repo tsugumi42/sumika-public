@@ -133,8 +133,8 @@ type Caps struct {
 
 // MediaCaps 分开声明普通消息和转发内的媒体能力。
 type MediaCaps struct {
-	Image, ImageBase64, Video, GIF         bool
-	ForwardImage, ForwardVideo, ForwardGIF bool
+	Image, ImageBase64, ImageFile, Video, GIF bool
+	ForwardImage, ForwardVideo, ForwardGIF    bool
 }
 
 func (c Caps) Media(scene string) MediaCaps {

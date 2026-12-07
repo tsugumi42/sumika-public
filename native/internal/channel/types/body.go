@@ -30,6 +30,28 @@ func MemoryMedia(id, mime string, width, height int, data []byte) *MediaResource
 	return &MediaResource{ID: id, MIME: mime, Width: width, Height: height, Size: int64(len(data)), data: data}
 }
 
+// Share 返回共享同一份底层不可变内存字节的新只读视图（零拷贝），拥有独立的 Release 生命周期，互不干扰。
+// 仅适用于尚未释放的内存媒体（非 FileMedia）；不满足条件返回 nil。
+func (m *MediaResource) Share(id string) *MediaResource {
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.released || m.file != nil || len(m.data) == 0 {
+		return nil
+	}
+	return &MediaResource{
+		ID:     id,
+		MIME:   m.MIME,
+		Width:  m.Width,
+		Height: m.Height,
+		Size:   m.Size,
+		MD5:    m.MD5,
+		data:   m.data,
+	}
+}
+
 // FileMedia 只接已经由宿主打开的文件，不接来自正文的路径或 URL。
 func FileMedia(id, mime string, f *os.File, cleanup func() error) (*MediaResource, error) {
 	st, err := f.Stat()

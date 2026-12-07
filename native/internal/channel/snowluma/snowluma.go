@@ -77,10 +77,10 @@ func (a *Adapter) Caps() types.Caps {
 	// 引用、转发、群回应都按 2026-10-30 录的真帧（规格-QQ发送上线 3.4）；私聊回应协议端不支持。
 	// 媒体（ADR-310）默认声明能发：不再靠真机验过才开的静态开关；某种媒体在某个场合明确失败后，
 	// 由宿主记下这种组合（internal/app/media_block.go）、之后退成文字，不在这里挡。
-	// 图片走 base64（call.go encodeBody，有端到端测试）；视频走本机 file URI。
+	// 小图走 base64（call.go encodeBody，有端到端测试）；已落盘图片、大图/大合并转发与视频走本机 file:/// URI（SnowLuma / NotRainMeow 原生支持）。
 	// SnowLuma 的合并转发节点不支持指向同转发内另一节点的 reply 段（call.go forwardAction），显式声明 ForwardQuoteReply: false，
 	// 避免链接插件每 6 小时白撞一次 forward_reply_unsupported。
-	media := types.MediaCaps{Image: true, ImageBase64: true, Video: true, GIF: true, ForwardImage: true, ForwardVideo: true, ForwardGIF: true}
+	media := types.MediaCaps{Image: true, ImageBase64: true, ImageFile: true, Video: true, GIF: true, ForwardImage: true, ForwardVideo: true, ForwardGIF: true}
 	return types.Caps{History: true, Poke: true, QuoteGroup: true, QuotePrivate: true, ForwardGroup: true, ForwardPrivate: true, ForwardQuoteReply: false, ReactGroup: true, MediaGroup: media, MediaPrivate: media}
 }
 func (a *Adapter) Started() <-chan struct{} { return a.started }

@@ -25,6 +25,9 @@ func cloneMedia(m *types.MediaResource) *types.MediaResource {
 	if m == nil || !m.Available() || m.Size > cloneLimit {
 		return nil
 	}
+	if shared := m.Share(rand.Text()); shared != nil {
+		return shared
+	}
 	var raw []byte
 	if err := m.Read(func(r io.Reader) error {
 		var e error

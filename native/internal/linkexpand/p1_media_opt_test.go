@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -39,7 +40,7 @@ func TestMediaVideoSlotsFullDoesNotBlockImageSlots(t *testing.T) {
 	f, err := linkreader.NewFetcher(linkreader.FetchOptions{
 		Rate: linkreader.RateOptions{RequestsPerMinute: 10000},
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			if req.URL.Path == "/slow.mp4" {
+			if strings.HasPrefix(req.URL.Path, "/slow-") {
 				videoStarted <- struct{}{}
 				select {
 				case <-releaseVideos:
@@ -69,14 +70,15 @@ func TestMediaVideoSlotsFullDoesNotBlockImageSlots(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := NewMedia(f, t.TempDir())
+	defer m.Close()
 	limits := VideoLimits{Enabled: true, Timeout: 10 * time.Second, Bytes: 1_000_000}
-	vidSrc := linkreader.Media{Type: "video", URL: mediaField("https://video.twimg.com/slow.mp4")}
 
 	var vidWG sync.WaitGroup
-	for range defaultVideoSlots {
+	for i := range defaultVideoSlots {
 		vidWG.Add(1)
 		go func() {
 			defer vidWG.Done()
+			vidSrc := linkreader.Media{Type: "video", URL: mediaField(fmt.Sprintf("https://video.twimg.com/slow-%d.mp4", i))}
 			_, _ = m.Video(context.Background(), "x", nil, vidSrc, limits, false)
 		}()
 	}
@@ -91,7 +93,8 @@ func TestMediaVideoSlotsFullDoesNotBlockImageSlots(t *testing.T) {
 	// 第 3 个视频应被 videoSlots=2 阻塞并在短 ctx 取消时返回
 	thirdCtx, thirdCancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
 	defer thirdCancel()
-	if _, err := m.Video(thirdCtx, "x", nil, vidSrc, limits, false); !errors.Is(err, context.DeadlineExceeded) {
+	thirdSrc := linkreader.Media{Type: "video", URL: mediaField("https://video.twimg.com/slow-third.mp4")}
+	if _, err := m.Video(thirdCtx, "x", nil, thirdSrc, limits, false); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("视频槽满时第 3 个视频应阻塞至超时：%v", err)
 	}
 
@@ -509,6 +512,7 @@ func TestDASHConcurrentDownloadAndCancelCleanup(t *testing.T) {
 			t.Fatal(err)
 		}
 		m := NewMedia(f, t.TempDir())
+		defer m.Close()
 		loaded, err := m.Video(context.Background(), "bilibili", biliRes, src, VideoLimits{Enabled: true, Timeout: 10 * time.Second, Bytes: 5_000_000}, false)
 		if err != nil {
 			t.Fatalf("DASH 并发下载应成功：%v", err)
@@ -545,6 +549,7 @@ func TestDASHConcurrentDownloadAndCancelCleanup(t *testing.T) {
 			t.Fatal(err)
 		}
 		m := NewMedia(f, t.TempDir())
+		defer m.Close()
 		_, err = m.Video(context.Background(), "bilibili", biliRes, src, VideoLimits{Enabled: true, Timeout: 10 * time.Second, Bytes: 5_000_000}, false)
 		if err == nil || errors.Is(err, context.Canceled) {
 			t.Fatalf("应返回音轨的真实失败错误（非 context.Canceled）：%v", err)
@@ -585,6 +590,7 @@ func TestXVideoToGIFTranscodeValid(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := NewMedia(f, t.TempDir())
+	defer m.Close()
 	loaded, err := m.Video(context.Background(), "x", nil, linkreader.Media{Type: "gif", URL: mediaField("https://video.twimg.com/loop.mp4")}, VideoLimits{Enabled: true, Timeout: 30 * time.Second, Bytes: 5_000_000}, true)
 	if err != nil {
 		t.Fatalf("MP4 转 GIF 失败：%v", err)

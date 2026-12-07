@@ -178,7 +178,8 @@ func TestVideoBitrateDowngradeOnMediaLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := NewMedia(f, t.TempDir())
+	m := NewMediaWithOptions(f, t.TempDir(), MediaOptions{DisableCache: true})
+	defer m.Close()
 	limits := VideoLimits{Enabled: true, Timeout: 30 * time.Second, Bytes: limit}
 
 	t.Run("声明超限直接跳过且流超限降选次高码率", func(t *testing.T) {
@@ -296,6 +297,7 @@ func TestDASHRemuxIncludesFaststart(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := NewMedia(f, t.TempDir())
+	defer m.Close()
 	res := &linkreader.Result{
 		Platform:     "bilibili",
 		Kind:         "video",

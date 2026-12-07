@@ -495,7 +495,7 @@ func encodeBody(body []types.BodySegment, imageBase64 bool) ([]any, error) {
 			continue
 		}
 		kind, file := "image", ""
-		if s.Kind == types.BodyVideo || !imageBase64 {
+		if s.Kind == types.BodyVideo || !imageBase64 || s.Media.FileAvailable() {
 			name, err := s.Media.FileName()
 			if err != nil {
 				return nil, err

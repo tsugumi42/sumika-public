@@ -23,6 +23,11 @@ const (
 	// BigMediaBytes 是“大图”的线：段里的媒体加起来到了它，等回声的时间按 EchoAllowance 放得更宽，
 	// 回声迟到时要靠 linkplugin 的去重撤回保证群里只剩一份
 	BigMediaBytes int64 = 2 << 20
+	// ImageFileSingleBytes 是单张静态图/动图切换受管本地 file:/// 传输的门槛（1 MiB），
+	// 避免 base64 1.33x 膨胀占用 WS 写锁或触发 Close 1009。
+	ImageFileSingleBytes int64 = 1 << 20
+	// ImageFilePartBytes 是单段（含合并转发所有节点）内存图片合计切换受管 file:/// 传输的门槛（4 MiB）。
+	ImageFilePartBytes int64 = 4 << 20
 
 	// bigEchoPerMiB 是大图等回声时每 MiB 多等多久。数据（2026-11-13 起 4 次大图没回声）：2～3 MiB 的图等了 6～8 秒都没回声，
 	// 之后日志里也没有一条晚到的回声，说明被 QQ 吞掉的多、慢上传的少；所以只放宽到 30 秒上下，
@@ -74,10 +79,10 @@ func PartMediaBytes(p Part) int64 {
 }
 
 // PartUploadAllowance 是出口发这一段时在 SendTimeout 基础上要多等的上传放宽量：
-// 图片和动图按 3/2 计入 base64/JSON 膨胀；独立消息段里的视频走 file:// 不膨胀，按真实文件字节计入。
+// 走帧内 base64 的图片和动图按 3/2 计入 base64/JSON 膨胀；已落盘走 file:// 的图片/动图与独立消息段里的视频不膨胀，按真实文件字节计入。
 // 合并转发节点里的视频不放大，保持 ADR-360/A6 退回路径响应快。
 func PartUploadAllowance(p Part) time.Duration {
-	var frameMedia, videoBytes int64
+	var frameMedia, fileBytes int64
 	add := func(body []BodySegment, includeVideo bool) {
 		for _, s := range body {
 			if s.Media == nil {
@@ -85,18 +90,22 @@ func PartUploadAllowance(p Part) time.Duration {
 			}
 			if s.Kind == BodyVideo {
 				if includeVideo {
-					videoBytes += s.Media.Size
+					fileBytes += s.Media.Size
 				}
 				continue
 			}
-			frameMedia += s.Media.Size
+			if s.Media.FileAvailable() {
+				fileBytes += s.Media.Size
+			} else {
+				frameMedia += s.Media.Size
+			}
 		}
 	}
 	add(p.Body, p.Kind == PartMessage)
 	for _, node := range p.Nodes {
 		add(node.Body, false)
 	}
-	return UploadAllowance(frameMedia*3/2 + videoBytes)
+	return UploadAllowance(frameMedia*3/2 + fileBytes)
 }
 
 // PartFileMediaBytes 是一段里经 file://（非帧内 base64）交给协议端的真实文件字节数，
@@ -115,7 +124,7 @@ func PartFileMediaBytes(p Part, imageBase64 bool) (bytes int64, standaloneVideo 
 					standaloneVideo = true
 				}
 			case BodyImage, BodyGIF:
-				if !imageBase64 {
+				if !imageBase64 || s.Media.FileAvailable() {
 					bytes += s.Media.Size
 				}
 			}

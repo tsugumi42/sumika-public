@@ -87,7 +87,8 @@ func TestMallPreparation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	media := NewMedia(f, t.TempDir())
+	media := NewMediaWithOptions(f, t.TempDir(), MediaOptions{DisableCache: true})
+	defer media.Close()
 	cards := linkcard.New()
 	defer cards.Close()
 	checked := false
