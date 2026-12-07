@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -277,11 +278,10 @@ func (a *app) approvalStateOf(id string) *approvalUI {
 	return state
 }
 
-var clientKeySeq uint64
+var clientKeySeq atomic.Uint64
 
 func newClientKey() string {
-	clientKeySeq++
-	return "wb-" + strconv.FormatInt(time.Now().UnixNano(), 36) + "-" + strconv.FormatUint(clientKeySeq, 10)
+	return "wb-" + strconv.FormatInt(time.Now().UnixNano(), 36) + "-" + strconv.FormatUint(clientKeySeq.Add(1), 10)
 }
 
 // submitComposer 把输入区发出去。私聊先交给后台核对（有回音）：收下了才清草稿，被拒了原样保留；

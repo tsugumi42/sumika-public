@@ -64,6 +64,7 @@ func staticWebP(t testing.TB) []byte {
 
 // 动图走静态路径（?w= 的响应、预判错了的老数据）：APNG 给默认图，动态 WebP 给第一帧，GIF 给第一帧
 func TestDecodeStaticOfAnimatedGivesFirstFrame(t *testing.T) {
+	t.Parallel()
 	three := []image.Image{solid(8, 8, cRed), solid(8, 8, cGreen), solid(8, 8, cBlue)}
 	cases := []struct {
 		name string
@@ -94,6 +95,7 @@ func TestDecodeStaticOfAnimatedGivesFirstFrame(t *testing.T) {
 // T-reg (b)：导入 pngn、vpx 以后 image.Decode 对 WebP 会换人（证明注册确实撞了车）；
 // 消息路径（decodeStatic）对同一张静态 PNG 和 WebP 的结果，与 png.Decode、x/image/webp 逐像素相同
 func TestRegistrationCollision(t *testing.T) {
+	t.Parallel()
 	// 有损 WebP：vpx 解出 *image.NYCbCrA，x/image/webp 解出 *image.YCbCr，类型不同
 	var lossy bytes.Buffer
 	if err := vpxwebp.Encode(&lossy, solid(32, 32, cRed), vpxwebp.EncodeOptions{Quality: 80}); err != nil {

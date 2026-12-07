@@ -33,6 +33,7 @@ func (h *localUIHarness) wbSend(t *testing.T, text string) {
 }
 
 func TestWorkbenchComposerSendsStreamsAndStops(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	h := wbUI(t, llmtest.Script{Reply: llmtest.Text("前半句", "，完整回复"), Hold: func(n int) int {
 		if n == 2 {
@@ -65,8 +66,11 @@ func TestWorkbenchComposerSendsStreamsAndStops(t *testing.T) {
 }
 
 func TestWorkbenchComposerApproval(t *testing.T) {
+	t.Parallel()
 	for _, choice := range []string{"deny", "approve"} {
+		choice := choice
 		t.Run(choice, func(t *testing.T) {
+			t.Parallel()
 			allow := choice == "approve"
 			h := settingApprovalUI(t, "工作台确认卡测试修改", "审批处理完成")
 			h.tt.Frame()
@@ -104,6 +108,7 @@ func TestWorkbenchComposerApproval(t *testing.T) {
 // 十个角色、一万条历史的真后台：引用一条历史消息发出去，读回来按块画，点引用滚回原消息；
 // 顺带量一下新界面这几步的帧耗时和元素数（ADR-056），数字写进日志。
 func TestWorkbenchComposerQuoteEndToEndWithTenThousandMessages(t *testing.T) {
+	t.Parallel()
 	// 合并前的快测用 1000 条历史，整套里跑一万条（ADR-056 的规模数）
 	history := 10000
 	if testing.Short() {

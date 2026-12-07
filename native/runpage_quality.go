@@ -73,7 +73,7 @@ func (a *app) runFetchQuality() {
 	p.quality.loading = true
 	p.quality.load.Begin()
 	rng, err := a.runRange()
-	go func() {
+	a.goBG(func() {
 		var data qualityData
 		if err == nil {
 			data.rep, err = src.Quality(ctx, rng, ctlproto.StatsArgs{})
@@ -96,7 +96,7 @@ func (a *app) runFetchQuality() {
 			p.quality.ver++
 			p.quality.load.Succeed()
 		})
-	}()
+	})
 }
 
 func (a *app) qualityView(c *ui.Context) {

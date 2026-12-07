@@ -13,6 +13,7 @@ import (
 
 // 链接解析里的“合并转发”分组：展开、插入占位符、画成卡片的预览、错误写在框下、保存写进配置、恢复默认。演示设置，不碰真实配置。
 func TestForwardGroupEditSaveAndReset(t *testing.T) {
+	t.Parallel()
 	p := newPlatformHarness(t, 2048, 1030, false)
 	p.openLinks(t)
 	p.click(t, "进阶：发送策略、表情反馈与合并转发")
@@ -107,6 +108,7 @@ func TestForwardPreviewFallsBackAndClips(t *testing.T) {
 
 // 截图只给用户看：卡片区域，深浅两套
 func TestForwardGroupScreenshots(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("FORWARD_SHOT_DIR")
 	if dir == "" {
 		t.Skip("设 FORWARD_SHOT_DIR 才截图")
@@ -138,6 +140,7 @@ func TestForwardGroupScreenshots(t *testing.T) {
 
 // 回归：直接在文本框里打字（不点占位符按钮）也算改动，不能被配置里的旧值每帧盖回去；点保存后、设置刷新前草稿也不闪回
 func TestForwardTypingSurvivesFrames(t *testing.T) {
+	t.Parallel()
 	p := newPlatformHarness(t, 2048, 1030, false)
 	p.openLinks(t)
 	p.click(t, "进阶：发送策略、表情反馈与合并转发")

@@ -9,7 +9,8 @@ import (
 
 // B：导航五项（本地、QQ、记忆、运行、设置）只有图标，后三项贴栏底；点一项切页并让分段回到私聊。
 func TestShellNavItemsAndClick(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	tt := shellTester(a, 2048, 1030)
 	var ys []float32
 	for _, n := range []string{"本地", "QQ", "记忆", "运行", "设置"} {
@@ -43,6 +44,7 @@ func TestShellNavItemsAndClick(t *testing.T) {
 
 // B3：导航项悬停、按下的底色各不相同，也不等于栏底色；选中的是浅灰底。
 func TestShellNavStates(t *testing.T) {
+	t.Parallel()
 	a := shellApp()
 	tt := shellTester(a, 2048, 1030)
 	r, _ := tt.Find("QQ")

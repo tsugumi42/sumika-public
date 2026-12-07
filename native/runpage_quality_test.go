@@ -30,6 +30,7 @@ func demoQuality() ctlproto.QualityReport {
 }
 
 func TestRunQualityShowsEverything(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{qual: demoQuality(), spans: ctlproto.SpansReport{Turns: 3, Stats: []ctlproto.SpanStat{{Kind: "model.wait", Name: "编造模型", Count: 3, TotalMs: 3000, P50Ms: 900, P95Ms: 1500, MaxMs: 1500}}}}
 	h := newRunHarness(t, f, f, runTabQuality, 2048, 1030)
 	h.need("失败率", "总表", "前台回合", "未接入", "最慢的环节", "每一步的耗时（3 轮）", "等第一个字节 · 编造模型", "工具", "最近的失败（共 2 条）", "完成 10", "出错 2")
@@ -40,6 +41,7 @@ func TestRunQualityShowsEverything(t *testing.T) {
 
 // 重建表：每个场合一行，原因翻成中文；读不到不算这一页失败；没有记录不画这一块。
 func TestRunQualityRebuild(t *testing.T) {
+	t.Parallel()
 	rb := ctlproto.RebuildReport{
 		Places: []ctlproto.RebuildRow{{Place: ctlproto.ScenePlaceLocalPrivate, Rebuilds: 6, Untraced: 1, Counted: 4, NotCounted: 1, DroppedAvg: 10, DroppedMax: 25, Covered: 1,
 			Reasons: []ctlproto.RebuildReasonCount{{Reason: "idle", Count: 3}, {Reason: "restart", Count: 2}}}},
@@ -55,6 +57,7 @@ func TestRunQualityRebuild(t *testing.T) {
 }
 
 func TestRunQualityEmptyAndError(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{}
 	h := newRunHarness(t, f, f, runTabQuality, 1100, 800)
 	h.need("这段时间没有记录")
@@ -70,6 +73,7 @@ func TestRunQualityEmptyAndError(t *testing.T) {
 
 // 耗时表读不到不算这一页失败。
 func TestRunQualitySpansFailureNotFatal(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{qual: demoQuality(), spansErr: errors.New("编造的错误")}
 	h := newRunHarness(t, f, f, runTabQuality, 1100, 800)
 	h.need("失败率", "总表")
@@ -78,6 +82,7 @@ func TestRunQualitySpansFailureNotFatal(t *testing.T) {
 
 // 换时间范围重新读；离开标签就不再订阅。
 func TestRunQualityRangeAndUnsubscribe(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{qual: demoQuality()}
 	h := newRunHarness(t, f, f, runTabQuality, 1100, 800)
 	before := func() int { f.mu.Lock(); defer f.mu.Unlock(); return f.qualityCalls }()
@@ -96,6 +101,7 @@ func TestRunQualityRangeAndUnsubscribe(t *testing.T) {
 }
 
 func TestRunQualityLook(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("LOOK_SHOT")
 	if dir == "" {
 		t.Skip("只在看样子时跑")
@@ -129,6 +135,7 @@ func hooksQuality() ctlproto.QualityReport {
 }
 
 func TestRunQualityShowsHooksRow(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{qual: hooksQuality()}
 	h := newRunHarness(t, f, f, runTabQuality, 2048, 1030)
 	h.need("用户钩子", "check_failed")
@@ -138,6 +145,7 @@ func TestRunQualityShowsHooksRow(t *testing.T) {
 }
 
 func TestRunQualityHooksLook(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("LOOK_SHOT")
 	if dir == "" {
 		t.Skip("只在看样子时跑")

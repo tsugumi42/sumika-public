@@ -12,7 +12,8 @@ import (
 
 // H：设置页在新外壳里：导航 | 双分组分类 | 内容，不再整页跳旧界面；默认落在第一页“链接解析”，点哪个内容区标题就是哪个。
 func TestShellSettingsLayoutAndCategories(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.rail = 4
 	tt := shellTester(a, 2048, 1030)
 	nav, cats, main := boxOf(t, tt, "navigation"), boxOf(t, tt, "sidebar"), boxOf(t, tt, "settings")
@@ -59,7 +60,8 @@ func TestShellSettingsLayoutAndCategories(t *testing.T) {
 
 // H：搜索设置做真实跨页搜索，没结果写空态。
 func TestShellSettingsSearch(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.rail = 4
 	tt := shellTester(a, 2048, 1030)
 	click(t, tt, "搜索设置")
@@ -83,7 +85,8 @@ func TestShellSettingsSearch(t *testing.T) {
 
 // H：窄窗口两层：先看到分类，点进去看内容，“返回分类”回来。
 func TestShellSettingsNarrowLayers(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.rail = 4
 	tt := shellTester(a, 640, 900)
 	if !hasKey(tt, "list-layer") || !tt.HasText("外观") {
@@ -101,6 +104,7 @@ func TestShellSettingsNarrowLayers(t *testing.T) {
 
 // H：外观页的控件真改东西：外观模式写进桌面主题，圆角滑块改外观并在 500 毫秒后写进桌面设置，背景图案开关，面板材质三档，字体下拉。
 func TestShellAppearanceControlsWork(t *testing.T) {
+	t.Parallel()
 	st := desksettings.New(hostFixture(t).DataDir)
 	a := shellApp()
 	a.rail = 4
@@ -172,7 +176,8 @@ func TestShellAppearanceControlsWork(t *testing.T) {
 
 // H：字体下拉：点开列出选项，选“系统字体”改了桌面主题里的字体。
 func TestShellAppearanceFontDropdown(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.rail = 4
 	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.initLook()
@@ -204,7 +209,8 @@ func TestShellLookFromBadSettingsStaysSane(t *testing.T) {
 // 悬停、选中的块不许比所在的栏宽：嵌套块四边等距，内层缩进并填满可用宽度（LESSONS）。
 // 设置分类行：离栏边一个内距（8）、宽 = 栏宽 − 两个内距；导航项离栏边 12、宽 48；会话行按 ADR-284 铺满整栏（直角）。
 func TestShellHoverBlocksStayInsideTheirColumns(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.rail = 4
 	tt := shellTester(a, 2048, 1030)
 	cats := boxOf(t, tt, "sidebar")
@@ -232,6 +238,7 @@ func TestShellHoverBlocksStayInsideTheirColumns(t *testing.T) {
 
 // 设置页分组之间用细线，不用整行宽的粗灰条（主人 2026-11-08）。
 func TestSettingsBreakIsAThinLine(t *testing.T) {
+	t.Parallel()
 	kit := winshell.NewKit(chatui.DefaultSettings(), "")
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Padding(10).Children(func() {
@@ -255,7 +262,8 @@ func TestSettingsBreakIsAThinLine(t *testing.T) {
 
 // 字号是连续数值：滑块 12～20、一档一个刻度、键盘左右键可调；拖动时界面实时跟着变，松手才写设置（主人 2026-11-08）。
 func TestShellTextSizeSlider(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.rail = 4
 	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.initLook()
@@ -321,7 +329,8 @@ func TestShellTextSizeSlider(t *testing.T) {
 
 // 拖字号滑块的时候滑块自己不能抖：它的横向位置和大小每一帧都不变（行高随字号变，纵向挪不算）。
 func TestShellTextSliderDoesNotShiftWhileDragging(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.rail = 4
 	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.initLook()
@@ -338,6 +347,7 @@ func TestShellTextSliderDoesNotShiftWhileDragging(t *testing.T) {
 
 // 外观页“恢复默认”按钮重置模式、字号、字体、圆角、疏密、宽度、中性色、背景图案、连字与面板材质并落盘。
 func TestShellAppearanceResetDefaults(t *testing.T) {
+	t.Parallel()
 	st := desksettings.New(hostFixture(t).DataDir)
 	a := shellApp()
 	a.rail = 4

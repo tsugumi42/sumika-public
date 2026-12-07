@@ -88,8 +88,11 @@ type contactHarness struct {
 func newContactHarness(t *testing.T, sel string, f *contactReader) *contactHarness {
 	t.Helper()
 	q := &uiQueue{}
-	a := shellApp()
-	a.postFn = q.post
+	a := shellAppFlat()
+	if os.Getenv("LOOK_SHOT") != "" {
+		a = shellApp()
+	}
+	q.bind(a)
 	a.reader = f
 	a.sel = sel
 	tt := shellTester(a, 2048, 1030)
@@ -116,6 +119,7 @@ func (h *contactHarness) click(text string) {
 
 // 四种场合：只有本地私聊有“联系”；标签看不见时不读
 func TestSideContactTabOnlyForLocalPrivate(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		k    api.ConversationKey
@@ -150,6 +154,7 @@ func TestSideContactTabOnlyForLocalPrivate(t *testing.T) {
 }
 
 func TestSideContactReadsOnlyWhenVisibleAndShowsStatus(t *testing.T) {
+	t.Parallel()
 	f := &contactReader{status: contactStatus()}
 	h := newContactHarness(t, "local:r1", f)
 	if reads, _, _ := f.counts(); reads != 0 {
@@ -205,6 +210,7 @@ func (h *contactHarness) clickRowContaining(sub string) {
 }
 
 func TestSideContactButtonsAndErrors(t *testing.T) {
+	t.Parallel()
 	f := &contactReader{status: contactStatus()}
 	h := newContactHarness(t, "local:r1", f)
 	h.click("联系")
@@ -239,6 +245,7 @@ func TestSideContactButtonsAndErrors(t *testing.T) {
 }
 
 func TestSideContactStatesOffErrorAndNoBackend(t *testing.T) {
+	t.Parallel()
 	// 没打开
 	f := &contactReader{status: ctlproto.ProactiveStatus{Enabled: false}}
 	h := newContactHarness(t, "local:r1", f)
@@ -262,8 +269,8 @@ func TestSideContactStatesOffErrorAndNoBackend(t *testing.T) {
 	}
 	// 只看历史的后台（读服务不是 ProactiveReader）
 	q := &uiQueue{}
-	a := shellApp()
-	a.postFn = q.post
+	a := shellAppFlat()
+	q.bind(a)
 	a.reader = demoReader{}
 	tt := shellTester(a, 2048, 1030)
 	a.workbench.shell.st.Panes.SideOpen = true
@@ -281,6 +288,7 @@ func TestSideContactStatesOffErrorAndNoBackend(t *testing.T) {
 
 // 角标：她主动发的话气泡时间旁多一个“主动联系”，悬停补一行她为什么找你；别的消息没有
 func TestProactiveMessageBadge(t *testing.T) {
+	t.Parallel()
 	v := api.MessageView{Ref: api.EventRef{Event: api.EventKey{EventID: "e1"}}, ActorKind: "character", ActorID: "r1", Origin: "character", Text: "在忙吗？",
 		CreatedAt: time.Date(2026, 11, 9, 16, 2, 0, 0, time.Local).UnixMilli(), Proactive: &api.ProactiveMark{Thread: "th1", Reason: "想接着问昨天的事"}}
 	charOf := func(id string) (character, bool) { return character{ID: id, Name: "白羽"}, true }
@@ -313,8 +321,8 @@ func TestProactiveMessageBadge(t *testing.T) {
 	}
 	// 画出来：气泡右下角是“主动联系 16:02”
 	q := &uiQueue{}
-	a := shellApp()
-	a.postFn = q.post
+	a := shellAppFlat()
+	q.bind(a)
 	m.blocks = segview.TextBlocks("在忙吗？")
 	a.msgs = []*msg{m}
 	tt := shellTester(a, 2048, 1030)
@@ -329,6 +337,7 @@ func TestProactiveMessageBadge(t *testing.T) {
 
 // 联系标签和角标的样子：只出图（LOOK_SHOT），不判。
 func TestSideContactLook(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("LOOK_SHOT")
 	if dir == "" {
 		t.Skip("只在看样子时跑")
@@ -351,6 +360,7 @@ func TestSideContactLook(t *testing.T) {
 // 内容压力：10 条决定、3 个去处、很长的理由和摘要时，标签的元素数和帧耗时（设计自查第 10 条，只记数不判快慢）；
 // 长文字要换行不撑开右栏
 func TestSideContactStressNumbers(t *testing.T) {
+	t.Parallel()
 	st := contactStatus()
 	long := ""
 	for i := 0; i < 40; i++ {

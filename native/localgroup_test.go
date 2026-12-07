@@ -17,6 +17,7 @@ import (
 
 // 真的点击表单，真的写临时库，再在列表点开空群；不以假写接口回显证明接线。
 func TestLocalGroupCreateUIAndEmptyConversation(t *testing.T) {
+	t.Parallel()
 	p, err := paths.Init(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

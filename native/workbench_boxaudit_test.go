@@ -6,7 +6,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"sumika-native/internal/api"
@@ -24,6 +23,13 @@ type boxScene struct {
 	name string
 	w, h int
 	tt   *ui.Tester
+}
+
+// boxSceneSpec 是可延迟构建的场景规格，供并行子测试各自独立建 Tester 与审计。
+type boxSceneSpec struct {
+	name  string
+	w, h  int
+	build func(t *testing.T) *ui.Tester
 }
 
 type boxResult struct {
@@ -117,25 +123,24 @@ func boxMessages(a *app, which string) {
 }
 
 func boxApp(sel string, group bool, rail int) *app {
-	a := shellApp()
+	a := shellAppFlat()
 	a.sel, a.group, a.rail = sel, group, rail
 	a.chars[0].Model = "demo/model-00"
 	a.winControls = (&fakeWindow{}).controls()
 	return a
 }
 
-// boxFrames 把时间推过动画再画几帧：审计只看静止的样子，不看淡入淡出的中途。
+// boxFrames 画两帧把布局推稳：shellTester 已经开着 ReduceMotion，不靠 Advance(1s)×4 避免动态 spinner 空跑 240 帧软件渲染。
 func boxFrames(tt *ui.Tester) {
-	for range 4 {
-		tt.Advance(time.Second)
-		tt.Frame()
-	}
+	tt.Frame()
+	tt.Frame()
 }
 
-// boxScenes 造出所有要审计的场景；pages 为假时不含记忆页、运行页（旧组件库画的，慢）。
-func boxScenes(t *testing.T, widths []int, pages bool) []boxScene {
-	var out []boxScene
+// boxSceneSpecs 列出所有要审计的场景规格；pages 为假时不含记忆页、运行页（旧组件库画的，慢）。
+func boxSceneSpecs(widths []int, pages bool) []boxSceneSpec {
+	var out []boxSceneSpec
 	for _, w := range widths {
+		w := w
 		enter := func(a *app, h int) *ui.Tester {
 			tt := shellTester(a, w, h)
 			if w < 700 { // 窄窗口先是会话列表，点进会话才有聊天窗
@@ -147,33 +152,43 @@ func boxScenes(t *testing.T, widths []int, pages bool) []boxScene {
 		name := func(what string) string { return fmt.Sprintf("%s/宽%d", what, w) }
 		// 本地私聊：长文字、过程气泡的几种、图片和转发和引用
 		for _, which := range []string{"text", "p-think", "p-cmd", "p-tool", "p-live", "media"} {
-			a := boxApp("local:r1", false, 0)
-			boxMessages(a, which)
-			out = append(out, boxScene{name("本地私聊-" + which), w, 1030, enter(a, 1030)})
+			which := which
+			out = append(out, boxSceneSpec{name("本地私聊-" + which), w, 1030, func(*testing.T) *ui.Tester {
+				a := boxApp("local:r1", false, 0)
+				boxMessages(a, which)
+				return enter(a, 1030)
+			}})
 		}
 		// 引用卡超过 4 张
-		a := boxApp("local:r1", false, 0)
-		boxMessages(a, "text")
-		tt := enter(a, 1030)
-		p := a.composerOf("local:r1")
-		for i := 0; i < 6; i++ {
-			p.AddQuote(chatui.Quoted{MessageID: fmt.Sprintf("m%d", i), Name: "白羽", Text: strings.Repeat("被引的话。", 6+i*3), Start: 0, End: 4}, false)
-		}
-		out = append(out, boxScene{name("引用卡6张"), w, 1030, tt})
+		out = append(out, boxSceneSpec{name("引用卡6张"), w, 1030, func(*testing.T) *ui.Tester {
+			a := boxApp("local:r1", false, 0)
+			boxMessages(a, "text")
+			tt := enter(a, 1030)
+			p := a.composerOf("local:r1")
+			for i := 0; i < 6; i++ {
+				p.AddQuote(chatui.Quoted{MessageID: fmt.Sprintf("m%d", i), Name: "白羽", Text: strings.Repeat("被引的话。", 6+i*3), Start: 0, End: 4}, false)
+			}
+			return tt
+		}})
 		// 右栏：资料
-		a = boxApp("local:r1", false, 0)
-		boxMessages(a, "media")
-		a.workbench.shell.st.Panes.SideOpen = true
-		out = append(out, boxScene{name("右栏资料"), w, 1030, enter(a, 1030)})
+		out = append(out, boxSceneSpec{name("右栏资料"), w, 1030, func(*testing.T) *ui.Tester {
+			a := boxApp("local:r1", false, 0)
+			boxMessages(a, "media")
+			a.workbench.shell.st.Panes.SideOpen = true
+			return enter(a, 1030)
+		}})
 		// 本地群聊、QQ 私聊、QQ 群（只有一句话）
 		for _, pl := range []struct {
 			name, sel string
 			group     bool
 			rail      int
 		}{{"本地群聊", "home:g1", true, 0}, {"QQ私聊", "qq:private:80001:90001", false, 1}, {"QQ群", "qq:group:90002", true, 1}} {
-			a = boxApp(pl.sel, pl.group, pl.rail)
-			a.workbench.shell.st.Panes.SideOpen = true
-			out = append(out, boxScene{name(pl.name), w, 1030, shellTester(a, w, 1030)})
+			pl := pl
+			out = append(out, boxSceneSpec{name(pl.name), w, 1030, func(*testing.T) *ui.Tester {
+				a := boxApp(pl.sel, pl.group, pl.rail)
+				a.workbench.shell.st.Panes.SideOpen = true
+				return shellTester(a, w, 1030)
+			}})
 		}
 		// 群聊里的长内容：有头像格，列窄时气泡最宽要扣掉头像和操作条
 		for _, pl := range []struct {
@@ -181,106 +196,137 @@ func boxScenes(t *testing.T, widths []int, pages bool) []boxScene {
 			rail      int
 		}{{"本地群聊长内容", "home:g1", 0}, {"QQ群长内容", "qq:group:90002", 1}} {
 			for _, which := range []string{"text", "media"} {
-				a = boxApp(pl.sel, true, pl.rail)
-				boxMessages(a, which)
-				out = append(out, boxScene{name(pl.name + "-" + which), w, 1030, enter(a, 1030)})
+				pl, which := pl, which
+				out = append(out, boxSceneSpec{name(pl.name + "-" + which), w, 1030, func(*testing.T) *ui.Tester {
+					a := boxApp(pl.sel, true, pl.rail)
+					boxMessages(a, which)
+					return enter(a, 1030)
+				}})
 			}
 		}
 		// 输入框里一大段多行文字
-		a = boxApp("local:r1", false, 0)
-		boxMessages(a, "text")
-		tt = enter(a, 1030)
-		tt.Click("发一条消息")
-		tt.Type(strings.Repeat("输入框里写了很长很长的一行话，还会换行。", 6))
-		for range 6 {
-			tt.Key(ui.Shift, ui.KeyEnter)
-			tt.Type(strings.Repeat("再写一行很长的话。", 10))
-		}
-		tt.Type(strings.Repeat("无空格", 80))
-		out = append(out, boxScene{name("输入框长文字"), w, 1030, tt})
+		out = append(out, boxSceneSpec{name("输入框长文字"), w, 1030, func(*testing.T) *ui.Tester {
+			a := boxApp("local:r1", false, 0)
+			boxMessages(a, "text")
+			tt := enter(a, 1030)
+			tt.Click("发一条消息")
+			tt.Type(strings.Repeat("输入框里写了很长很长的一行话，还会换行。", 6))
+			for range 6 {
+				tt.Key(ui.Shift, ui.KeyEnter)
+				tt.Type(strings.Repeat("再写一行很长的话。", 10))
+			}
+			tt.Type(strings.Repeat("无空格", 80))
+			return tt
+		}})
 		// 鼠标停在消息上：操作条显出来
 		for _, key := range []string{"img", "q"} {
-			a = boxApp("local:r1", false, 0)
-			boxMessages(a, "media")
-			tt = enter(a, 1030)
-			if n := uitest.Tree(tt).Find(key); n != nil {
-				tt.Move(n.Box.X+n.Box.W/2, n.Box.Y+n.Box.H/2)
-			}
-			out = append(out, boxScene{name("悬停消息" + key), w, 1030, tt})
+			key := key
+			out = append(out, boxSceneSpec{name("悬停消息" + key), w, 1030, func(*testing.T) *ui.Tester {
+				a := boxApp("local:r1", false, 0)
+				boxMessages(a, "media")
+				tt := enter(a, 1030)
+				if n := uitest.Tree(tt).Find(key); n != nil {
+					tt.Move(n.Box.X+n.Box.W/2, n.Box.Y+n.Box.H/2)
+				}
+				return tt
+			}})
 		}
 		// 右栏：上下文（有几轮，展开一轮）
-		a = boxApp("local:r1", false, 0)
-		boxMessages(a, "media")
-		fq := &uiQueue{}
-		a.postFn = fq.post
-		fs := &fakeStats{turns: ctlproto.ConvTurnsReport{Turns: []ctlproto.ConvTurn{
-			{ID: "t1", Character: "r1", StartedAt: 1000, EndedAt: 4000, Outcome: "done", Requests: []ctlproto.ConvRequest{{Model: "编造模型", AtMS: 1000, TotalMs: 2000, TTFTMs: 300, Input: 1000, CacheRead: 500, Output: 80}}},
-			{ID: "t0", Character: "r1", StartedAt: 500, Requests: []ctlproto.ConvRequest{{Model: "编造模型", AtMS: 500, Failed: "timeout"}}},
-		}}, spans: ctlproto.SpansReport{Turn: "t1", Rows: []ctlproto.SpanRow{
-			{Kind: "turn.total", StartedAt: 1000, Ms: 3000, Outcome: "ok"},
-			{Kind: "model.wait", Name: "编造模型", StartedAt: 1200, Ms: 300, Outcome: "ok"},
-			{Kind: "tool.exec", Name: "read", StartedAt: 2000, Ms: 500, Outcome: "failed"},
-		}}}
-		a.run.src = fs
-		a.workbench.shell.st.Panes.SideOpen = true
-		tt = enter(a, 1030)
-		if w >= 700 {
-			if err := tt.Click("上下文"); err == nil {
-				for range 3 {
-					settleMem(fq)
-					boxFrames(tt)
-				}
-				if err := tt.Click(sideTurnTime(fs.turns.Turns[0])); err == nil {
+		out = append(out, boxSceneSpec{name("右栏上下文展开"), w, 1030, func(*testing.T) *ui.Tester {
+			a := boxApp("local:r1", false, 0)
+			boxMessages(a, "media")
+			fq := &uiQueue{}
+			fq.bind(a)
+			fs := &fakeStats{turns: ctlproto.ConvTurnsReport{Turns: []ctlproto.ConvTurn{
+				{ID: "t1", Character: "r1", StartedAt: 1000, EndedAt: 4000, Outcome: "done", Requests: []ctlproto.ConvRequest{{Model: "编造模型", AtMS: 1000, TotalMs: 2000, TTFTMs: 300, Input: 1000, CacheRead: 500, Output: 80}}},
+				{ID: "t0", Character: "r1", StartedAt: 500, Requests: []ctlproto.ConvRequest{{Model: "编造模型", AtMS: 500, Failed: "timeout"}}},
+			}}, spans: ctlproto.SpansReport{Turn: "t1", Rows: []ctlproto.SpanRow{
+				{Kind: "turn.total", StartedAt: 1000, Ms: 3000, Outcome: "ok"},
+				{Kind: "model.wait", Name: "编造模型", StartedAt: 1200, Ms: 300, Outcome: "ok"},
+				{Kind: "tool.exec", Name: "read", StartedAt: 2000, Ms: 500, Outcome: "failed"},
+			}}}
+			a.run.src = fs
+			a.workbench.shell.st.Panes.SideOpen = true
+			tt := enter(a, 1030)
+			if w >= 700 {
+				if err := tt.Click("上下文"); err == nil {
 					for range 3 {
 						settleMem(fq)
 						boxFrames(tt)
 					}
+					if err := tt.Click(sideTurnTime(fs.turns.Turns[0])); err == nil {
+						for range 3 {
+							settleMem(fq)
+							boxFrames(tt)
+						}
+					}
 				}
 			}
-		}
-		out = append(out, boxScene{name("右栏上下文展开"), w, 1030, tt})
+			return tt
+		}})
 		// 右栏：合并转发详情（含嵌套的一层）；窄窗口走抽屉
-		fr := &forwardUIReader{views: map[string]api.ForwardView{
-			"outer": {ID: "outer", State: "ready", Nodes: []api.ForwardNode{
-				{UID: "100", Name: "编的甲", At: t0, Segments: []api.DisplaySegment{{Kind: "reply", Summary: "编的引用" + strings.Repeat("很长", 30)}, {Kind: "text", Text: strings.Repeat("编的外层很长的话。", 20)}, {Kind: "image", Width: 600, Height: 400}}},
-				{UID: "101", Name: "编的丙", At: t0, Segments: []api.DisplaySegment{{Kind: "forward", Ref: "inner", Forward: &api.ForwardBrief{Title: "编的乙的聊天记录", Count: 1, State: "ready", Lines: [3]string{"编的乙：" + strings.Repeat("摘要", 30)}}}}},
-			}},
-			"inner": {ID: "inner", State: "ready", Nodes: []api.ForwardNode{{UID: "200", Name: "编的乙", At: t0, Segments: []api.DisplaySegment{{Kind: "text", Text: "编的里层"}}}}},
-		}}
-		a = boxApp("local:r1", false, 0)
-		boxMessages(a, "media")
-		fq2 := &uiQueue{}
-		a.reader, a.postFn = fr, fq2.post
-		t.Cleanup(a.stopForward)
-		tt = enter(a, 1030)
-		a.openForward(api.EventRef{Conversation: a.keyOf(a.sel)}, "outer", nil)
-		for range 3 {
-			settleMem(fq2)
-			boxFrames(tt)
-		}
-		out = append(out, boxScene{name("右栏转发详情"), w, 1030, tt})
+		out = append(out, boxSceneSpec{name("右栏转发详情"), w, 1030, func(t *testing.T) *ui.Tester {
+			fr := &forwardUIReader{views: map[string]api.ForwardView{
+				"outer": {ID: "outer", State: "ready", Nodes: []api.ForwardNode{
+					{UID: "100", Name: "编的甲", At: t0, Segments: []api.DisplaySegment{{Kind: "reply", Summary: "编的引用" + strings.Repeat("很长", 30)}, {Kind: "text", Text: strings.Repeat("编的外层很长的话。", 20)}, {Kind: "image", Width: 600, Height: 400}}},
+					{UID: "101", Name: "编的丙", At: t0, Segments: []api.DisplaySegment{{Kind: "forward", Ref: "inner", Forward: &api.ForwardBrief{Title: "编的乙的聊天记录", Count: 1, State: "ready", Lines: [3]string{"编的乙：" + strings.Repeat("摘要", 30)}}}}},
+				}},
+				"inner": {ID: "inner", State: "ready", Nodes: []api.ForwardNode{{UID: "200", Name: "编的乙", At: t0, Segments: []api.DisplaySegment{{Kind: "text", Text: "编的里层"}}}}},
+			}}
+			a := boxApp("local:r1", false, 0)
+			boxMessages(a, "media")
+			fq2 := &uiQueue{}
+			fq2.bind(a)
+			a.reader = fr
+			t.Cleanup(a.stopForward)
+			tt := enter(a, 1030)
+			a.openForward(api.EventRef{Conversation: a.keyOf(a.sel)}, "outer", nil)
+			for range 3 {
+				settleMem(fq2)
+				boxFrames(tt)
+			}
+			return tt
+		}})
 		if pages {
 			// 记忆页、运行页（各自带假后台）
-			mh := newMemHarness(t, newDemoMemory(), w, 1030)
-			out = append(out, boxScene{name("记忆页"), w, 1030, mh.tt})
-			sf := &fakeStats{rep: usageWith(liveTask(ctlproto.TaskForeground, "前台回合", 3, 1200), liveTask("bg", "后台任务名字很长很长很长很长很长很长", 9, 90000))}
+			out = append(out, boxSceneSpec{name("记忆页"), w, 1030, func(t *testing.T) *ui.Tester {
+				return newMemHarness(t, newDemoMemory(), w, 1030).tt
+			}})
 			for tab, tabName := range runTabNames {
-				rh := newRunHarness(t, sf, sf, tab, w, 1030)
-				out = append(out, boxScene{name("运行页" + tabName), w, 1030, rh.tt})
+				tab, tabName := tab, tabName
+				out = append(out, boxSceneSpec{name("运行页" + tabName), w, 1030, func(t *testing.T) *ui.Tester {
+					sf := &fakeStats{rep: usageWith(liveTask(ctlproto.TaskForeground, "前台回合", 3, 1200), liveTask("bg", "后台任务名字很长很长很长很长很长很长", 9, 90000))}
+					return newRunHarness(t, sf, sf, tab, w, 1030).tt
+				}})
 			}
 			// 设置页（演示设置页和后台配置页）
-			a = boxApp("local:r1", false, 4)
-			out = append(out, boxScene{name("设置页"), w, 1030, shellTester(a, w, 1030)})
-			a = boxApp("local:r1", false, 4)
-			a.demoMode = false
-			a.realTab = tabTools
-			out = append(out, boxScene{name("设置页后台配置"), w, 1030, shellTester(a, w, 1030)})
+			out = append(out, boxSceneSpec{name("设置页"), w, 1030, func(*testing.T) *ui.Tester {
+				a := boxApp("local:r1", false, 4)
+				return shellTester(a, w, 1030)
+			}})
+			out = append(out, boxSceneSpec{name("设置页后台配置"), w, 1030, func(*testing.T) *ui.Tester {
+				a := boxApp("local:r1", false, 4)
+				a.demoMode = false
+				a.realTab = tabTools
+				return shellTester(a, w, 1030)
+			}})
 		}
 		// 矮窗口
-		a = boxApp("local:r1", false, 0)
-		boxMessages(a, "p-cmd")
-		a.workbench.shell.st.Panes.SideOpen = true
-		out = append(out, boxScene{name("矮窗口高560"), w, 560, enter(a, 560)})
+		out = append(out, boxSceneSpec{name("矮窗口高560"), w, 560, func(*testing.T) *ui.Tester {
+			a := boxApp("local:r1", false, 0)
+			boxMessages(a, "p-cmd")
+			a.workbench.shell.st.Panes.SideOpen = true
+			return enter(a, 560)
+		}})
+	}
+	return out
+}
+
+func boxScenes(t *testing.T, widths []int, pages bool) []boxScene {
+	specs := boxSceneSpecs(widths, pages)
+	out := make([]boxScene, 0, len(specs))
+	for _, sp := range specs {
+		out = append(out, boxScene{name: sp.name, w: sp.w, h: sp.h, tt: sp.build(t)})
 	}
 	return out
 }
@@ -315,25 +361,30 @@ func auditScene(t *testing.T, s boxScene, out *[]boxResult) {
 // 其余几类（滚动内容超出视口、Clip 切掉、悬停才出现的透明操作条、文字框拉满、浮栏盖住滚动内容、模态层盖住下面的控件、
 // 表格表头的 Clip）都是符合预期的做法，依据和数量见排查笔记；它们不在这里拦，只在 TestBoxAuditScenes 里出数。
 func TestBoxNoChildOverflowsParent(t *testing.T) {
-	var res []boxResult
-	for _, s := range boxScenes(t, []int{1200, 480}, false) {
-		auditScene(t, s, &res)
+	t.Parallel()
+	specs := boxSceneSpecs([]int{1200, 480}, false)
+	if len(specs) < 30 {
+		t.Fatalf("只审计了 %d 个场景，场景表走空了", len(specs))
 	}
-	scenes := 0
-	for _, r := range res {
-		scenes++
-		for _, f := range r.Findings {
-			if f.Class == uitest.ClassOverParent {
-				t.Errorf("%s：%v", r.Scene, f)
+	for _, sp := range specs {
+		sp := sp
+		t.Run(sp.name, func(t *testing.T) {
+			t.Parallel()
+			var res []boxResult
+			auditScene(t, boxScene{name: sp.name, w: sp.w, h: sp.h, tt: sp.build(t)}, &res)
+			for _, r := range res {
+				for _, f := range r.Findings {
+					if f.Class == uitest.ClassOverParent {
+						t.Errorf("%s：%v", r.Scene, f)
+					}
+				}
 			}
-		}
-	}
-	if scenes < 30 {
-		t.Fatalf("只审计了 %d 个场景，场景表走空了", scenes)
+		})
 	}
 }
 
 func TestBoxAuditScenes(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("BOX_AUDIT_OUT")
 	if dir == "" {
 		t.Skip("排查用：设 BOX_AUDIT_OUT 指向草稿目录才跑")

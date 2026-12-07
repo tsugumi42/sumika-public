@@ -18,6 +18,7 @@ import (
 )
 
 func TestWatchChildArgsDropsWatchFlag(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ in, want []string }{
 		{nil, []string{}},
 		{[]string{"-watch"}, []string{}},
@@ -35,6 +36,7 @@ func TestWatchChildArgsDropsWatchFlag(t *testing.T) {
 }
 
 func TestWatchLockNameIsPerDataDir(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "windows" {
 		// 本机写法的路径：不同目录不同锁，结尾斜杠不影响。大小写不同算不算同一个目录是 Windows 盘的语义（watchLockName 一律转小写），
 		// 这一条只在 Windows 上断言
@@ -141,6 +143,7 @@ func TestHeartbeatOffInDemoRemoteAndTests(t *testing.T) {
 }
 
 func TestWatchdogInfo(t *testing.T) {
+	t.Parallel()
 	sh, dir := newBeatShell(t)
 	if info := sh.watchdogInfo(); info.Running || info.Supervised || info.LastIncidentAt != "" {
 		t.Fatalf("没有状态文件：%+v", info)
@@ -173,6 +176,7 @@ func TestWatchdogInfo(t *testing.T) {
 
 // sumika-ctl status 的回复里带守护进程那一栏（真管道，带测试名）
 func TestCtlStatusIncludesWatchdog(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "windows" {
 		t.Skip("控制接口走 Windows 命名管道")
 	}
@@ -213,6 +217,7 @@ func (m *memRun) ClearDisabled(n string) error {
 
 // 开机自启还是 mygo 以前的写法就改成守护进程的写法；托盘和 sumika-ctl 用的开关函数读写的是同一项
 func TestMigrateAutostartAndToggleFunctions(t *testing.T) {
+	t.Parallel()
 	sh, _ := newBeatShell(t)
 	sh.migrateAutostart() // 没接上（演示、测试）就什么也不做，不 panic
 
@@ -236,6 +241,7 @@ func TestMigrateAutostartAndToggleFunctions(t *testing.T) {
 }
 
 func TestRunningTurnsOf(t *testing.T) {
+	t.Parallel()
 	if runningTurnsOf(hostState{}) != 0 {
 		t.Fatal("没有后台是 0")
 	}

@@ -33,12 +33,11 @@ func newKeysRig(t *testing.T, busy bool) *keysRig {
 	f := &stopCounting{fakeInputs: &fakeInputs{}, stops: make(chan struct{}, 4)}
 	r := newWbRig(t, f.fakeInputs)
 	r.a.reader = f
-	r.tt = ui.NewTester(func(c *ui.Context) {
+	r.tt = ui.NewTesterWith(func(c *ui.Context) {
 		r.a.workbenchChat(c)
 		r.a.wbGroupDialog(c, r.a.wbKit(r.a.look.dark, c.Theme().Font))
-	}, 900, 700)
+	}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	r.tt.SetScale(1.25)
-	r.tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	if busy {
 		st := r.a.localRun(r.key.Conversation)
 		st.busy, st.runID, st.through = true, "r1", 1
@@ -65,6 +64,7 @@ func (r *keysRig) stopped(t *testing.T, wantStop bool) bool {
 }
 
 func TestEscStopsRunWhenFocusIsOutsideInput(t *testing.T) {
+	t.Parallel()
 	r := newKeysRig(t, true)
 	r.tt.Key(0, ui.KeyEscape)
 	r.settle()
@@ -77,6 +77,7 @@ func TestEscStopsRunWhenFocusIsOutsideInput(t *testing.T) {
 }
 
 func TestEscDoesNothingWhenIdle(t *testing.T) {
+	t.Parallel()
 	r := newKeysRig(t, false)
 	r.tt.Key(0, ui.KeyEscape)
 	r.settle()
@@ -86,6 +87,7 @@ func TestEscDoesNothingWhenIdle(t *testing.T) {
 }
 
 func TestEscYieldsToOpenDialog(t *testing.T) {
+	t.Parallel()
 	r := newKeysRig(t, true)
 	r.a.gc.open = true
 	r.settle()
@@ -105,6 +107,7 @@ func TestEscYieldsToOpenDialog(t *testing.T) {
 }
 
 func TestEscYieldsToApprovalCard(t *testing.T) {
+	t.Parallel()
 	r := newKeysRig(t, true)
 	r.a.approvals = []api.LocalApproval{{ID: "ap1", Key: r.key, Title: "编造的审批", Tool: "read"}}
 	r.settle()
@@ -116,6 +119,7 @@ func TestEscYieldsToApprovalCard(t *testing.T) {
 }
 
 func TestEscInsideInputKeepsOldBehaviour(t *testing.T) {
+	t.Parallel()
 	r := newKeysRig(t, true)
 	if err := r.tt.Click("发一条消息"); err != nil {
 		t.Fatal(err)
@@ -130,6 +134,7 @@ func TestEscInsideInputKeepsOldBehaviour(t *testing.T) {
 }
 
 func TestPasteTextOutsideInputGoesToComposerAndFocuses(t *testing.T) {
+	t.Parallel()
 	r := newKeysRig(t, false)
 	r.tt.SetClipboard("别处复制的话")
 	r.tt.Key(ui.Cmd, ui.KeyV)
@@ -143,6 +148,7 @@ func TestPasteTextOutsideInputGoesToComposerAndFocuses(t *testing.T) {
 }
 
 func TestPasteImageOutsideInputBecomesAttachment(t *testing.T) {
+	t.Parallel()
 	r := newKeysRig(t, false)
 	_, data := tinyPNGFile(t, t.TempDir(), "图.png")
 	r.tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, data))))
@@ -157,6 +163,7 @@ func TestPasteImageOutsideInputBecomesAttachment(t *testing.T) {
 }
 
 func TestPasteIntoOtherInputIsNotStolen(t *testing.T) {
+	t.Parallel()
 	r := newKeysRig(t, false)
 	r.a.gc.open = true
 	r.settle()
@@ -175,6 +182,7 @@ func TestPasteIntoOtherInputIsNotStolen(t *testing.T) {
 }
 
 func TestPasteWithoutComposerIsIgnored(t *testing.T) {
+	t.Parallel()
 	r := newKeysRig(t, false)
 	qq := api.ConversationKey{Platform: "qq", Channel: "napcat", Scene: "private", Conversation: "qq:private:编造"}
 	r.a.keys[qq.Conversation] = qq
@@ -192,6 +200,7 @@ func TestPasteWithoutComposerIsIgnored(t *testing.T) {
 }
 
 func TestUpRecallsSentAndListedOwnMessages(t *testing.T) {
+	t.Parallel()
 	r := newKeysRig(t, false)
 	r.a.msgs = append(r.a.msgs, &msg{id: "m2", mine: true, text: "列表里我说过的话", at: 2000})
 	r.p.Remember("刚发出去的话")

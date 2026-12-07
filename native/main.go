@@ -197,6 +197,7 @@ type app struct {
 	viewCancel context.CancelFunc // 概览订阅（换数据源时取消）
 	viewCtx    context.Context    // 当前数据源的寿命：小黄脸、图的后台活跟着它走
 	postFn     func(func())
+	bgTrack    func(int) // 测试里跟踪在途后台任务计数，nil 时直接起协程（不影响生产路径）
 	setBadge   func(int) // 同步系统任务栏未读角标（mygo#2503）；未设或 App 未就绪时为空操作
 	badgeSet   bool
 	badgeCount int
@@ -491,6 +492,19 @@ func (a *app) loadSettings(ctx context.Context, r api.Reader, gen uint64) {
 			a.real = v
 		}
 	})
+}
+
+// goBG 在后台协程里执行一次性读数/写操作；测试里通过 bgTrack 跟踪在途数以做事件同步，生产直接起协程。
+func (a *app) goBG(fn func()) {
+	if track := a.bgTrack; track != nil {
+		track(1)
+		go func() {
+			defer track(-1)
+			fn()
+		}()
+		return
+	}
+	go fn()
 }
 
 // post 把 fn 交回界面线程。进程退出了就丢掉；没有窗口也没换去处（测试里）也丢掉

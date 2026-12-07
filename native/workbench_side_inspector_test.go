@@ -52,6 +52,7 @@ func (f *fakeStats) detailCount() int {
 // 展开一轮不读详情，点开某次请求才读一次；分页能看到系统提示词、注入、工具表、用量；
 // 读不到写原因，格式坏了原样显示；悬停“本轮用量”只在本地两种场合出现。
 func TestSideInspectorFourScenes(t *testing.T) {
+	t.Parallel()
 	scenes := []struct {
 		name, sel, tab string
 		usage          bool
@@ -62,74 +63,79 @@ func TestSideInspectorFourScenes(t *testing.T) {
 		{"QQ 群", "qq:group:90002", "活动", false},
 	}
 	for _, sc := range scenes {
-		f := inspectorStats()
-		q := &uiQueue{}
-		a := shellApp()
-		a.postFn = q.post
-		a.run.src = f
-		a.sel = sc.sel
-		a.msgs[0].isChar, a.msgs[0].actor, a.msgs[0].at = true, "r1", 1500
-		tt := shellTester(a, 2048, 1030)
-		frames := func() {
-			for range 3 {
-				settleMem(q)
-				tt.Frame()
+		sc := sc
+		t.Run(sc.name, func(t *testing.T) {
+			t.Parallel()
+			f := inspectorStats()
+			q := &uiQueue{}
+			a := shellAppFlat()
+			q.bind(a)
+			a.run.src = f
+			a.sel = sc.sel
+			a.msgs[0].isChar, a.msgs[0].actor, a.msgs[0].at = true, "r1", 1500
+			tt := shellTester(a, 2048, 1030)
+			frames := func() {
+				for range 3 {
+					settleMem(q)
+					tt.Frame()
+				}
 			}
-		}
-		a.workbench.shell.st.Panes.SideOpen = true
-		frames()
-		if err := tt.Click(sc.tab); err != nil {
-			t.Fatalf("%s：%v；%q", sc.name, err, tt.Texts())
-		}
-		frames()
-		if err := tt.Click(sideTurnTime(f.turns.Turns[0])); err != nil {
-			t.Fatalf("%s：%v；%q", sc.name, err, tt.Texts())
-		}
-		frames()
-		if n := f.detailCount(); n != 0 {
-			t.Fatalf("%s：只展开一轮不该读详情：%d 次", sc.name, n)
-		}
-		if err := clickPrefix(tt, "请求 1"); err != nil {
-			t.Fatalf("%s：%v；%q", sc.name, err, tt.Texts())
-		}
-		frames()
-		if n := f.detailCount(); n != 1 {
-			t.Fatalf("%s：点开请求读一次：%d 次", sc.name, n)
-		}
-		if !hasSubstr(tt.Texts(), "编造的核心规矩") || !hasSubstr(tt.Texts(), "这段的正文没存下") {
-			t.Fatalf("%s：系统提示词页：%q", sc.name, tt.Texts())
-		}
-		for _, page := range []struct{ tab, want string }{{"注入", "编造的记忆参考"}, {"工具表", "编造工具"}, {"用量", "命中缓存"}} {
-			if err := tt.Click(page.tab); err != nil {
+			a.workbench.shell.st.Panes.SideOpen = true
+			frames()
+			if err := tt.Click(sc.tab); err != nil {
 				t.Fatalf("%s：%v；%q", sc.name, err, tt.Texts())
 			}
 			frames()
-			if !hasSubstr(tt.Texts(), page.want) {
-				t.Fatalf("%s：%s页没有 %q：%q", sc.name, page.tab, page.want, tt.Texts())
+			if err := tt.Click(sideTurnTime(f.turns.Turns[0])); err != nil {
+				t.Fatalf("%s：%v；%q", sc.name, err, tt.Texts())
 			}
-		}
-		if n := f.detailCount(); n != 1 {
-			t.Fatalf("%s：翻页不该再读库：%d 次", sc.name, n)
-		}
-		// 悬停消息：本地两种场合有“本轮用量”，QQ 两种没有
-		body, ok := tt.Find("今晚的月色真好")
-		if !ok {
-			t.Fatalf("%s：找不到消息正文：%q", sc.name, tt.Texts())
-		}
-		tt.Move(body.X+body.W/2, body.Y+body.H/2)
-		frames()
-		if got := hasSubstr(tt.Texts(), "本轮用量"); got != sc.usage {
-			t.Fatalf("%s：本轮用量钮 %v，应为 %v：%q", sc.name, got, sc.usage, tt.Texts())
-		}
+			frames()
+			if n := f.detailCount(); n != 0 {
+				t.Fatalf("%s：只展开一轮不该读详情：%d 次", sc.name, n)
+			}
+			if err := clickPrefix(tt, "请求 1"); err != nil {
+				t.Fatalf("%s：%v；%q", sc.name, err, tt.Texts())
+			}
+			frames()
+			if n := f.detailCount(); n != 1 {
+				t.Fatalf("%s：点开请求读一次：%d 次", sc.name, n)
+			}
+			if !hasSubstr(tt.Texts(), "编造的核心规矩") || !hasSubstr(tt.Texts(), "这段的正文没存下") {
+				t.Fatalf("%s：系统提示词页：%q", sc.name, tt.Texts())
+			}
+			for _, page := range []struct{ tab, want string }{{"注入", "编造的记忆参考"}, {"工具表", "编造工具"}, {"用量", "命中缓存"}} {
+				if err := tt.Click(page.tab); err != nil {
+					t.Fatalf("%s：%v；%q", sc.name, err, tt.Texts())
+				}
+				frames()
+				if !hasSubstr(tt.Texts(), page.want) {
+					t.Fatalf("%s：%s页没有 %q：%q", sc.name, page.tab, page.want, tt.Texts())
+				}
+			}
+			if n := f.detailCount(); n != 1 {
+				t.Fatalf("%s：翻页不该再读库：%d 次", sc.name, n)
+			}
+			// 悬停消息：本地两种场合有“本轮用量”，QQ 两种没有
+			body, ok := tt.Find("今晚的月色真好")
+			if !ok {
+				t.Fatalf("%s：找不到消息正文：%q", sc.name, tt.Texts())
+			}
+			tt.Move(body.X+body.W/2, body.Y+body.H/2)
+			frames()
+			if got := hasSubstr(tt.Texts(), "本轮用量"); got != sc.usage {
+				t.Fatalf("%s：本轮用量钮 %v，应为 %v：%q", sc.name, got, sc.usage, tt.Texts())
+			}
+		})
 	}
 }
 
 // 点“本轮用量”：右栏切到上下文并展开这一轮（右栏原本停在资料也一样）。
 func TestSideInspectorUsageButtonOpensTurn(t *testing.T) {
+	t.Parallel()
 	f := inspectorStats()
 	q := &uiQueue{}
-	a := shellApp()
-	a.postFn = q.post
+	a := shellAppFlat()
+	q.bind(a)
 	a.run.src = f
 	a.msgs[0].isChar, a.msgs[0].actor, a.msgs[0].at = true, "r1", 1500
 	tt := shellTester(a, 2048, 1030)
@@ -167,10 +173,11 @@ func TestSideInspectorUsageButtonOpensTurn(t *testing.T) {
 
 // 读不到、格式坏了：写原因 / 原样显示，不崩。
 func TestSideInspectorFailuresAreShown(t *testing.T) {
+	t.Parallel()
 	f := inspectorStats()
 	q := &uiQueue{}
-	a := shellApp()
-	a.postFn = q.post
+	a := shellAppFlat()
+	q.bind(a)
 	a.run.src = f
 	tt := shellTester(a, 2048, 1030)
 	frames := func() {

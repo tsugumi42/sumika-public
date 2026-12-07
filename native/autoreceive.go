@@ -54,7 +54,11 @@ func (s *shell) maybeAutoReceive() {
 	// 开机时协议端等常比 Sumika 起得晚，第一次开接收连不上就放弃会让 QQ 一直停着（2026-11-08 重启后就这样）。
 	// 失败了按退避再试几次；用户在这期间自己点了停止 / 开始、关了开关，或程序退出，就不再试。
 	// 模型目录取不到不再让开接收失败（规格-模型配置 6.1：后台自己按退避重试），这里只管接收后台本身开不了
-	retryAutoReceive(s.host.ctx, autoReceiveDelays, s.host.startReceiveAuto, func() bool {
+	delays := s.autoDelays
+	if delays == nil {
+		delays = autoReceiveDelays
+	}
+	retryAutoReceive(s.host.ctx, delays, s.host.startReceiveAuto, func() bool {
 		ph := s.host.current().Phase
 		return s.autoRecv.Load() && (ph == phaseArchive || ph == phaseLocal)
 	}, s.logf)

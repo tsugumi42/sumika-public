@@ -12,6 +12,7 @@ import (
 
 // 带链接的消息右键有复制链接、打开链接；右键菜单的高亮是中性色，不是强调色。
 func TestMessageMenuItems(t *testing.T) {
+	t.Parallel()
 	const text = "看这个 https://example.com/a?b=1 怎么样"
 	a := shellApp()
 	a.sel, a.title, a.group, a.rail = "qq:group:90002", "编造", true, 1

@@ -108,7 +108,7 @@ func (f *secretsFake) snapshot() (ctlproto.SecretsStatus, []string, []string, []
 // secretsUIApp 是停在“设置 → 数据”的新界面，数据源带密钥库；post 进队列，由测试在界面线程上放行。
 func secretsUIApp(t *testing.T, r api.Reader) (*app, *ui.Tester, func()) {
 	t.Helper()
-	a := shellApp()
+	a := shellAppFlat()
 	a.rail, a.realTab, a.demoMode = 4, tabData, false
 	a.real = realSettingsOf(t, nil)
 	a.reader = r
@@ -174,6 +174,7 @@ func typeField(t *testing.T, tt *ui.Tester, name, text string) {
 
 // 没设主密码：常驻一行提示；设主密码时两次不一致不提交，一致后恢复码只出现一次，点“抄好了”就丢。
 func TestSecretsUIWarningAndPassphrase(t *testing.T) {
+	t.Parallel()
 	f := &secretsFake{}
 	a, tt, pump := secretsUIApp(t, f)
 	secretsWait(t, "没设主密码的提示", pump, func() bool { return tt.HasText(secretsNoPassLine) && !a.secretsUI.busy })
@@ -239,6 +240,7 @@ func openSecretsRecovery(t *testing.T, a *app, tt *ui.Tester, pump func()) {
 // 恢复码只显示一次：右上角没有关闭钮，Esc、点遮罩都关不掉，切到别的设置标签再回来还在；
 // 只有点“抄好了”关得掉，关掉就清码（清码不靠设置页停在哪个标签）。
 func TestSecretsUIRecoveryDialogOnlyClosesByButton(t *testing.T) {
+	t.Parallel()
 	f := &secretsFake{}
 	a, tt, pump := secretsUIApp(t, f)
 	openSecretsRecovery(t, a, tt, pump)
@@ -276,6 +278,7 @@ func TestSecretsUIRecoveryDialogOnlyClosesByButton(t *testing.T) {
 
 // 锁着的时候顶上有解锁输入框，可以切“用恢复码”；解开后框消失、状态回到已解开。
 func TestSecretsUILockedUnlocks(t *testing.T) {
+	t.Parallel()
 	f := &secretsFake{status: ctlproto.SecretsStatus{File: true, HasPassphrase: true}}
 	a, tt, pump := secretsUIApp(t, f)
 	secretsWait(t, "锁着时的解锁框", pump, func() bool {
@@ -302,6 +305,7 @@ func TestSecretsUILockedUnlocks(t *testing.T) {
 
 // 名字只写“已存”，值不显示；删除先问一次，点了删除才真的调后台。
 func TestSecretsUIDeleteNeedsConfirm(t *testing.T) {
+	t.Parallel()
 	f := &secretsFake{status: ctlproto.SecretsStatus{File: true, Unlocked: true, HasPassphrase: true, LocalCopy: true}, names: []string{"qq.100.token"}}
 	a, tt, pump := secretsUIApp(t, f)
 	secretsWait(t, "名字列表", pump, func() bool { return tt.HasText("qq.100.token") && tt.HasText("已存") && !a.secretsUI.busy })
@@ -316,7 +320,7 @@ func TestSecretsUIDeleteNeedsConfirm(t *testing.T) {
 	clickKey(t, tt, "action-delete")
 	secretsWait(t, "删除", pump, func() bool {
 		_, _, _, del, _, _ := f.snapshot()
-		return len(del) == 1 && del[0] == "qq.100.token"
+		return len(del) == 1 && del[0] == "qq.100.token" && !a.secretsUI.busy
 	})
 	tt.Advance(time.Second)
 	pump()
@@ -328,6 +332,7 @@ func TestSecretsUIDeleteNeedsConfirm(t *testing.T) {
 // 完整路径：界面 → DesktopReader → App → 临时目录的 secrets.bin。
 // Windows 上本机加密是真的 DPAPI；其他系统没有本机加密，单靠 DPAPI 存不了，跳过。
 func TestSecretsUIAddWritesRealSecretsFile(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "windows" {
 		t.Skip("本机加密是 Windows DPAPI，非 Windows 没有")
 	}

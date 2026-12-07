@@ -33,7 +33,7 @@ func (r *regReader) WriteSetting(_ context.Context, _ api.SettingChange, _ api.S
 // remoteUIApp 是停在设置页、后台带设置注册表的新界面。post 进队列，由测试在界面线程上放行。
 func remoteUIApp(t *testing.T, reader api.Reader) (*app, *ui.Tester, func()) {
 	t.Helper()
-	a := shellApp()
+	a := shellAppFlat()
 	a.rail, a.realTab, a.demoMode = 4, tabTools, false
 	a.real = realSettingsOf(t, nil)
 	a.reader = reader

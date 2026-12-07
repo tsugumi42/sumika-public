@@ -24,6 +24,7 @@ func neverScanned() ctlproto.StorageReport {
 }
 
 func TestRunStorageNeverScanned(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{store: neverScanned()}
 	h := newRunHarness(t, f, f, runTabStorage, 1100, 900)
 	h.need("还没有统计过", "开始统计", "媒体", "未统计", "聊天库")
@@ -39,6 +40,7 @@ func TestRunStorageNeverScanned(t *testing.T) {
 }
 
 func TestRunStorageLoadingThenReady(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{store: demoStorage(3, runNow), gate: make(chan struct{})}
 	a, q := runApp(t, f, f)
 	a.run.tab = runTabStorage
@@ -50,7 +52,7 @@ func TestRunStorageLoadingThenReady(t *testing.T) {
 	if tt.HasText("数据目录总占用") {
 		t.Fatalf("加载中只显示骨架：%v", tt.Texts())
 	}
-	f.set(func(f *fakeStats) { close(f.gate); f.gate = nil })
+	f.releaseGate()
 	settleMem(q)
 	tt.Frame()
 	if !tt.HasText("数据目录总占用") || !tt.HasText("重新统计") {
@@ -59,6 +61,7 @@ func TestRunStorageLoadingThenReady(t *testing.T) {
 }
 
 func TestRunStorageErrorKeepsOldDataAsStale(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{store: demoStorage(3, runNow)}
 	h := newRunHarness(t, f, f, runTabStorage, 1100, 900)
 	h.need("媒体", "13.00 GB")
@@ -72,6 +75,7 @@ func TestRunStorageErrorKeepsOldDataAsStale(t *testing.T) {
 }
 
 func TestRunStorageUnavailableAndError(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{storeErr: &errRunUnavailable{"数据目录还没就绪"}}
 	h := newRunHarness(t, f, f, runTabStorage, 1100, 900)
 	h.need("存储暂时看不了", "数据目录还没就绪")
@@ -86,6 +90,7 @@ func TestRunStorageUnavailableAndError(t *testing.T) {
 }
 
 func TestRunStorageAbsentAndNoCleanButtons(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{store: demoStorage(3, runNow)}
 	h := newRunHarness(t, f, f, runTabStorage, 1100, 900)
 	h.need("位置不存在", "没有自动清理")
@@ -106,6 +111,7 @@ func TestRunStorageAbsentAndNoCleanButtons(t *testing.T) {
 }
 
 func TestRunStorageThreeWidths(t *testing.T) {
+	t.Parallel()
 	for _, w := range []int{380, 1100, 2048} {
 		f := &fakeStats{store: demoStorage(10, runNow)}
 		h := newRunHarness(t, f, f, runTabStorage, w, 900)
@@ -120,12 +126,10 @@ func TestRunStorageThreeWidths(t *testing.T) {
 }
 
 func TestRunStorageRescanProgressAndCancel(t *testing.T) {
-	old := runScanPoll
-	runScanPoll = 150 * time.Millisecond // 比 settleMem 判“静下来”的窗口长，否则它每次都等满 5 秒
-	t.Cleanup(func() { runScanPoll = old })
+	t.Parallel()
 	rep := demoStorage(3, runNow)
 	f := &fakeStats{store: rep}
-	h := newRunHarness(t, f, f, runTabStorage, 1100, 900)
+	h := newRunHarnessWith(t, f, f, runTabStorage, 1100, 900, func(a *app) { a.run.scanPoll = 150 * time.Millisecond })
 	base := tickersOf(h.a)
 	// 扫描开始：读到的状态带 Running，页面写进度和取消
 	run := rep

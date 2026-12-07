@@ -32,6 +32,7 @@ func envStatusView(a *app, w int) *ui.Tester {
 
 // 有问题、要注意、不知道各一项：三行都在、顺序照快照，正常的不出现；点开一项出现下一步和影响。
 func TestEnvStatusListsProblemsInOrder(t *testing.T) {
+	t.Parallel()
 	a := envStatusApp(envSnapshot(
 		envItemOf("env.secrets", "密钥库", envcheck.OK, "解开了", "", "账号：能开 QQ"),
 		envItemOf("env.analyzer", "命令分析器", envcheck.Bad, "命令分析器没起来：PATH 里没有 pwsh", "装 PowerShell 7（pwsh 进 PATH）后重启 Sumika", "审批：每条命令都会问你，检查点不拍"),
@@ -93,6 +94,7 @@ func TestEnvStatusListsProblemsInOrder(t *testing.T) {
 
 // 外部程序：展开后只列没找到的子项。
 func TestEnvStatusToolSubitems(t *testing.T) {
+	t.Parallel()
 	tools := envItemOf("env.tools", "外部程序", envcheck.Warn, "登记了 4 个外部程序，1 个没找到", "装 PowerShell 7（pwsh 进 PATH）", "外部程序：个别可选功能用不了")
 	tools.Sub = []envcheck.SubItem{
 		{Name: "pwsh", State: envcheck.Warn, Detail: "没找到，影响：命令分析器", Next: "装 PowerShell 7"},
@@ -125,6 +127,7 @@ func TestEnvStatusToolSubitems(t *testing.T) {
 
 // 全部正常：只有一行汇总。
 func TestEnvStatusAllOK(t *testing.T) {
+	t.Parallel()
 	var items []envcheck.Item
 	for i := range 13 {
 		items = append(items, envItemOf(fmt.Sprintf("env.%d", i), fmt.Sprintf("检查 %d", i), envcheck.OK, "正常", "", "没有影响"))
@@ -144,6 +147,7 @@ func TestEnvStatusAllOK(t *testing.T) {
 
 // 快照还没生成：一行“环境检查还没跑完”。
 func TestEnvStatusNotReady(t *testing.T) {
+	t.Parallel()
 	a := envStatusApp(envcheck.Snapshot{})
 	tt := envStatusView(a, 1100)
 
@@ -157,6 +161,7 @@ func TestEnvStatusNotReady(t *testing.T) {
 
 // 很长的详情（200 字符）一行放不下就截断，不折行、不撑出窗口；记下三个宽度量到的数。
 func TestEnvStatusLongDetailFitsWidth(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("很长的环境详情和路径", 20) + "尾巴四个字" // 10×20+4 = 204 字
 	a := envStatusApp(envSnapshot(
 		envItemOf("env.paths", "数据位置", envcheck.Warn, long, "改成相对数据目录的路径", "数据：换电脑后这些路径指不到"),

@@ -11,6 +11,7 @@ import (
 
 // C1：私聊｜群聊分段：点“群聊”只显示群聊，点“私聊”回来；本地和 QQ 两页各有一套。
 func TestShellSegmentSwitch(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		rail                         int
 		private, group, hidePrivateN string
@@ -43,6 +44,7 @@ func TestShellSegmentSwitch(t *testing.T) {
 
 // C：分段的选中块用弹簧滑过去（减少动态效果时直接到位），点“群聊”后选中块停在群聊那一格。
 func TestShellSegmentIndicatorMoves(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	tt := shellTester(a, 2048, 1030)
 	hs := a.workbench.shell.kit.SegHandles["venues"]
@@ -60,6 +62,7 @@ func TestShellSegmentIndicatorMoves(t *testing.T) {
 
 // C：会话行：行高 58（46 + 两边 6）、头像 46、两边离栏边 8；选中行有选中色；预览是最后一条消息。
 func TestShellConversationRowGeometry(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	tt := shellTester(a, 2048, 1030)
 	row := boxOf(t, tt, "conversation-local:r1")
@@ -77,6 +80,7 @@ func TestShellConversationRowGeometry(t *testing.T) {
 
 // C：搜索按会话名和最后一条消息过滤；没有结果写空态；清空后回来。
 func TestShellSearchFilters(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	a.local = append(a.local, conv{Key: demoKey("local:r2"), Kind: "local", Title: "夜莺", Last: lastLine{Text: "星星出来了", CreatedAt: t0}})
 	tt := shellTester(a, 2048, 1030)
@@ -102,6 +106,7 @@ func TestShellSearchFilters(t *testing.T) {
 
 // C：空分段的空态文案；没有“新建群聊”能力时群聊空态写原因。
 func TestShellEmptyStates(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	a.local, a.homes = nil, nil
 	tt := shellTester(a, 2048, 1030)
@@ -130,6 +135,7 @@ func (g *groupReader) StopLocalGroup(context.Context, api.ConversationKey) error
 
 // C2：新建群聊在搜索框右边的“+”小图标钮里：没有通栏按钮；点开是菜单，里面有“新建群聊”；点了弹出对话框。
 func TestShellNewGroupMenu(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	a.reader = &groupReader{Reader: demoReader{}}
 	a.caps = []api.Capability{{Name: "local-group", State: api.Ready}}
@@ -181,6 +187,7 @@ func TestShellNewGroupMenu(t *testing.T) {
 
 // 没有建群能力：不画“+”钮。
 func TestShellNoPlusWithoutGroupCapability(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	tt := shellTester(a, 2048, 1030)
 	if _, ok := tt.Find("更多"); ok {
@@ -190,6 +197,7 @@ func TestShellNoPlusWithoutGroupCapability(t *testing.T) {
 
 // 菜单项：Esc 关菜单，点菜单外也关。
 func TestShellMenuCloses(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	a.reader = &groupReader{Reader: demoReader{}}
 	a.caps = []api.Capability{{Name: "local-group", State: api.Ready}}
@@ -207,6 +215,7 @@ func TestShellMenuCloses(t *testing.T) {
 
 // 第一份概览还没到：会话列表什么都不写（原来“还没有…”会在到之前闪一下），读得慢了才写“取数据中…”，到了就换成真内容。
 func TestShellConversationListDoesNotFlashWhileLoading(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	a.local, a.homes = nil, nil
 	a.ovLoad.Begin()

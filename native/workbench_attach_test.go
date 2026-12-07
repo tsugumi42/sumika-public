@@ -51,6 +51,7 @@ func (r *wbRig) pastePNG(t *testing.T, data []byte) {
 }
 
 func TestWorkbenchDropFilesFoldersAndImagesOnTheFocusedBlock(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	card := r.quote("m1", "甲")
@@ -105,6 +106,7 @@ func TestWorkbenchDropFilesFoldersAndImagesOnTheFocusedBlock(t *testing.T) {
 }
 
 func TestWorkbenchAttachmentsGoOutWithTheirBlocks(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	dir := t.TempDir()
@@ -136,6 +138,7 @@ func TestWorkbenchAttachmentsGoOutWithTheirBlocks(t *testing.T) {
 }
 
 func TestWorkbenchPasteImageSavesThenSends(t *testing.T) {
+	t.Parallel()
 	saved := filepath.Join(t.TempDir(), "存好的图.png")
 	f := &fakeInputs{savePath: saved, saveGate: make(chan struct{})}
 	r := newWbRig(t, f)
@@ -166,6 +169,7 @@ func TestWorkbenchPasteImageSavesThenSends(t *testing.T) {
 }
 
 func TestWorkbenchPasteImageFailureRemovesTheChip(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{saveErr: os.ErrPermission}
 	r := newWbRig(t, f)
 	_, data := tinyPNGFile(t, t.TempDir(), "x.png")
@@ -177,6 +181,7 @@ func TestWorkbenchPasteImageFailureRemovesTheChip(t *testing.T) {
 }
 
 func TestWorkbenchPasteImageDeletedWhileSavingIsDropped(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{savePath: "x", saveGate: make(chan struct{})}
 	r := newWbRig(t, f)
 	_, data := tinyPNGFile(t, t.TempDir(), "x.png")
@@ -197,6 +202,7 @@ func TestWorkbenchPasteImageDeletedWhileSavingIsDropped(t *testing.T) {
 }
 
 func TestWorkbenchDropOnConversationWithoutComposerIsIgnored(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	r.a.keys[r.a.sel] = api.ConversationKey{Platform: "qq", Channel: "qq", Scene: "private", Conversation: r.a.sel}
@@ -211,6 +217,7 @@ func TestWorkbenchDropOnConversationWithoutComposerIsIgnored(t *testing.T) {
 }
 
 func TestWorkbenchOversizeImagesAreRefusedWithANotice(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{savePath: "x"}
 	r := newWbRig(t, f)
 	dir := t.TempDir()

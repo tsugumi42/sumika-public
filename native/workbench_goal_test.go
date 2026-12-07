@@ -28,6 +28,7 @@ func goalInfoFixture() *api.GoalInfo {
 
 // 目标行：常驻只有一行；点展开看全文、轮数、预算、裁判理由，再点收起。
 func TestGoalRowExpandsAndCollapses(t *testing.T) {
+	t.Parallel()
 	r := newGoalRig(t, goalInfoFixture(), "目标：把说明文档里所有过期的路径都改成新目录，然后逐个打开确认能访… · 第 4 轮 · 进行中", "active")
 	if !hasKey(r.tt, "wb-goal-row") || hasKey(r.tt, "wb-goal-detail") {
 		t.Fatalf("刚开始应当只有一行：%q", r.tt.Texts())
@@ -65,6 +66,7 @@ func TestGoalRowExpandsAndCollapses(t *testing.T) {
 
 // 展开状态按会话记：这个会话展开不影响别的；目标没了再来是收起的。暂停时常驻行带继续的写法。
 func TestGoalRowPausedAndPerConversation(t *testing.T) {
+	t.Parallel()
 	gi := goalInfoFixture()
 	gi.State, gi.PauseReason, gi.LastAchieved, gi.LastFailed = "paused", "预算到顶", false, true
 	r := newGoalRig(t, gi, "目标：整理说明 · 已跑 30 轮 · 已暂停：预算到顶", "paused")

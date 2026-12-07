@@ -198,6 +198,7 @@ func TestAnimScaledToTarget(t *testing.T) {
 // ───────────── T-apng ─────────────
 
 func TestAPNG(t *testing.T) {
+	t.Parallel()
 	three := []image.Image{solid(8, 6, cRed), solid(8, 6, cGreen), solid(8, 6, cBlue)}
 	t.Run("默认图就是动画第一帧", func(t *testing.T) {
 		an := mustAnim(t, apngSample(t, nil, three, []int{50, 20, 0}, 0), 768)
@@ -372,6 +373,7 @@ func TestAnimFitsBoundaries(t *testing.T) {
 
 // 超预算的真动图：只留首帧（动图为 nil、位图有，不报错）
 func TestAnimOverBudgetKeepsFirstFrame(t *testing.T) {
+	t.Parallel()
 	// 8 帧 1024×1024，缩到宽 1024：存下来 32 MiB > 24 MiB
 	data := gifSample(t, 1024, 1024, []colorN{cRed, cGreen, cBlue, cRed, cGreen, cBlue, cRed, cGreen}, []int{5, 5, 5, 5, 5, 5, 5, 5}, 0)
 	an, b, err := decodeAnimated(data, 1024)

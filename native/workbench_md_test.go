@@ -56,11 +56,12 @@ const mdSample = "先看这个：\n\n```go\nfunc main() { fmt.Println(\"这一�
 
 // 角色回复走 Markdown：代码块、列表、链接、行内代码都画成结构，没有源码标记；长代码行不撑破气泡。
 func TestWorkbenchMarkdownRenders(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int{900, 360} {
 		a := mdApp(mdSample)
-		tt := ui.NewTester(func(c *ui.Context) { a.applyLook(c); a.workbenchChat(c) }, width, 700)
+		setFlatSurface(a)
+		tt := ui.NewTesterWith(func(c *ui.Context) { a.applyLook(c); a.workbenchChat(c) }, width, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 		tt.SetScale(1.25)
-		tt.Frame()
 		tt.Frame()
 		if a.chatMD == nil || a.chatMD.Len() == 0 {
 			t.Fatalf("宽 %d：Markdown 状态没建起来，正文还是纯文字", width)
@@ -104,12 +105,13 @@ func TestWorkbenchMarkdownRenders(t *testing.T) {
 
 // 她的回复和主人、群友的话不混：非 Markdown 的消息（群友）里的星号和反引号照原文画。
 func TestWorkbenchMarkdownOnlyForCharacter(t *testing.T) {
+	t.Parallel()
 	a := mdApp()
+	setFlatSurface(a)
 	text := "**不是粗体** `不是代码`"
 	a.msgs = []*msg{{id: "u1", who: "群友", actor: "user1", text: text, blocks: segview.TextBlocks(text), at: 60000}}
-	tt := ui.NewTester(func(c *ui.Context) { a.applyLook(c); a.workbenchChat(c) }, 900, 500)
+	tt := ui.NewTesterWith(func(c *ui.Context) { a.applyLook(c); a.workbenchChat(c) }, 900, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.SetScale(1.25)
-	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("**不是粗体**") && !tt.HasText("`不是代码`") {
 		t.Errorf("群友的话被当 Markdown 解析了：%q", tt.Texts())
@@ -119,9 +121,11 @@ func TestWorkbenchMarkdownOnlyForCharacter(t *testing.T) {
 // 流式追加：同一条消息一字一字长出来（包括没闭合的代码块、列表、半截行内代码），气泡高度只增不减，
 // 相邻两步的增量不超过一行加一个代码块的内距，不出现先塌后涨的闪动。
 func TestWorkbenchMarkdownStreamingMonotonic(t *testing.T) {
+	t.Parallel()
 	full := "好的，我来写：\n\n```go\nx := 1\ny := `两个`\nfmt.Println(x, y)\n```\n\n- 先 **加粗** 再说\n- 第二项带 `code`\n\n结尾[链接](https://example.com)。"
 	runes := []rune(full)
 	a := mdApp(string(runes[:1]))
+	setFlatSurface(a)
 	m := a.msgs[0]
 	m.streaming = true
 	tt := ui.NewTester(func(c *ui.Context) { a.applyLook(c); a.workbenchChat(c) }, 900, 900)
@@ -203,6 +207,7 @@ func TestChatBackgroundLayers(t *testing.T) {
 // 画出来也要分得开：聊天区空处的像素（带背景图案的光晕）不等于入站气泡里的像素，浅色、深色都一样。
 // 深浅层次的明暗顺序按原型色板，不再套旧主题时“气泡必须比底亮”的断言：有光晕的底在深色里比气泡亮是原型的画法。
 func TestWorkbenchBubbleSeparatedFromBackground(t *testing.T) {
+	t.Parallel()
 	for _, dark := range []bool{false, true} {
 		a := mdApp()
 		text := "一句普通的话"
@@ -247,6 +252,7 @@ func TestWorkbenchBubbleSeparatedFromBackground(t *testing.T) {
 
 // SUMIKA_S8_SHOT=<目录> 时，浅色、深色各截一张聊天组件区（消息列，不是整页）：她的 Markdown 回复、群友的话、你的话。
 func TestWorkbenchShotLayers(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("SUMIKA_S8_SHOT")
 	if dir == "" {
 		t.Skip("SUMIKA_S8_SHOT 没设")

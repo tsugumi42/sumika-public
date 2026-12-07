@@ -81,7 +81,7 @@ func (f *fakeLoops) none(t *testing.T) {
 // loopsPageApp 是停在“设置 → 定期任务”的新界面，编造的角色和任务。
 func loopsPageApp(t *testing.T, tasks ...api.LoopInfo) (*app, *ui.Tester, *fakeLoops, api.ConversationKey) {
 	t.Helper()
-	a := shellApp()
+	a := shellAppFlat()
 	a.rail = 4
 	f := newFakeLoops()
 	a.reader = f
@@ -97,8 +97,7 @@ func loopsPageApp(t *testing.T, tasks ...api.LoopInfo) (*app, *ui.Tester, *fakeL
 func clickKey(t *testing.T, tt *ui.Tester, key string) {
 	t.Helper()
 	b := boxOf(t, tt, key)
-	tt.ClickAt(b.Box.X+b.Box.W/2, b.Box.Y+b.Box.H/2)
-	tt.Frame()
+	tt.ClickAt(b.Box.X+b.Box.W/2, b.Box.Y+b.Box.H/2) // mygo Tester.ClickAt 内部已 settle
 	tt.Frame()
 }
 
@@ -111,6 +110,7 @@ func loopFixture(id int, prompt string) api.LoopInfo {
 
 // 定期任务收纳在“工具与实验”分类里，排在“数据与系统”后面。
 func TestLoopsCategoryPlacedAfterNotifications(t *testing.T) {
+	t.Parallel()
 	a, tt, _, _ := loopsPageApp(t)
 	if a.activeWorkbenchSettingsTab() != wbCatTools {
 		t.Fatalf("页面状态：tab=%q", a.activeWorkbenchSettingsTab())
@@ -130,6 +130,7 @@ func TestLoopsCategoryPlacedAfterNotifications(t *testing.T) {
 
 // 没有任务：写空态，不画行。
 func TestLoopsPageEmptyState(t *testing.T) {
+	t.Parallel()
 	_, tt, _, _ := loopsPageApp(t)
 	if !tt.HasText("还没有定期任务") || !hasKey(tt, "loops-empty") {
 		t.Fatalf("没有空态：%q", tt.Texts())
@@ -138,6 +139,7 @@ func TestLoopsPageEmptyState(t *testing.T) {
 
 // 一行：名字、角色、间隔、下次时间、上次结果；点详情看运行历史，再点收起。
 func TestLoopsPageRowAndHistory(t *testing.T) {
+	t.Parallel()
 	task := loopFixture(1, "看看编造城市今天的天气，有变化再告诉我")
 	task.History = []api.LoopRun{
 		{At: time.Now().Add(-90 * time.Minute).UnixMilli(), Result: "quiet"},
@@ -177,6 +179,7 @@ func TestLoopsPageRowAndHistory(t *testing.T) {
 
 // 暂停、继续各自调对（会话和编号对得上），暂停的任务显示继续和“已暂停”。
 func TestLoopsPagePauseResumeCallRightTask(t *testing.T) {
+	t.Parallel()
 	_, tt, f, _ := loopsPageApp(t, loopFixture(2, "整理收件箱"))
 	click(t, tt, "暂停")
 	if got := f.next(t); got != "pause console:r1#2" {
@@ -197,6 +200,7 @@ func TestLoopsPagePauseResumeCallRightTask(t *testing.T) {
 
 // 删除先确认：点删除只弹框，取消不调用，确认才调用。
 func TestLoopsPageDeleteNeedsConfirmation(t *testing.T) {
+	t.Parallel()
 	_, tt, f, _ := loopsPageApp(t, loopFixture(3, "每天备份编造文件夹"))
 	click(t, tt, "删除")
 	if !tt.HasText("删除定期任务") {
@@ -217,6 +221,7 @@ func TestLoopsPageDeleteNeedsConfirmation(t *testing.T) {
 
 // 后台拒绝时错误写在页顶，不吞掉。
 func TestLoopsPageShowsBackendError(t *testing.T) {
+	t.Parallel()
 	a, tt, f, _ := loopsPageApp(t, loopFixture(1, "整理收件箱"))
 	q := &uiQueue{}
 	a.postFn = q.post
@@ -228,6 +233,7 @@ func TestLoopsPageShowsBackendError(t *testing.T) {
 
 // 旧后台（没有控制入口）时点暂停给出说明，不崩。
 func TestLoopsPageWithoutControl(t *testing.T) {
+	t.Parallel()
 	a, tt, _, _ := loopsPageApp(t, loopFixture(1, "整理收件箱"))
 	a.reader = nil
 	click(t, tt, "暂停")

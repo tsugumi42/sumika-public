@@ -13,6 +13,9 @@ import (
 
 func serviceRowApp() *app {
 	a := shellApp()
+	if os.Getenv("LOOK_SHOT") == "" {
+		setFlatSurface(a)
+	}
 	a.sel, a.title, a.group, a.rail = "qq:group:90002", "编造的群", true, 1
 	say := func(id, text string, at int64) *msg {
 		return &msg{id: id, who: "虚构甲", actor: "200", text: text, blocks: segview.TextBlocks(text), at: at}
@@ -30,6 +33,7 @@ func serviceRowApp() *app {
 
 // 通知条是居中的一行，没有头像和名字；不把前后两句连成一组。
 func TestServiceRowDrawsCenteredWithoutBubble(t *testing.T) {
+	t.Parallel()
 	a := serviceRowApp()
 	tt := shellTester(a, 2048, 1030)
 	row, ok := tt.Find("通知：虚构乙 加入了群聊")

@@ -33,6 +33,20 @@ var uiCallLimit = 3 * time.Second // 测试里缩短
 // ctlBackend 把控制接口的操作接到外壳和宿主上
 type ctlBackend struct{ s *shell }
 
+func (b *ctlBackend) quickSettleWait() time.Duration {
+	if b.s != nil && b.s.quickSettle > 0 {
+		return b.s.quickSettle
+	}
+	return quickSettle
+}
+
+func (b *ctlBackend) uiLimit() time.Duration {
+	if b.s != nil && b.s.uiCallLimit > 0 {
+		return b.s.uiCallLimit
+	}
+	return uiCallLimit
+}
+
 func (b *ctlBackend) host() (*host, error) {
 	if b.s.host == nil {
 		return nil, ctlproto.Errorf(ctlproto.CodeDemo, "这是演示数据模式，没有后台")
@@ -61,7 +75,7 @@ func (b *ctlBackend) Status(ctx context.Context) (ctlproto.Status, error) {
 	if ds := s.settings.Load(); ds != nil {
 		st.DataDir = ds.Dir()
 	}
-	if on, ok := withLimit(ctx, uiCallLimit, s.openAtLogin); ok {
+	if on, ok := withLimit(ctx, b.uiLimit(), s.openAtLogin); ok {
 		st.Autostart = &on
 	}
 	if s.demo {
@@ -170,7 +184,7 @@ func (b *ctlBackend) ReceiveStart(ctx context.Context, wait time.Duration) (ctlp
 		select {
 		case <-done:
 			settled = true
-		case <-time.After(quickSettle):
+		case <-time.After(b.quickSettleWait()):
 		case <-ctx.Done():
 			return ctlproto.Receive{}, ctx.Err()
 		}
@@ -286,7 +300,7 @@ func (b *ctlBackend) GateSet(_ context.Context, conversation, mode string) (ctlp
 func (b *ctlBackend) SetAutoReceive(_ context.Context, on bool) error { return b.s.setAutoReceive(on) }
 
 func (b *ctlBackend) SetAutostart(ctx context.Context, on bool) error {
-	err, ok := withLimit(ctx, uiCallLimit, func() error { return b.s.setOpenAtLogin(on) })
+	err, ok := withLimit(ctx, b.uiLimit(), func() error { return b.s.setOpenAtLogin(on) })
 	if !ok {
 		// 不能说"没改成"：mygo 的 SetOpenAtLogin 已经排进界面线程的队列，撤不回，线程缓过来以后照样会写注册表
 		return errors.New("界面线程没有及时回话，开机自动启动是否生效还不确定（已经排着的修改缓过来后仍会执行），请稍后用 status 看")

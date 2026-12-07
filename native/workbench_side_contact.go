@@ -292,7 +292,7 @@ func (a *app) sideContactFetch(rd api.ProactiveReader, st *sideContactState, now
 	st.loading = true
 	st.reads++
 	ctx := a.base()
-	go func() {
+	a.goBG(func() {
 		s, err := rd.ProactiveStatus(ctx, char)
 		a.post(func() {
 			cur := &a.workbench.shell.sideContact
@@ -306,7 +306,7 @@ func (a *app) sideContactFetch(rd api.ProactiveReader, st *sideContactState, now
 			}
 			cur.status, cur.has, cur.err = s, true, ""
 		})
-	}()
+	})
 }
 
 // sideContactAct 点了按钮：后台做完以后马上重读一次，让状态行跟上
@@ -317,7 +317,7 @@ func (a *app) sideContactAct(ctl api.ProactiveControl, st *sideContactState, do 
 	st.acting, st.actErr = true, ""
 	gen, char := st.gen, st.char
 	ctx := a.base()
-	go func() {
+	a.goBG(func() {
 		err := do(ctx)
 		a.post(func() {
 			cur := &a.workbench.shell.sideContact
@@ -330,5 +330,5 @@ func (a *app) sideContactAct(ctl api.ProactiveControl, st *sideContactState, do 
 			}
 			cur.due = time.Time{} // 下一帧就重读
 		})
-	}()
+	})
 }

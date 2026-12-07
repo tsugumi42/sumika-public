@@ -91,6 +91,7 @@ func partsRigWithHistory(t *testing.T, f *fakeInputs, quote chatui.Part) *wbRig 
 }
 
 func TestWorkbenchClickQuoteScrollsBackAndHighlights(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := partsRigWithHistory(t, f, chatui.Part{
 		Quote: &chatui.PartQuote{Target: "t1", Name: "编造角色", Snippet: "第二句在那", Original: "第一句在这。第二句在那。", Start: 6, End: 11},
@@ -114,6 +115,7 @@ func TestWorkbenchClickQuoteScrollsBackAndHighlights(t *testing.T) {
 }
 
 func TestWorkbenchClickQuoteDoesNotHighlightFallbackAndSaysWhenOriginalIsGone(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := partsRigWithHistory(t, f, chatui.Part{
 		Quote: &chatui.PartQuote{Target: "t1", Name: "编造角色", Snippet: "第一句在这。", Original: "第一句在这。第二句在那。", Fallback: true},

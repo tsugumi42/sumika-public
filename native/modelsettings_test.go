@@ -127,6 +127,7 @@ func modelAssert(t *testing.T, id string, ok bool, h *modelHarness) {
 }
 
 func TestModelPageOpenAndSearch(t *testing.T) {
+	t.Parallel()
 	h := newModelHarness(t)
 	h.tt.Frame()
 	h.tt.Frame()
@@ -147,6 +148,7 @@ func TestModelPageOpenAndSearch(t *testing.T) {
 	modelAssert(t, "save-version", h.fake.calls[1].version != firstVersion, h)
 }
 func TestModelPageSaveStates(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"failed", "conflict", "saved"} {
 		t.Run(kind, func(t *testing.T) {
 			h := newModelHarness(t)
@@ -185,6 +187,7 @@ func TestModelPageSaveStates(t *testing.T) {
 	}
 }
 func TestModelPageArchive(t *testing.T) {
+	t.Parallel()
 	h := newModelHarness(t)
 	h.a.models.view.ModelsEditable = false
 	h.a.models.view.ModelsDisabledReason = "开始接收以后才能选模型"
@@ -194,6 +197,7 @@ func TestModelPageArchive(t *testing.T) {
 	modelAssert(t, "archive-model", (st == nil || !st.open) && h.tt.HasText("开始接收以后才能选模型"), h)
 }
 func TestModelPageNumbers(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		text  string
 		field config.ModelField
@@ -232,6 +236,7 @@ func TestModelPageNumbers(t *testing.T) {
 	}
 }
 func TestModelPageInheritanceAndToggle(t *testing.T) {
+	t.Parallel()
 	h := newModelHarness(t)
 	// 先把角色后台模型改成独立模型，再选回“跟全局”验证继承写入空串。
 	bgKey := fmt.Sprint("model-picker-", config.CharacterBackground, "-test-a")
@@ -258,6 +263,7 @@ func TestModelPageInheritanceAndToggle(t *testing.T) {
 	modelAssert(t, "toggle", h.fake.calls[2].change.Field == config.ContextAutoCompact && h.fake.calls[2].change.Bool != nil && !*h.fake.calls[2].change.Bool, h)
 }
 func TestModelPageRefreshAndMissing(t *testing.T) {
+	t.Parallel()
 	h := newModelHarness(t)
 	h.tt.SetSize(2048, 2400)
 	h.tt.Frame()
@@ -272,6 +278,7 @@ func TestModelPageRefreshAndMissing(t *testing.T) {
 	modelAssert(t, "window-follows-model", h.a.models.view.Configured.Context.Window == 0 && !hasExact(h.tt, "0"), h)
 }
 func TestModelPageRuntimeAndStale(t *testing.T) {
+	t.Parallel()
 	h := newModelHarness(t)
 	v := h.a.models.view
 	v.Active = []api.ModelUse{{Character: "test-a", Model: "demo/old"}}
@@ -288,6 +295,7 @@ func TestModelPageRuntimeAndStale(t *testing.T) {
 	modelAssert(t, "stale-result", !h.a.models.loaded && h.tt.HasText("新的数据源"), h)
 }
 func TestModelPageReopenAndDemo(t *testing.T) {
+	t.Parallel()
 	h := newModelHarness(t)
 	h.a.realTab = tabLook
 	h.tt.Frame()

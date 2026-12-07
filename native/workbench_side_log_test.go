@@ -109,6 +109,7 @@ func logUI(t *testing.T, key api.ConversationKey, observers []string) (*localUIH
 }
 
 func TestSideLogShowsBatchStatesAndOpensDetail(t *testing.T) {
+	t.Parallel()
 	key := qqGroup("900010")
 	h, f := logUI(t, key, []string{"char00", "char01"})
 	if !h.tt.HasText("对话日志") {
@@ -151,6 +152,7 @@ func TestSideLogShowsBatchStatesAndOpensDetail(t *testing.T) {
 
 // 切走标签、换会话：订阅结束或重新开；别的标签不读；本地私聊没有这个标签。
 func TestSideLogOnlyWhenVisibleAndNotInPrivate(t *testing.T) {
+	t.Parallel()
 	key := qqGroup("900011")
 	h, f := logUI(t, key, []string{"char00", "char01"})
 	if f.watching != 0 {
@@ -168,6 +170,7 @@ func TestSideLogOnlyWhenVisibleAndNotInPrivate(t *testing.T) {
 
 // 空：还没有悄悄话时写一句怎么用。
 func TestSideLogEmpty(t *testing.T) {
+	t.Parallel()
 	key := qqGroup("900012")
 	h, f := logUI(t, key, []string{"char00"})
 	f.page = ctlproto.LogPage{Entries: []ctlproto.LogEntry{}}
@@ -179,6 +182,7 @@ func TestSideLogEmpty(t *testing.T) {
 
 // 载入更早的：游标原样交回去，旧批并进来，不覆盖新批。
 func TestSideLogOlderPageMerges(t *testing.T) {
+	t.Parallel()
 	key := qqGroup("900013")
 	h, f := logUI(t, key, []string{"char00", "char01"})
 	f.page.Next = "CURSOR1"

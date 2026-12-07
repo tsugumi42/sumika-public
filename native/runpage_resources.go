@@ -105,7 +105,7 @@ func (a *app) runFetchResources() {
 	req, gen, src, ctx := p.res.req, p.gen, p.src, a.runLife()
 	p.res.loading = true
 	p.res.load.Begin()
-	go func() {
+	a.goBG(func() {
 		rep, err := src.Resources(ctx)
 		a.post(func() {
 			if p.gen != gen || p.res.req != req {
@@ -121,7 +121,7 @@ func (a *app) runFetchResources() {
 			p.res.ver++
 			p.res.load.Succeed()
 		})
-	}()
+	})
 }
 
 func (a *app) resourcesView(c *ui.Context) {

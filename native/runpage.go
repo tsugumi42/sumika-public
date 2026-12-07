@@ -85,7 +85,10 @@ type runPage struct {
 	life   context.Context
 	subTab int // 订阅属于哪个标签；切标签就换订阅
 
-	now func() time.Time // 测试里固定；nil 用 time.Now
+	now          func() time.Time  // 测试里固定；nil 用 time.Now
+	refresh      time.Duration     // 自动刷新间隔；0 用 runRefresh（测试按实例设）
+	scanPoll     time.Duration     // 扫描进度轮询间隔；0 用 runScanPoll（测试按实例设）
+	resIntervals *[4]time.Duration // 资源标签采样间隔；nil 用 runResIntervals（测试按实例设）
 
 	// 用量
 	rangeKey  string // runRanges 的键；空 = 最近 7 天
@@ -188,8 +191,15 @@ func (a *app) runStart() {
 		a.runFetchQuality()
 	}
 	period := runRefresh
+	if p.refresh > 0 {
+		period = p.refresh
+	}
 	if p.tab == runTabResources {
-		period = runResIntervals[p.resIdx()]
+		iv := runResIntervals
+		if p.resIntervals != nil {
+			iv = *p.resIntervals
+		}
+		period = iv[p.resIdx()]
 	}
 	if period > 0 { // 资源标签选了"暂停"：订阅还在（显示最后一次的时间），但不起定时器
 		go a.runTicker(ctx, p.gen, p.tab, period)
@@ -304,7 +314,7 @@ func (a *app) runFetchUsage() {
 	p.usage.loading = true
 	p.usage.load.Begin()
 	rng, err := a.runRange()
-	go func() {
+	a.goBG(func() {
 		var rep ctlproto.UsageReport
 		if err == nil {
 			rep, err = src.Usage(ctx, rng)
@@ -323,7 +333,7 @@ func (a *app) runFetchUsage() {
 			p.usage.ver++
 			p.usage.load.Succeed()
 		})
-	}()
+	})
 }
 
 // runFetchStorage 读一次存储（快照加增量，不遍历大目录）。扫描在进行就接着轮询进度
@@ -336,7 +346,7 @@ func (a *app) runFetchStorage() {
 	req, gen, src, ctx := p.store.req, p.gen, p.src, a.runLife()
 	p.store.loading = true
 	p.store.load.Begin()
-	go func() {
+	a.goBG(func() {
 		rep, err := src.Storage(ctx)
 		a.post(func() {
 			if p.gen != gen || p.store.req != req {
@@ -354,7 +364,7 @@ func (a *app) runFetchStorage() {
 			p.store.load.Succeed()
 			a.runPoll(rep.Scan.Running)
 		})
-	}()
+	})
 }
 
 // runPoll 扫描进行中每隔一会儿读一次进度，结束了就停。轮询挂在订阅的 ctx 下，离开页面就没了（扫描本身不取消）
@@ -373,8 +383,12 @@ func (a *app) runPoll(running bool) {
 	ctx, cancel := context.WithCancel(p.life)
 	p.pollStop = cancel
 	gen := p.gen
+	poll := runScanPoll
+	if p.scanPoll > 0 {
+		poll = p.scanPoll
+	}
 	go func() {
-		t := time.NewTicker(runScanPoll)
+		t := time.NewTicker(poll)
 		defer t.Stop()
 		for {
 			select {
@@ -398,7 +412,7 @@ func (a *app) runRescan() {
 		return
 	}
 	scan, gen, ctx := p.scan, p.gen, a.runLife()
-	go func() {
+	a.goBG(func() {
 		err := scan.Rescan(ctx)
 		a.post(func() {
 			if p.gen != gen {
@@ -410,7 +424,7 @@ func (a *app) runRescan() {
 			}
 			a.runFetchStorage()
 		})
-	}()
+	})
 }
 
 func (a *app) runCancelScan() {

@@ -156,6 +156,9 @@ func (a *app) memStart() {
 	if !p.haveOv {
 		p.ovLoad.Begin()
 	}
+	if track := a.bgTrack; track != nil {
+		track(1)
+	}
 	go a.memWatch(ctx, p.rd, p.gen)
 }
 
@@ -219,6 +222,16 @@ func (a *app) memResume() {
 }
 
 func (a *app) memWatch(ctx context.Context, m api.MemoryReader, gen uint64) {
+	firstDone := false
+	finishFirst := func() {
+		if !firstDone {
+			firstDone = true
+			if track := a.bgTrack; track != nil {
+				track(-1)
+			}
+		}
+	}
+	defer finishFirst()
 	sub, err := m.WatchMemory(ctx)
 	if err != nil {
 		a.post(func() {
@@ -231,6 +244,7 @@ func (a *app) memWatch(ctx context.Context, m api.MemoryReader, gen uint64) {
 	defer sub.Close()
 	for snap := range sub.Updates() {
 		a.post(func() { a.memApplyOverview(gen, snap) })
+		finishFirst()
 	}
 }
 
@@ -350,10 +364,10 @@ func (a *app) memRefetchKeep(resume bool) {
 	ctx, cancel := context.WithCancel(a.memLife())
 	p.reqCancel = cancel
 	rd, rq := p.rd, p.listReq("")
-	go func() {
+	a.goBG(func() {
 		res, err := rd.ListMemory(ctx, rq)
 		a.post(func() { a.memApplyList(gen, req, res, err, false) })
-	}()
+	})
 }
 
 // memMore 取下一页（滚到离底 10 行时）。同一个请求号：筛选变了，这一页的结果就作废
@@ -374,10 +388,10 @@ func (a *app) memMore() {
 		ctx = ctx2
 	}
 	rd, rq := p.rd, p.listReq(p.next)
-	go func() {
+	a.goBG(func() {
 		res, err := rd.ListMemory(ctx, rq)
 		a.post(func() { a.memApplyList(gen, req, res, err, true) })
-	}()
+	})
 }
 
 func (a *app) memApplyList(gen, req uint64, res api.Result[api.MemoryPage], err error, more bool) {
@@ -449,7 +463,7 @@ func (a *app) memLoadDetail(refresh bool) {
 		p.det.phase = "loading"
 	}
 	p.detLoad.Begin()
-	go func() {
+	a.goBG(func() {
 		res, err := rd.ReadMemoryDetail(a.memLife(), char, ref)
 		a.post(func() {
 			p := &a.mem
@@ -483,7 +497,7 @@ func (a *app) memLoadDetail(refresh bool) {
 				a.memLoadQuotes()
 			}
 		})
-	}()
+	})
 }
 
 func (a *app) memLoadEvidence(more bool) {
@@ -498,7 +512,7 @@ func (a *app) memLoadEvidence(more bool) {
 		cursor = p.det.evNext
 	}
 	req, gen, ref, char, rd := p.det.req, p.gen, p.selRef, p.char, p.rd
-	go func() {
+	a.goBG(func() {
 		res, err := rd.ReadMemoryEvidence(a.memLife(), char, ref, cursor)
 		a.post(func() {
 			p := &a.mem
@@ -523,7 +537,7 @@ func (a *app) memLoadEvidence(more bool) {
 			}
 			p.det.evNext, p.det.evMore = res.Value.NextCursor, res.Value.HasMore
 		})
-	}()
+	})
 }
 
 func (a *app) memLoadRevisions(more bool) {
@@ -538,7 +552,7 @@ func (a *app) memLoadRevisions(more bool) {
 		cursor = p.det.revNext
 	}
 	req, gen, ref, char, rd := p.det.req, p.gen, p.selRef, p.char, p.rd
-	go func() {
+	a.goBG(func() {
 		res, err := rd.ReadMemoryRevisions(a.memLife(), char, ref, cursor)
 		a.post(func() {
 			p := &a.mem
@@ -563,7 +577,7 @@ func (a *app) memLoadRevisions(more bool) {
 			}
 			p.det.revNext, p.det.revMore = res.Value.NextCursor, res.Value.HasMore
 		})
-	}()
+	})
 }
 
 // memOnTab 切到出处 / 变化页时才取（慢的块不挡快的）
@@ -613,7 +627,7 @@ func (a *app) memLoadQuote(i int) {
 		d.quoteOrder = d.quoteOrder[1:]
 	}
 	src, req, gen, ref, char, rd := p.det.d.Sources[i], p.det.req, p.gen, p.selRef, p.char, p.rd
-	go func() {
+	a.goBG(func() {
 		res, err := rd.ReadMemoryQuote(a.memLife(), char, src)
 		a.post(func() {
 			p := &a.mem
@@ -635,7 +649,7 @@ func (a *app) memLoadQuote(i int) {
 			q.phase, q.q = "ok", res.Value // 原地改，不换新的结构：计时连得上
 			q.load.Succeed()
 		})
-	}()
+	})
 }
 
 // ───────────── 最近变动 ─────────────
@@ -648,7 +662,7 @@ func (a *app) memOpenRecent() {
 	}
 	p.recentLoad.Begin()
 	gen, char, rd := p.gen, p.char, p.rd
-	go func() {
+	a.goBG(func() {
 		res, err := rd.ReadMemoryRecent(a.memLife(), char)
 		a.post(func() {
 			p := &a.mem
@@ -669,7 +683,7 @@ func (a *app) memOpenRecent() {
 			p.recentPhase, p.recent, p.recentErr = "ready", res.Value, ""
 			p.recentLoad.Succeed()
 		})
-	}()
+	})
 }
 
 // memTime 毫秒时间 → 看得懂的一行；0 = 不详

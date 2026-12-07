@@ -22,12 +22,7 @@ func (h *runHarness) advance(d time.Duration) {
 }
 
 func (h *runHarness) release(f *fakeStats) {
-	f.set(func(f *fakeStats) {
-		if f.gate != nil {
-			close(f.gate)
-			f.gate = nil
-		}
-	})
+	f.releaseGate()
 }
 
 type runTabCase struct {
@@ -163,6 +158,7 @@ func TestRunLoadFastRefreshShowsNothing(t *testing.T) {
 
 // 骨架的工具栏和统计格和真实的对齐：骨架里第二条（统计格的名称）的顶 = 真实"总输入"的顶
 func TestRunLoadUsageSkeletonLinesUpWithRealStats(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{rep: usageWith(liveTask(ctlproto.TaskForeground, "前台回合", 12, 90000)), gate: make(chan struct{})}
 	h := newRunHarness(t, f, f, runTabUsage, 1100, 800)
 	h.tt.SetPreferences(ui.Preferences{ReduceMotion: true})

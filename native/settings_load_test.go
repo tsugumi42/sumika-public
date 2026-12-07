@@ -48,6 +48,7 @@ func (h *modelHarness) advance(d time.Duration) {
 
 // 模型页第一次读：阈值内状态那一格是空的（不写"还没有读取"也不写"正在读取"），慢了才写；读到以后换成真状态
 func TestSettingsLoadModelFirstReadDelayed(t *testing.T) {
+	t.Parallel()
 	h, slow := newSlowModelHarness(t)
 	for i := 0; i < 5; i++ {
 		for _, bad := range []string{"正在读取模型设置", "还没有读取模型列表"} {
@@ -70,6 +71,7 @@ func TestSettingsLoadModelFirstReadDelayed(t *testing.T) {
 
 // 快：门一开就回，全程没有"正在读取"
 func TestSettingsLoadModelFastReadNeverShowsHint(t *testing.T) {
+	t.Parallel()
 	h, slow := newSlowModelHarness(t)
 	h.advance(100 * time.Millisecond)
 	close(slow.gate)
@@ -82,6 +84,7 @@ func TestSettingsLoadModelFastReadNeverShowsHint(t *testing.T) {
 
 // 保存：快的保存不出"正在保存…"，慢的在阈值后才出现（出现时才插这一行，快的保存不会让页面抖一下）
 func TestSettingsLoadModelSaveHintDelayed(t *testing.T) {
+	t.Parallel()
 	h := newModelHarness(t)
 	h.fake.gate = make(chan struct{})
 	h.selectModel(t)
@@ -125,6 +128,7 @@ func (s *slowLinkReads) LinkSettings(ctx context.Context) (api.LinkSettingsView,
 
 // 插件设置页第一次读：展开以后阈值内不写"正在读取插件设置…"，慢了才写
 func TestSettingsLoadLinkFirstReadDelayed(t *testing.T) {
+	t.Parallel()
 	slow := &slowLinkReads{demoLinkSettings: newDemoLinkSettings(), gate: make(chan struct{})}
 	q := make(chan func(), 32)
 	a := &app{realTab: tabPlugins}
@@ -159,6 +163,7 @@ func TestSettingsLoadLinkFirstReadDelayed(t *testing.T) {
 
 // 设置页读配置（还没有读到）：阈值内不写"正在读配置…"，慢了才写；读到以后换成内容
 func TestSettingsLoadRealConfigHintDelayed(t *testing.T) {
+	t.Parallel()
 	a := &app{realTab: tabMemory}
 	a.selectWorkbenchSettingsTab(wbCatMemory)
 	tt := ui.NewTester(a.wbSettingsPane, 2048, 1030)
@@ -185,6 +190,7 @@ func TestSettingsLoadRealConfigHintDelayed(t *testing.T) {
 
 // 数据位置还没定位出来：同样阈值后才写"正在定位数据…"
 func TestSettingsLoadDataLocationHintDelayed(t *testing.T) {
+	t.Parallel()
 	a := &app{realTab: tabData}
 	a.selectWorkbenchSettingsTab(wbCatData)
 	tt := ui.NewTester(a.wbSettingsPane, 2048, 1030)

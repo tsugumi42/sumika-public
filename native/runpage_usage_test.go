@@ -32,6 +32,7 @@ func liveTask(key, label string, runs, input int64) ctlproto.UsageTask {
 }
 
 func TestRunUsageEmpty(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{rep: usageWith(ctlproto.UsageTask{Key: ctlproto.TaskForeground, Label: "前台回合", Wired: true})}
 	h := newRunHarness(t, f, f, runTabUsage, 1100, 800)
 	h.need("这段时间没有记录", "改成 30 天", "时间范围")
@@ -45,6 +46,7 @@ func TestRunUsageEmpty(t *testing.T) {
 }
 
 func TestRunUsageLoadingThenReady(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{rep: usageWith(liveTask(ctlproto.TaskForeground, "前台回合", 12, 90000)), gate: make(chan struct{})}
 	a, q := runApp(t, f, f)
 	a.run.tab = runTabUsage
@@ -56,7 +58,7 @@ func TestRunUsageLoadingThenReady(t *testing.T) {
 	if tt.HasText("总输入") || tt.HasText("这段时间没有记录") || tt.HasText("没取到用量") {
 		t.Fatalf("加载中只显示骨架：%v", tt.Texts())
 	}
-	f.set(func(f *fakeStats) { close(f.gate); f.gate = nil })
+	f.releaseGate()
 	settleMem(q)
 	tt.Frame()
 	if !tt.HasText("总输入") || !tt.HasText("前台回合") {
@@ -65,6 +67,7 @@ func TestRunUsageLoadingThenReady(t *testing.T) {
 }
 
 func TestRunUsageErrorKeepsOldDataAsStale(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{rep: usageWith(liveTask(ctlproto.TaskForeground, "前台回合", 12, 90000))}
 	h := newRunHarness(t, f, f, runTabUsage, 1100, 800)
 	h.need("前台回合", "9.0 万")
@@ -78,6 +81,7 @@ func TestRunUsageErrorKeepsOldDataAsStale(t *testing.T) {
 }
 
 func TestRunUsageErrorWithoutDataAndUnavailable(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{repErr: errors.New("读运行记录库出错")}
 	h := newRunHarness(t, f, f, runTabUsage, 1100, 800)
 	h.need("没取到用量", "读运行记录库出错", "重试")
@@ -97,6 +101,7 @@ func TestRunUsageErrorWithoutDataAndUnavailable(t *testing.T) {
 }
 
 func TestRunUsageReservedRowsSayNotWired(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{rep: usageWith(
 		liveTask(ctlproto.TaskForeground, "前台回合", 12, 90000),
 		ctlproto.UsageTask{Key: ctlproto.TaskGoal, Label: "/goal 评判"},
@@ -121,6 +126,7 @@ func TestRunUsageReservedRowsSayNotWired(t *testing.T) {
 }
 
 func TestRunUsageUnwiredWithHistoryKeepsNumbers(t *testing.T) {
+	t.Parallel()
 	vision := liveTask(ctlproto.TaskVision, "识图", 6202, 5000000)
 	vision.Wired = false
 	f := &fakeStats{rep: usageWith(liveTask(ctlproto.TaskForeground, "前台回合", 12, 90000), vision)}
@@ -129,6 +135,7 @@ func TestRunUsageUnwiredWithHistoryKeepsNumbers(t *testing.T) {
 }
 
 func TestRunUsageNoUsageFootnote(t *testing.T) {
+	t.Parallel()
 	task := liveTask(ctlproto.TaskForeground, "前台回合", 12, 90000)
 	task.NoUsage = 3
 	f := &fakeStats{rep: usageWith(task)}
@@ -145,6 +152,7 @@ func TestRunUsageNoUsageFootnote(t *testing.T) {
 }
 
 func TestRunUsageThreeWidths(t *testing.T) {
+	t.Parallel()
 	rep := demoUsage(t)
 	for _, w := range []int{380, 1100, 2048} {
 		f := &fakeStats{rep: rep}
@@ -160,6 +168,7 @@ func TestRunUsageThreeWidths(t *testing.T) {
 }
 
 func TestRunUsageFiltersAndTabClick(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{rep: demoUsage(t)}
 	a, q := runApp(t, f, f)
 	tt := newTesterFor(a)
@@ -196,6 +205,7 @@ func TestRunUsageFiltersAndTabClick(t *testing.T) {
 
 // 验收⑤：没有订阅者时没有定时器、没有常驻协程；进了用量标签才有，离开就没
 func TestRunPageNoSubscriberNoGoroutines(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{rep: demoUsage(t), store: demoStorage(3, runNow)}
 	a, q := runApp(t, f, f)
 	a.run.tab = runTabStatus
@@ -220,9 +230,7 @@ func TestRunPageNoSubscriberNoGoroutines(t *testing.T) {
 	if a.run.cancel == nil {
 		t.Fatal("用量标签在前台要有订阅")
 	}
-	if n := tickersOf(a); n <= base {
-		t.Fatalf("订阅期间应该多出定时器协程：%d -> %d", base, n)
-	}
+	waitTickersAbove(t, a, base)
 	// 离开运行页：订阅、定时器取消，协程数回到原来
 	a.rail = 0
 	tt.Frame()
@@ -262,6 +270,18 @@ func tickersOf(a *app) int {
 	return strings.Count(string(buf), want)
 }
 
+func waitTickersAbove(t *testing.T, a *app, base int) {
+	t.Helper()
+	var n int
+	for i := 0; i < 150; i++ {
+		if n = tickersOf(a); n > base {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("订阅期间应该多出定时器协程：%d -> %d", base, n)
+}
+
 func waitTickers(t *testing.T, a *app, base int) {
 	t.Helper()
 	var n int
@@ -276,11 +296,9 @@ func waitTickers(t *testing.T, a *app, base int) {
 
 // 自动刷新：范围含今天时到点自己读
 func TestRunUsageAutoRefresh(t *testing.T) {
-	old := runRefresh
-	runRefresh = 150 * time.Millisecond // 比 settleMem 判“静下来”的窗口长，否则它每次都等满 5 秒
-	t.Cleanup(func() { runRefresh = old })
+	t.Parallel()
 	f := &fakeStats{rep: demoUsage(t)}
-	h := newRunHarness(t, f, f, runTabUsage, 1100, 800)
+	h := newRunHarnessWith(t, f, f, runTabUsage, 1100, 800, func(a *app) { a.run.refresh = 150 * time.Millisecond })
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		h.q.drain() // 定时器一直在发活，不能用 settleMem 等"静下来"
@@ -296,6 +314,7 @@ func TestRunUsageAutoRefresh(t *testing.T) {
 
 // build 里不重算聚合：数据没变、筛选没变、排序没变，画再多帧也只算一次；变了才算（回归：聚合曾经每帧重做）
 func TestRunUsageAggregateNotRebuiltPerFrame(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{rep: demoUsage(t), store: demoStorage(10, runNow)}
 	h := newRunHarness(t, f, f, runTabUsage, 1100, 800)
 	cache := &h.a.run.usageTbl.cache

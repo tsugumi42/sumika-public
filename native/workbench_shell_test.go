@@ -15,11 +15,21 @@ import (
 
 // shellApp 是外壳测试的夹具：编造的本地私聊、本地群聊、QQ 私聊、QQ 群聊各一个，选中第一个本地私聊。
 // 不连后台、不读真实数据。
-// shellAppFlat 是 shellApp 换成纯色面板：液态玻璃每帧都要对整个窗口取样模糊，是 Tester 里一帧最贵的部分。
-// 只给只量几何和状态、不读像素的测试用（拖动分隔条、列宽、折叠）；面板材质的外观由 look 和截图类测试用默认材质测。
+// setFlatSurface 关掉非像素测试里最贵的液态玻璃模糊和波点壁纸（都不影响布局与几何）。
+// 面板材质和壁纸外观由 look、wallpaper、shot 类测试用默认材质测。
+func setFlatSurface(a *app) {
+	a.workbench.shell.material = "solid"
+	if !a.workbench.shell.lookInit {
+		a.workbench.shell.look, a.workbench.shell.lookInit = chatui.DefaultSettings(), true
+	}
+	a.workbench.shell.look.Wallpaper = false
+}
+
+// shellAppFlat 是 shellApp 换成纯色面板并关闭壁纸：液态玻璃模糊与壁纸重绘/采样是 Tester 里一帧最贵的部分。
+// 只给只量几何和状态、不读像素的测试用（拖动分隔条、列宽、折叠）；面板材质与壁纸的外观由 look 和截图类测试用默认材质测。
 func shellAppFlat() *app {
 	a := shellApp()
-	a.workbench.shell.material = "solid"
+	setFlatSurface(a)
 	return a
 }
 
@@ -44,10 +54,8 @@ func shellApp() *app {
 
 // shellTester 在 2048×1030、像素比 1.25 的窗口里画整个新界面（减少动态效果，入场动画直接到位）。
 func shellTester(a *app, w, h int) *ui.Tester {
-	tt := ui.NewTester(a.view, w, h) // 走根视图：连 windowView 里的分栏读写一起测
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt := ui.NewTesterWith(a.view, w, h, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}}) // 走根视图：连 windowView 里的分栏读写一起测
 	tt.SetScale(1.25)
-	tt.Frame()
 	tt.Frame()
 	return tt
 }
@@ -56,6 +64,7 @@ var _ = fmt.Sprint
 var _ = chatui.TextDefault
 
 func TestShellSmoke(t *testing.T) {
+	t.Parallel()
 	a := shellApp()
 	tt := shellTester(a, 2048, 1030)
 	t.Logf("texts=%q", tt.Texts())
@@ -67,6 +76,7 @@ func TestShellSmoke(t *testing.T) {
 
 // 没选会话时聊天窗也画图案，不是一块纯色。
 func TestShellWallpaperDrawnWithoutConversation(t *testing.T) {
+	t.Parallel()
 	a := shellApp()
 	a.sel, a.title = "", ""
 	tt := shellTester(a, 2048, 1030)
@@ -77,6 +87,7 @@ func TestShellWallpaperDrawnWithoutConversation(t *testing.T) {
 }
 
 func TestShellWallpaperDrawn(t *testing.T) {
+	t.Parallel()
 	a := shellApp()
 	tt := shellTester(a, 2048, 1030)
 	tt.Image() // 画（Draw）在出图时才执行
@@ -110,6 +121,7 @@ func nodeMaterial(tt *ui.Tester, key string) (typ string, found bool) {
 
 // 面板材质三档：标题栏和输入框外框各用对应的材质（设计语言第二节第 2 层）；滚动边缘只在液态玻璃和磨砂档画。
 func TestShellPanelMaterialThreeLevels(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		material, want string
 		edges          bool
@@ -142,13 +154,12 @@ func TestShellPanelMaterialThreeLevels(t *testing.T) {
 
 // 系统开了“降低透明度”：选了液态玻璃或磨砂也退回实色，滚动边缘不画。
 func TestShellReduceTransparencyFallsBackToSolid(t *testing.T) {
+	t.Parallel()
 	for _, material := range []string{"liquid", "blur"} {
 		a := shellApp()
 		a.workbench.shell.material = material
-		tt := ui.NewTester(func(c *ui.Context) { a.applyLook(c); a.workbenchView(c, a.look.dark) }, 2048, 1030)
-		tt.SetPreferences(ui.Preferences{ReduceMotion: true, ReduceTransparency: true})
+		tt := ui.NewTesterWith(func(c *ui.Context) { a.applyLook(c); a.workbenchView(c, a.look.dark) }, 2048, 1030, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
 		tt.SetScale(1.25)
-		tt.Frame()
 		tt.Frame()
 		for _, key := range []string{"chat-header-fill", "composer"} {
 			if got, _ := nodeMaterial(tt, key); got != "" {
@@ -163,6 +174,7 @@ func TestShellReduceTransparencyFallsBackToSolid(t *testing.T) {
 
 // 改面板材质马上生效并存进桌面设置；坏值不接受。
 func TestShellSetPanelMaterialPersists(t *testing.T) {
+	t.Parallel()
 	st := desksettings.New(hostFixture(t).DataDir)
 	a := shellApp()
 	a.desktop = st

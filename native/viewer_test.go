@@ -94,6 +94,7 @@ func approx(a, b, tol float32) bool { return float32(math.Abs(float64(a-b))) <= 
 
 // 四种图各打开一次：适应窗口的尺寸、居中、比例都对；比例数字写进日志
 func TestViewerFitToWindow(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		w, h int
@@ -132,6 +133,7 @@ func TestViewerFitToWindow(t *testing.T) {
 
 // 小图不放大，按原尺寸显示（2026-11-02 主人："大小是不是太大了"，原来放大 2 倍）
 func TestViewerSmallImageCap(t *testing.T) {
+	t.Parallel()
 	h := &viewHarness{imgs: vimgs([2]int{64, 64})}
 	tt := viewTester(h)
 	h.show(tt, 0)
@@ -142,6 +144,7 @@ func TestViewerSmallImageCap(t *testing.T) {
 
 // 窗口变小，适应窗口跟着走
 func TestViewerFitFollowsWindow(t *testing.T) {
+	t.Parallel()
 	h := &viewHarness{imgs: vimgs([2]int{1200, 900})}
 	tt := viewTester(h)
 	h.show(tt, 0)
@@ -157,6 +160,7 @@ func TestViewerFitFollowsWindow(t *testing.T) {
 
 // 关闭：点遮罩、Esc、右上角按钮都关；点图本身、点翻页按钮不关
 func TestViewerClose(t *testing.T) {
+	t.Parallel()
 	open := func(n int) (*viewHarness, *ui.Tester) {
 		sizes := make([][2]int, n)
 		for i := range sizes {
@@ -251,6 +255,7 @@ func TestViewerClose(t *testing.T) {
 func pointAt(r ui.Rect, x, y float32) (float32, float32) { return (x - r.X) / r.W, (y - r.Y) / r.H }
 
 func TestViewerWheelZoomKeepsPointUnderCursor(t *testing.T) {
+	t.Parallel()
 	h := &viewHarness{imgs: vimgs([2]int{1200, 900})}
 	tt := viewTester(h)
 	h.show(tt, 0)
@@ -298,6 +303,7 @@ func TestViewerWheelZoomKeepsPointUnderCursor(t *testing.T) {
 
 // 缩小以后回到适应窗口那一格，吸附成"适应窗口"（居中、跟着窗口走）
 func TestViewerZoomSnapsBackToFit(t *testing.T) {
+	t.Parallel()
 	h := &viewHarness{imgs: vimgs([2]int{1200, 900})}
 	tt := viewTester(h)
 	h.show(tt, 0)
@@ -317,6 +323,7 @@ func TestViewerZoomSnapsBackToFit(t *testing.T) {
 
 // 双击在适应窗口和原尺寸（一个像素一个 DIP）之间切，以点的位置为中心；再双击回来
 func TestViewerDoubleClickToggle(t *testing.T) {
+	t.Parallel()
 	h := &viewHarness{imgs: vimgs([2]int{2400, 1600})}
 	tt := viewTester(h)
 	h.show(tt, 0)
@@ -346,6 +353,7 @@ func TestViewerDoubleClickToggle(t *testing.T) {
 // 习惯性双击聊天里的缩略图：第一下松开才打开看大图，第二下按下落进看大图（引擎换了元素就从 1 重数连击，认不出这一串）。
 // 落在遮罩上松开不关；过了保护期以后看大图里自己的双击和点遮罩照旧
 func TestViewerDoubleClickFromThumbnail(t *testing.T) {
+	t.Parallel()
 	h := &viewHarness{imgs: vimgs([2]int{1200, 900}), thumb: true}
 	tt := viewTester(h)
 	th, ok := tt.Find("缩略图")
@@ -422,6 +430,7 @@ func TestViewerOpenGuard(t *testing.T) {
 
 // 放大以后按住拖动平移；拖过头停在边上；没放大时拖不动；拖动结束不算点遮罩
 func TestViewerDragPan(t *testing.T) {
+	t.Parallel()
 	h := &viewHarness{imgs: vimgs([2]int{2400, 1600})}
 	tt := viewTester(h)
 	h.show(tt, 0)
@@ -464,6 +473,7 @@ func TestViewerDragPan(t *testing.T) {
 
 // 键盘：+ − 以窗口中心缩放，0 回适应窗口；开着的时候不进页面上的输入框，关着的时候照常打字
 func TestViewerKeys(t *testing.T) {
+	t.Parallel()
 	h := &viewHarness{imgs: vimgs([2]int{1200, 900})}
 	tt := viewTester(h)
 	h.show(tt, 0)
@@ -497,6 +507,7 @@ func TestViewerKeys(t *testing.T) {
 }
 
 func TestViewerKeysNotWhenClosed(t *testing.T) {
+	t.Parallel()
 	h := &viewHarness{imgs: vimgs([2]int{1200, 900})}
 	tt := viewTester(h)
 	if err := tt.Click("输入框"); err != nil {
@@ -514,6 +525,7 @@ func TestViewerKeysNotWhenClosed(t *testing.T) {
 
 // 连着翻页：翻到另一张缩放状态重置成适应窗口
 func TestViewerTurnResetsZoom(t *testing.T) {
+	t.Parallel()
 	h := &viewHarness{imgs: vimgs([2]int{1200, 900}, [2]int{900, 1200})}
 	tt := viewTester(h)
 	h.show(tt, 0)
@@ -582,6 +594,7 @@ func TestViewImageNatural(t *testing.T) {
 
 // 画出来的像素跟着状态走：左右渐变的图（红通道 = 横向位置），缩放以后鼠标下面那个像素的红值不变
 func TestViewerWheelZoomRendersAnchored(t *testing.T) {
+	t.Parallel()
 	const iw, ih = 2400, 1600
 	img := image.NewRGBA(image.Rect(0, 0, iw, ih))
 	for y := 0; y < ih; y++ {

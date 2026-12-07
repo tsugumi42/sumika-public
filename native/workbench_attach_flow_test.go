@@ -13,6 +13,7 @@ import (
 
 // 只有图、没有字也能发：后台收到一块，文字空、带一张图附件；发完附件清空。
 func TestWorkbenchImageOnlyMessageSendsAndClears(t *testing.T) {
+	t.Parallel()
 	saved := filepath.Join(t.TempDir(), "存好的图.png")
 	f := &fakeInputs{savePath: saved}
 	r := newWbRig(t, f)
@@ -41,6 +42,7 @@ func TestWorkbenchImageOnlyMessageSendsAndClears(t *testing.T) {
 
 // 粘贴普通文字不产生附件，也不调后台存图。
 func TestWorkbenchPasteTextAddsNoAttachment(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{savePath: "x"}
 	r := newWbRig(t, f)
 	if err := r.tt.Click("发一条消息"); err != nil {
@@ -56,6 +58,7 @@ func TestWorkbenchPasteTextAddsNoAttachment(t *testing.T) {
 
 // 引用卡、卡上的图、普通块的图一起发：分块顺序不变，图在各自的块里，后台收到的就是这个样子。
 func TestWorkbenchQuoteCardAndImagesGoOutTogether(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	dir := t.TempDir()
@@ -90,6 +93,7 @@ func TestWorkbenchQuoteCardAndImagesGoOutTogether(t *testing.T) {
 
 // 拖进 17 张图：第 17 张被拒，输入区上方说明，已挂的 16 张不受影响；删掉一张后又能加。
 func TestWorkbenchDropBeyondSixteenImagesShowsNotice(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	dir := t.TempDir()
@@ -120,6 +124,7 @@ func TestWorkbenchDropBeyondSixteenImagesShowsNotice(t *testing.T) {
 
 // 两个以上附件时点"全部移除"：只清这一块。
 func TestWorkbenchClearAllAttachments(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	dir := t.TempDir()

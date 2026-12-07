@@ -124,6 +124,7 @@ func (e *markEnv) until(t *testing.T, what string, cond func() bool) {
 
 // 前台、滚在最新一条、有未读：标到界面上最新一条的时间；之后画再多帧也不重复标
 func TestMarkReadFrontAtEnd(t *testing.T) {
+	t.Parallel()
 	e := newMarkEnv(t, 60, 5)
 	e.front()
 	e.r.wait(t, 1)
@@ -155,6 +156,7 @@ func TestMarkReadFrontAtEnd(t *testing.T) {
 
 // 前台但滚在中间看旧消息：不算读到最新，不标；滚回最新一条才标
 func TestMarkReadFrontScrolledUp(t *testing.T) {
+	t.Parallel()
 	e := newMarkEnv(t, 60, 5) // 窗口在后台，先摆好位置
 	e.a.list.ScrollTo(10, ui.Start)
 	e.settle()
@@ -177,6 +179,7 @@ func TestMarkReadFrontScrolledUp(t *testing.T) {
 
 // 窗口在后台：滚在最新一条也不标；回到前台才标
 func TestMarkReadBackground(t *testing.T) {
+	t.Parallel()
 	e := newMarkEnv(t, 60, 5)
 	for range 4 {
 		e.settle()
@@ -195,6 +198,7 @@ func TestMarkReadBackground(t *testing.T) {
 
 // archive：后台说不标（ErrReadMarkUnsupported）。问一次就记住，之后不再问、不记日志、不显示什么
 func TestMarkReadArchive(t *testing.T) {
+	t.Parallel()
 	e := newMarkEnv(t, 60, 5)
 	e.r.mu.Lock()
 	e.r.err = api.ErrReadMarkUnsupported
@@ -224,6 +228,7 @@ func TestMarkReadArchive(t *testing.T) {
 
 // 数据源根本没有 ReadMarker（演示、测试里的假实现）：不问、不崩
 func TestMarkReadReaderWithoutMarker(t *testing.T) {
+	t.Parallel()
 	e := newMarkEnv(t, 60, 5)
 	e.a.reader = demoReader{}
 	e.front()
@@ -237,6 +242,7 @@ func TestMarkReadReaderWithoutMarker(t *testing.T) {
 
 // 写失败：只记一行日志，不崩、不弹、同一个时间点不每帧重试；下一条新消息再试
 func TestMarkReadFailureLogsOnce(t *testing.T) {
+	t.Parallel()
 	e := newMarkEnv(t, 60, 5)
 	e.r.mu.Lock()
 	e.r.err = errors.New("磁盘满了")
@@ -263,6 +269,7 @@ func TestMarkReadFailureLogsOnce(t *testing.T) {
 
 // 没有未读不标（不白写库）；本地会话没有已读记录也不标
 func TestMarkReadSkipsWhenNothingToMark(t *testing.T) {
+	t.Parallel()
 	e := newMarkEnv(t, 60, 0)
 	e.front()
 	for range 4 {
@@ -290,6 +297,7 @@ func TestMarkReadSkipsWhenNothingToMark(t *testing.T) {
 
 // 标的活在路上时换了会话：旧会话的结果回来不能写进新会话的状态
 func TestMarkReadSwitchWhileInFlight(t *testing.T) {
+	t.Parallel()
 	e := newMarkEnv(t, 60, 5)
 	e.r.hold = make(chan struct{})
 	e.front()

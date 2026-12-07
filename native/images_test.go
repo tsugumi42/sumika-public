@@ -390,6 +390,7 @@ func TestDecodeConcurrencyCap(t *testing.T) {
 
 // 窗口关了：还在路上的取图不再回界面线程，goroutine 都退出
 func TestImageCloseWindow(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{})
 	n := &imgNet{orig: map[string][2]int{"h": {100, 50}}, gate: make(chan struct{}),
 		onFetch: sync.OnceFunc(func() { close(started) })}
@@ -443,6 +444,7 @@ func TestStaleLandingIgnored(t *testing.T) {
 
 // 模拟数据整页渲染一遍：走真的 mockImageBytes → decodeStatic，不 panic，图能到
 func TestMockImagesRender(t *testing.T) {
+	t.Parallel()
 	p, err := demoReader{}.ReadMessages(context.Background(), api.ConversationRequest{Key: demoKey("qq:group:1001"), Limit: 120}, "")
 	if err != nil {
 		t.Fatal(err)

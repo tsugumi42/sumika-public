@@ -9,6 +9,7 @@ import (
 // 会话行右键：只接已有的“标为已读”。有未读时可点，没未读、不标已读的数据源时变灰写原因，
 // 不是 QQ 会话或数据源根本没有 ReadMarker 时没有菜单。
 func TestConvRowMenuMarkRead(t *testing.T) {
+	t.Parallel()
 	e := newMarkEnv(t, 5, 3)
 	e.a.convs[0].Last = lastLine{Text: "最后一句", CreatedAt: 424242}
 
@@ -47,6 +48,7 @@ func TestConvRowMenuMarkRead(t *testing.T) {
 
 // 数据源说不标（archive）：手动标也只记 off，不崩、不记日志。
 func TestMarkReadNowUnsupportedTurnsOff(t *testing.T) {
+	t.Parallel()
 	e := newMarkEnv(t, 5, 3)
 	e.a.convs[0].Last = lastLine{Text: "最后一句", CreatedAt: 1000}
 	e.r.mu.Lock()
@@ -62,8 +64,9 @@ func TestMarkReadNowUnsupportedTurnsOff(t *testing.T) {
 
 // 整条路径：新界面 QQ 列表里右键一行 → 菜单里点“标为已读” → 后台收到这个会话。
 func TestWorkbenchRowContextMenuMarksRead(t *testing.T) {
+	t.Parallel()
 	r := &markReader{got: make(chan struct{}, 8)}
-	a := shellApp()
+	a := shellAppFlat()
 	a.demoMode = false
 	a.rail, a.reader = 1, r
 	a.convs[0].Last = lastLine{Text: "在吗", CreatedAt: 777000}

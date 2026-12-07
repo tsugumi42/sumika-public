@@ -129,6 +129,115 @@ func settingApprovalUI(t *testing.T, reason, finalText string) *localUIHarness {
 	}, 0)
 }
 
+type localUITplFile struct {
+	rel  string
+	data []byte
+}
+
+var (
+	localUITplOnce  sync.Once
+	localUITplFiles []localUITplFile
+)
+
+var (
+	localUIAllChars   = []string{"char00", "char01", "char02", "char03", "char04", "char05", "char06", "char07", "char08", "char09"}
+	localUISmallChars = []string{"char00", "char01", "char05"}
+)
+
+func writeLocalUIFixtureFiles(data string, chars []string) error {
+	// freeApi 探测关掉：它用自己的 HTTP 客户端，不走下面的 DialContext，开着会真连外网（2026-11-12 代理反复跑时撞上）
+	cfg := "embed:\n  enabled: false\nfreeApi:\n  probe:\n    enabled: false\nqq:\n  accounts:\n    - id: '100'\n      character: char00\n      token: invented-token\n      url: ws://127.0.0.1:1\ncharacters:\n"
+	for _, id := range chars {
+		dir := filepath.Join(data, "characters", id, "card")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+		for name, text := range map[string]string{"character.yml": "name: 编造角色" + id + "\n", "character.md": "## 身份\n测试用角色。\n## 行为\n回答主人的话。\n## 表达\n简短。\n"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0600); err != nil {
+				return err
+			}
+		}
+		cfg += "  " + id + ":\n    model: test/local\n"
+	}
+	if err := os.MkdirAll(filepath.Join(data, "config"), 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(data, "config", "sumika.yml"), []byte(cfg), 0600)
+}
+
+// localUIDBTemplate 在测试进程内只建一次空库模板（聊天库、追踪库与 10 个角色空记忆库），
+// 后续各测试拷贝干净空库到自己的临时目录，跳过重复建库与 55 份 goose 迁移；模板准备失败时退回各自建库。
+func localUIDBTemplate(root string) []localUITplFile {
+	localUITplOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "sumika-localui-tpl-*")
+		if err != nil {
+			return
+		}
+		defer os.RemoveAll(dir)
+		if err := writeLocalUIFixtureFiles(dir, localUIAllChars); err != nil {
+			return
+		}
+		p, err := paths.Init(dir)
+		if err != nil {
+			return
+		}
+		set, err := store.OpenGo(p, "local", "qq")
+		if err != nil {
+			return
+		}
+		set.Close()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[{"id":"test/local","context_length":100000}]}`))
+		}))
+		defer srv.Close()
+		b, err := backend.Open(context.Background(), backend.Options{
+			Root: root, DataDir: dir, Mode: backend.Receive, Account: "100",
+			LLM: llm.New(llm.Magpie(srv.URL)), Logf: func(string, ...any) {},
+			DialContext: func(context.Context, string, string) (net.Conn, error) {
+				return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+			},
+		})
+		if err != nil {
+			return
+		}
+		b.Close()
+		goDir := filepath.Join(dir, "go")
+		var files []localUITplFile
+		clean := true
+		_ = filepath.WalkDir(goDir, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			for _, suf := range []string{"-wal", "-shm", "-journal"} {
+				if strings.HasSuffix(path, suf) {
+					clean = false
+					return nil
+				}
+			}
+			if !strings.HasSuffix(path, ".db") {
+				return nil
+			}
+			raw, rerr := os.ReadFile(path)
+			if rerr != nil || len(raw) == 0 {
+				clean = false
+				return nil
+			}
+			rel, rerr := filepath.Rel(dir, path)
+			if rerr != nil {
+				clean = false
+				return nil
+			}
+			files = append(files, localUITplFile{rel: rel, data: raw})
+			return nil
+		})
+		if clean && len(files) > 0 {
+			localUITplFiles = files
+		}
+	})
+	return localUITplFiles
+}
+
 func newLocalUIWithHandler(t *testing.T, handler http.HandlerFunc, requests func() []string, history int) *localUIHarness {
 	t.Helper()
 	root, err := config.FindRoot(".")
@@ -141,53 +250,64 @@ func newLocalUIWithHandler(t *testing.T, handler http.HandlerFunc, requests func
 		t.Fatal(err)
 	}
 	workdir := t.TempDir()
-	// freeApi 探测关掉：它用自己的 HTTP 客户端，不走下面的 DialContext，开着会真连外网（2026-11-12 代理反复跑时撞上）
-	cfg := "embed:\n  enabled: false\nfreeApi:\n  probe:\n    enabled: false\nqq:\n  accounts:\n    - id: '100'\n      character: char00\n      token: invented-token\n      url: ws://127.0.0.1:1\ncharacters:\n"
-	for i := range 10 {
-		id := fmt.Sprintf("char%02d", i)
-		dir := filepath.Join(data, "characters", id, "card")
-		if err := os.MkdirAll(dir, 0700); err != nil {
+	chars := localUISmallChars
+	if history > 0 {
+		chars = localUIAllChars
+	}
+	wantChar := make(map[string]bool, len(chars))
+	for _, id := range chars {
+		wantChar[id] = true
+	}
+	if err := writeLocalUIFixtureFiles(data, chars); err != nil {
+		t.Fatal(err)
+	}
+	tpl := localUIDBTemplate(root)
+	charPrefix := filepath.Join("go", "characters") + string(filepath.Separator)
+	for _, f := range tpl {
+		if rest, ok := strings.CutPrefix(f.rel, charPrefix); ok {
+			id, _, _ := strings.Cut(rest, string(filepath.Separator))
+			if !wantChar[id] {
+				continue
+			}
+		}
+		dst := filepath.Join(data, f.rel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
 			t.Fatal(err)
 		}
-		for name, text := range map[string]string{"character.yml": "name: 编造角色" + id + "\n", "character.md": "## 身份\n测试用角色。\n## 行为\n回答主人的话。\n## 表达\n简短。\n"} {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0600); err != nil {
+		if err := os.WriteFile(dst, f.data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if history > 0 || len(tpl) == 0 {
+		set, err := store.OpenGo(p, "local", "qq")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if history > 0 {
+			st, _ := set.For("console")
+			tx, err := st.Events.Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 一条语句插一批：逐行 Exec 时每行都要开语句子事务，一万行花 8 秒，是这个夹具的大头
+			const batch = 500
+			for from := 0; from < history; from += batch {
+				n := min(batch, history-from)
+				rows := strings.TrimSuffix(strings.Repeat("(?,'console','console:char00','owner','owner','message',?,'owner',?),", n), ",")
+				args := make([]any, 0, 3*n)
+				for i := from; i < from+n; i++ {
+					args = append(args, fmt.Sprintf("history-%d", i), fmt.Sprintf("编的历史 %d", i), int64(1000+i))
+				}
+				if _, err := tx.Exec(`INSERT INTO events(id,channel,conversation,actor_kind,actor_id,kind,text,origin,created_at) VALUES `+rows, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tx.Commit(); err != nil {
 				t.Fatal(err)
 			}
 		}
-		cfg += "  " + id + ":\n    model: test/local\n"
+		set.Close()
 	}
-	if err := os.MkdirAll(filepath.Join(data, "config"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(data, "config", "sumika.yml"), []byte(cfg), 0600); err != nil {
-		t.Fatal(err)
-	}
-	set, err := store.OpenGo(p, "local", "qq")
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, _ := set.For("console")
-	tx, err := st.Events.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 一条语句插一批：逐行 Exec 时每行都要开语句子事务，一万行花 8 秒，是这个夹具的大头
-	const batch = 500
-	for from := 0; from < history; from += batch {
-		n := min(batch, history-from)
-		rows := strings.TrimSuffix(strings.Repeat("(?,'console','console:char00','owner','owner','message',?,'owner',?),", n), ",")
-		args := make([]any, 0, 3*n)
-		for i := from; i < from+n; i++ {
-			args = append(args, fmt.Sprintf("history-%d", i), fmt.Sprintf("编的历史 %d", i), int64(1000+i))
-		}
-		if _, err := tx.Exec(`INSERT INTO events(id,channel,conversation,actor_kind,actor_id,kind,text,origin,created_at) VALUES `+rows, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	set.Close()
 	// 后台自己的协程（例如免费接口探测）可能在测试结束后才吐最后一行日志，直接传 t.Logf 会 panic 整个进程；
 	// 清理开始时先关掉出口，晚到的日志丢弃（后台没等干净的问题记在交回里，不在测试里掩盖行为，只防日志把进程带崩）
 	var logMu sync.Mutex
@@ -210,12 +330,14 @@ func newLocalUIWithHandler(t *testing.T, handler http.HandlerFunc, requests func
 	d := b.Desktop()
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &app{ctx: ctx, started: time.Now(), host: hostState{Mode: backend.Receive}}
+	if os.Getenv("SUMIKA_SHOT_DIR") == "" && os.Getenv("WHISPER_SHOT") == "" {
+		setFlatSurface(a)
+	}
 	q := &uiQueue{}
 	a.postFn = q.post
 	a.attach(&d.Reader)
-	tt := ui.NewTester(a.view, 2048, 1030)
+	tt := ui.NewTesterWith(a.view, 2048, 1030, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.SetScale(1.25)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	h := &localUIHarness{a: a, q: q, tt: tt, workdir: workdir, dataDir: data, requests: requests}
 	t.Cleanup(func() {
 		logMu.Lock()
@@ -238,8 +360,12 @@ func (h *localUIHarness) until(t *testing.T, what string, ready func() bool) {
 	var framed time.Time
 	for time.Now().Before(deadline) {
 		posted := h.q.drain()
-		// 没有新活、刚画过的就不再画：一帧要光栅化整个窗口，原来每毫秒画一帧，等后台时全花在重画不变的画面上
-		if posted > 0 || time.Since(framed) > 50*time.Millisecond {
+		// 没有新活且无待动画帧时降低空等重画频率：一帧要光栅化整个窗口，原 50ms 间隔在等待停止宽限期间会白画近百帧。
+		idleGap := 250 * time.Millisecond
+		if h.tt.FramePending() {
+			idleGap = 50 * time.Millisecond
+		}
+		if posted > 0 || framed.IsZero() || time.Since(framed) > idleGap {
 			frameStarted := time.Now()
 			h.tt.Frame()
 			framed = time.Now()
@@ -257,17 +383,16 @@ func (h *localUIHarness) click(t *testing.T, label string) {
 	if err := h.tt.Click(label); err != nil {
 		t.Fatalf("点 %s：%v；%v", label, err, h.tt.Texts())
 	}
-	h.tt.Frame()
 }
 func (h *localUIHarness) send(t *testing.T, text string) {
 	t.Helper()
 	h.click(t, "发一条消息")
 	h.tt.Type(text)
 	h.tt.Key(0, ui.KeyEnter)
-	h.tt.Frame()
 }
 
 func TestLocalChatUIStreamsStopsAndSwitches(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	// 10000 条历史超过硬门槛：回复前先用活实例压缩（P2-1 起本地私聊从起点读），摘要合格再照常流式回复
 	const summary = "## 聊了什么\n主人翻了一遍编的历史 0 到 9999，最后说了一句编的输入。\n## 答应过的事\n没有答应过什么。\n## 主人的状态和心情\n像在整理旧记录，语气平常。\n## 还没聊完的事\n等主人接着往下说。"
@@ -351,8 +476,11 @@ func TestLocalChatUIStreamsStopsAndSwitches(t *testing.T) {
 }
 
 func TestLocalChatUIApprovalExecutesOnlyAfterClick(t *testing.T) {
+	t.Parallel()
 	for _, choice := range []string{"deny", "approve", "stop"} {
+		choice := choice
 		t.Run(choice, func(t *testing.T) {
+			t.Parallel()
 			allow := choice == "approve"
 			h := settingApprovalUI(t, "界面确认卡测试修改", "审批处理完成")
 			cfgPath := filepath.Join(h.dataDir, "config", "sumika.yml")
@@ -417,6 +545,7 @@ func (d *delayedLocalSend) StopLocal(ctx context.Context, key api.ConversationKe
 }
 
 func TestLocalChatUIStopBeforeSendWorker(t *testing.T) {
+	t.Parallel()
 	h := newLocalUI(t, llmtest.Script{Reply: llmtest.Text("不该生成")}, nil, 0)
 	original := h.a.reader
 	delayed := &delayedLocalSend{Reader: original, LocalChat: original.(api.LocalChat), entered: make(chan struct{}), release: make(chan struct{}), stopped: make(chan struct{})}

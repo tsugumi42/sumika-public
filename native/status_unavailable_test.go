@@ -8,6 +8,7 @@ import (
 
 // 状态页：有平台库没打开时多一行写明平台和原因；没有时不出这一行。
 func TestStatusBodyShowsUnavailablePlatforms(t *testing.T) {
+	t.Parallel()
 	a := &app{postFn: func(fn func()) { fn() }}
 	sh := newShell(a, backend.Options{}, false)
 	sh.host = newHost(sh.opt, func(hostState) {})

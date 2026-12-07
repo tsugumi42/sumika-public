@@ -27,6 +27,7 @@ func (scaleWhisperReader) SendWhisper(context.Context, api.ConversationKey, []ap
 // 十个角色的本地群、一万条消息（ADR-056）：悄悄话入口打开时元素数不涨（菜单、对象表只在打开时算）；
 // 进多选每行只多一个点击层和勾选圈，行高不变、锚点不跳；记录帧耗时 P95。
 func TestWhisperScaleTenCharactersTenThousand(t *testing.T) {
+	t.Parallel()
 	// 合并前的快测用 2000 条（锚点放在正中），整套里跑一万条（ADR-056 的规模数）
 	n := 10000
 	if testing.Short() {
@@ -58,17 +59,17 @@ func TestWhisperScaleTenCharactersTenThousand(t *testing.T) {
 	}
 	a := &app{sel: key.Conversation, group: true, title: "编造的十人群", msgs: msgs, chars: chars, keys: map[string]api.ConversationKey{key.Conversation: key},
 		reader: scaleWhisperReader{}, host: hostState{Mode: "receive"}}
+	setFlatSurface(a)
 	a.homes = []conv{{Key: key, Kind: "home", Title: "编造的十人群", Observers: ids}}
 	a.list = a.newList()
 	if !a.canWhisper() || len(a.whisperTargets("m1")) != 10 {
 		t.Fatalf("规模夹具没打开悄悄话：%v %d", a.canWhisper(), len(a.whisperTargets("m1")))
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func(c *ui.Context) {
 		a.applyLook(c)
 		a.workbenchChat(c)
-	}, 2048, 1030)
+	}, 2048, 1030, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.SetScale(1.25)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	a.list.ScrollTo(mid, ui.Start)
 	tt.Frame()

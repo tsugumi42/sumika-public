@@ -24,6 +24,7 @@ func (r *forwardUIReader) ReadForward(_ context.Context, req api.ForwardRequest)
 
 // 新界面的合并转发在右栏：不是模态窗，聊天和窗口按钮都还在；嵌套能返回；看完右栏恢复原样。
 func TestWorkbenchForwardInSide(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 11, 9, 8, 0, 0, 0, time.Local).UnixMilli()
 	r := &forwardUIReader{views: map[string]api.ForwardView{
 		"outer": {ID: "outer", State: "ready", Nodes: []api.ForwardNode{
@@ -33,8 +34,12 @@ func TestWorkbenchForwardInSide(t *testing.T) {
 		"inner": {ID: "inner", State: "ready", Nodes: []api.ForwardNode{{UID: "200", Name: "编的乙", At: t0, Segments: []api.DisplaySegment{{Kind: "text", Text: "编的里层"}}}}},
 	}}
 	q := &uiQueue{}
-	a := shellApp()
-	a.reader, a.postFn = r, q.post
+	a := shellAppFlat()
+	if os.Getenv("LOOK_SHOT") != "" {
+		a = shellApp()
+	}
+	a.reader = r
+	q.bind(a)
 	t.Cleanup(a.stopForward)
 	a.winControls = &winshell.WindowControls{Minimize: func() {}, Toggle: func() {}, Close: func() {}}
 	tt := shellTester(a, 2048, 1030)
@@ -113,6 +118,7 @@ func TestWorkbenchForwardInSide(t *testing.T) {
 
 // 放不下三栏时合并转发在浮动右栏里：聊天区还在、嵌套能返回；Esc 先退一层、最外层再关；关掉后右栏恢复。
 func TestWorkbenchForwardInFloatSide(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 11, 9, 8, 0, 0, 0, time.Local).UnixMilli()
 	r := &forwardUIReader{views: map[string]api.ForwardView{
 		"outer": {ID: "outer", State: "ready", Nodes: []api.ForwardNode{
@@ -122,8 +128,9 @@ func TestWorkbenchForwardInFloatSide(t *testing.T) {
 		"inner": {ID: "inner", State: "ready", Nodes: []api.ForwardNode{{UID: "200", Name: "编的乙", At: t0, Segments: []api.DisplaySegment{{Kind: "text", Text: "编的里层"}}}}},
 	}}
 	q := &uiQueue{}
-	a := shellApp()
-	a.reader, a.postFn = r, q.post
+	a := shellAppFlat()
+	a.reader = r
+	q.bind(a)
 	t.Cleanup(a.stopForward)
 	a.winControls = &winshell.WindowControls{Minimize: func() {}, Toggle: func() {}, Close: func() {}}
 	tt := shellTester(a, 900, 900)

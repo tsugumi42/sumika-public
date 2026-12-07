@@ -137,13 +137,13 @@ func newLiveRig(t *testing.T, f *liveFake) *wbRig {
 	t.Cleanup(cancel)
 	key := api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: "console:char00"}
 	a := &app{ctx: ctx, viewCtx: ctx, sel: key.Conversation, keys: map[string]api.ConversationKey{key.Conversation: key}, reader: f}
+	setFlatSurface(a)
 	a.msgs = []*msg{{id: "m1", who: "编造角色", isChar: true, actor: "char00", at: 1000, text: "第一句。", blocks: segview.TextBlocks("第一句。")}}
 	a.list = a.newList()
 	q := &uiQueue{}
 	a.postFn = q.post
-	tt := ui.NewTester(func(c *ui.Context) { a.workbenchChat(c) }, 900, 700)
+	tt := ui.NewTesterWith(func(c *ui.Context) { a.workbenchChat(c) }, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.SetScale(1.25)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	return &wbRig{a: a, q: q, tt: tt, key: key, p: a.composerOf(key.Conversation)}
 }
@@ -167,6 +167,7 @@ func composerRect(t *testing.T, r *wbRig) ui.Rect {
 }
 
 func TestSteerOnEnterWhileBusyKeepsLayoutAndFocus(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	st := r.beginT(t, f, "先写个排序")
@@ -218,6 +219,7 @@ func (r *wbRig) beginT(t *testing.T, f *liveFake, text string) *localRun {
 }
 
 func TestQueueOnAltEnterShowsRowAndWithdraws(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	st := r.beginT(t, f, "第一件事")
@@ -251,6 +253,7 @@ func TestQueueOnAltEnterShowsRowAndWithdraws(t *testing.T) {
 }
 
 func TestWithdrawTooLateIsSaidAndRowStays(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{withdrawErr: turn.ErrInputNotPending}
 	r := newLiveRig(t, f)
 	st := r.beginT(t, f, "第一件事")
@@ -272,6 +275,7 @@ func TestWithdrawTooLateIsSaidAndRowStays(t *testing.T) {
 }
 
 func TestQueuedRunStartsAfterCurrentEndsAndStopClearsQueue(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	st := r.beginT(t, f, "第一件事")
@@ -309,6 +313,7 @@ func TestQueuedRunStartsAfterCurrentEndsAndStopClearsQueue(t *testing.T) {
 }
 
 func TestLiveSendIgnoredWhenNotRunningOrStopping(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	r.p.Main.Text = "闲着的时候"
@@ -329,6 +334,7 @@ func TestLiveSendIgnoredWhenNotRunningOrStopping(t *testing.T) {
 }
 
 func TestHeldInputsShownReleasedAndDropped(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{held: []api.HeldInput{
 		{Key: api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: "console:char00"}, InputID: "h1", Text: "第一句没处理的"},
 		{Key: api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: "console:char00"}, InputID: "h2", Text: "第二句没处理的"},
@@ -364,6 +370,7 @@ func TestHeldInputsShownReleasedAndDropped(t *testing.T) {
 }
 
 func TestHeldReleaseAttachesRunAndDiscardKeepsMessages(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	k := r.key
@@ -399,6 +406,7 @@ func TestHeldReleaseAttachesRunAndDiscardKeepsMessages(t *testing.T) {
 }
 
 func TestBackgroundConversationShowsHeldCount(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	r.a.heldBy = map[string][]api.HeldInput{"console:other": {{InputID: "h1"}, {InputID: "h2"}}}
@@ -479,6 +487,7 @@ func TestUserFailExplainsKernelFault(t *testing.T) {
 }
 
 func TestRunErrorShownWithFoldedDetail(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	st := r.beginT(t, f, "你好")
@@ -507,6 +516,7 @@ func TestRunErrorShownWithFoldedDetail(t *testing.T) {
 }
 
 func TestSendingNewMessageClearsOldFailure(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	st := r.a.localRun(r.key.Conversation)

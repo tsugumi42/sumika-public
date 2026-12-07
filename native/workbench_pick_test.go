@@ -21,6 +21,7 @@ func TestPickLimitMatchesInputParts(t *testing.T) {
 // 多选：右键"多选"进入，输入区换成操作条；点别的消息切换；复制按"名字 时:分"加正文、条间空一行；
 // 引用 ▸ 给每条可引用的加一张卡（按时间先后、对象相同），撤回的跳过并说跳过了几条，然后退出；Esc 退出；切会话退出。
 func TestWhisperMultiSelect(t *testing.T) {
+	t.Parallel()
 	h, w, g := whisperGroup(t)
 	var others []*msg
 	h.until(t, "两位都回了", func() bool {
@@ -72,11 +73,11 @@ func TestWhisperMultiSelect(t *testing.T) {
 	if h.a.picking() {
 		t.Fatal("复制后退出多选")
 	}
-	// 再选三条，其中一条标成撤回：引用时跳过它
+	// 再选三条，其中一条标成撤回：引用时跳过它（从当前 h.a.msgs 按 id 取指针，避免订阅快照更新后改到旧对象）
 	first := h.a.msgs[slices.IndexFunc(h.a.msgs, func(m *msg) bool { return m.text == "群里编的一句话" })].id
 	h.a.pick.Start(g.Conversation, first)
 	h.a.pick.IDs = append(h.a.pick.IDs, others[0].id, others[1].id)
-	others[1].recalled = true
+	h.a.msgs[slices.IndexFunc(h.a.msgs, func(m *msg) bool { return m.id == others[1].id })].recalled = true
 	h.tt.Frame()
 	if !h.tt.HasText("其中 1 条没有文字或已撤回，引用时跳过") {
 		t.Fatalf("操作条应提示跳过：%v", h.tt.Texts())

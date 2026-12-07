@@ -12,7 +12,7 @@ import { isAbsolute, join, win32 } from 'node:path'
 
 // 只分慢包（2026-11-09 不挤时量的串行耗时：根包 140 秒、memory 90 秒、turn 65 秒）；别的包不值得。
 // app 2026-11-12 改成包内 t.Parallel 后单进程 42～46 秒，再分进程没有额外收益（实测 52 秒），从名单里拿掉
-const SHARDED_BINARY = /(^|[\\/])sumika-native\.test(\.exe)?$/   // 根包：界面测试没法包内并行（mygo#1722）；turn、memory 2026-11-12 包内并行后不分了
+const SHARDED_BINARY = /(^|[\\/])sumika-native\.test(\.exe)?$/   // 根包：用例体量大且含重界面测试，按耗时分进程并行；包内非共享状态用例亦已启用 t.Parallel()（mygo#1722 已在 mygo@v0.11.1 修复）
 
 /** 这次要不要分：是最慢的那几个包、没有自己指定范围、份数大于 1。 */
 export function shouldShard(binary: string, args: string[], shards: number) {

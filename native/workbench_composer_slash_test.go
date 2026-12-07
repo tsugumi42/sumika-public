@@ -35,6 +35,7 @@ func newSlashRig(t *testing.T) (*wbRig, *fakeInputs) {
 }
 
 func TestWorkbenchSlashListUsesBackendCommandsAndEnterDoesNotSend(t *testing.T) {
+	t.Parallel()
 	r, f := newSlashRig(t)
 	r.tt.Type("/")
 	r.settle()
@@ -56,6 +57,7 @@ func TestWorkbenchSlashListUsesBackendCommandsAndEnterDoesNotSend(t *testing.T) 
 }
 
 func TestWorkbenchSlashListHiddenWithoutBackendList(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{} // 没有 SlashLister：旧后台、只看历史
 	r := newWbRig(t, f)
 	if err := r.tt.Click("发一条消息"); err != nil {
@@ -69,6 +71,7 @@ func TestWorkbenchSlashListHiddenWithoutBackendList(t *testing.T) {
 }
 
 func TestWorkbenchFoldedPasteIsSentInTheTextAndNotAsAttachment(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	long := strings.Repeat("编造的长文。", 600) // 3600 字
@@ -96,6 +99,7 @@ func TestWorkbenchFoldedPasteIsSentInTheTextAndNotAsAttachment(t *testing.T) {
 }
 
 func TestWorkbenchFoldedPasteOnlySendsWithoutTyping(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	long := strings.Repeat("x", chatui.FoldPasteRunes+1)
@@ -127,6 +131,7 @@ func (g groupSpy) SendLocalGroup(_ context.Context, req api.LocalGroupSend) erro
 func (g groupSpy) StopLocalGroup(context.Context, api.ConversationKey) error { return nil }
 
 func TestWorkbenchFoldedPasteInGroupIsInTheText(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	spy := groupSpy{f, make(chan string, 1)}
@@ -157,6 +162,7 @@ func localRecvString(t *testing.T, ch <-chan string) string {
 }
 
 func TestWorkbenchPasteOutsideInputFoldsToo(t *testing.T) {
+	t.Parallel()
 	r := newKeysRig(t, false)
 	long := strings.Repeat("z", chatui.FoldPasteRunes+1)
 	r.tt.SetClipboard(long)
@@ -174,14 +180,14 @@ func TestWorkbenchPasteOutsideInputFoldsToo(t *testing.T) {
 }
 
 func TestWorkbenchPasteViewShowsFullTextInDialog(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
-	r.tt = ui.NewTester(func(c *ui.Context) {
+	r.tt = ui.NewTesterWith(func(c *ui.Context) {
 		r.a.workbenchChat(c)
 		r.a.wbPasteDialog(c, r.a.wbKit(r.a.look.dark, c.Theme().Font))
-	}, 900, 700)
+	}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	r.tt.SetScale(1.25)
-	r.tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	long := "开头标记" + strings.Repeat("甲", chatui.FoldPasteRunes) + "结尾标记"
 	r.p.PasteText(nil, long)
 	r.settle()
@@ -206,6 +212,7 @@ func TestWorkbenchPasteViewShowsFullTextInDialog(t *testing.T) {
 
 // 本地群聊折叠的药丸也要能点开看全文（回归：OnOpenText 曾只在私聊里接上）。
 func TestWorkbenchFoldedPasteInGroupCanBeOpened(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	spy := groupSpy{f, make(chan string, 1)}
@@ -227,6 +234,7 @@ func TestWorkbenchFoldedPasteInGroupCanBeOpened(t *testing.T) {
 
 // 待发气泡和 ↑ 回忆历史只带占位，不带粘贴全文（回归：曾把全文塞回输入框，绕过折叠）。
 func TestWorkbenchFoldedPasteStaysOutOfPendingBubbleAndRecall(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	long := strings.Repeat("丙", chatui.FoldPasteRunes+50)

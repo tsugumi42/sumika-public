@@ -138,6 +138,7 @@ func TestQuoteJumpStopsAfterPages(t *testing.T) {
 }
 
 func TestQuoteMentionNamesAcrossScenes(t *testing.T) {
+	t.Parallel()
 	for _, conv := range []string{"console:a", "home:room", "qq:private:10003:10004", "qq:group:10005"} {
 		t.Run(conv, func(t *testing.T) {
 			key := demoKey(conv)

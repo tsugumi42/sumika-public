@@ -112,7 +112,7 @@ func remindFixture(id int, text, source string, in time.Duration) api.ReminderIn
 // remindPageApp 是停在“设置 → 提醒”的新界面，编造的角色和提醒。
 func remindPageApp(t *testing.T, rs ...api.ReminderInfo) (*app, *ui.Tester, *fakeReminders, api.ConversationKey) {
 	t.Helper()
-	a := shellApp()
+	a := shellAppFlat()
 	a.rail = 4
 	f := newFakeReminders()
 	a.reader = f
@@ -130,6 +130,7 @@ func remindPageApp(t *testing.T, rs ...api.ReminderInfo) (*app, *ui.Tester, *fak
 
 // 提醒整合进“记忆与提醒”，定期任务整合进“工具与实验”；左栏里“记忆与提醒”排在“工具与实验”前面。
 func TestRemindersCategoryPlacedBeforeLoops(t *testing.T) {
+	t.Parallel()
 	a, tt, _, _ := remindPageApp(t)
 	if a.activeWorkbenchSettingsTab() != wbCatMemory {
 		t.Fatalf("页面状态：tab=%q", a.activeWorkbenchSettingsTab())
@@ -149,6 +150,7 @@ func TestRemindersCategoryPlacedBeforeLoops(t *testing.T) {
 }
 
 func TestRemindersPageEmptyState(t *testing.T) {
+	t.Parallel()
 	_, tt, _, _ := remindPageApp(t)
 	if !tt.HasText("还没有提醒") || !hasKey(tt, "remind-empty") || !hasKey(tt, "remind-new") {
 		t.Fatalf("空态不对：%q", tt.Texts())
@@ -157,6 +159,7 @@ func TestRemindersPageEmptyState(t *testing.T) {
 
 // 一行：内容、角色、下次时间、重复、发到哪、来源徽标；详情里有记录，新的在前。
 func TestRemindersPageRowAndDetail(t *testing.T) {
+	t.Parallel()
 	r := remindFixture(1, "晚上给编造的朋友回电话", "chat", 3*time.Hour)
 	r.RepeatText = "每天"
 	r.Repeat = api.ReminderRepeat{Unit: "day", Every: 1}
@@ -194,6 +197,7 @@ func TestRemindersPageRowAndDetail(t *testing.T) {
 
 // 暂停、继续、取消各自调对（会话、编号、参数对得上）；她建的和主人建的按钮一样。
 func TestRemindersPageActionsCallRightReminder(t *testing.T) {
+	t.Parallel()
 	paused := remindFixture(2, "已暂停的", "owner", 5*time.Hour)
 	paused.Status = "paused"
 	_, tt, f, _ := remindPageApp(t, remindFixture(1, "她建的这条", "chat", time.Hour), paused)
@@ -216,6 +220,7 @@ func TestRemindersPageActionsCallRightReminder(t *testing.T) {
 
 // 删除先确认：点删除只弹框，取消不调用，确认才调用。
 func TestRemindersPageDeleteNeedsConfirmation(t *testing.T) {
+	t.Parallel()
 	_, tt, f, _ := remindPageApp(t, remindFixture(3, "买编造的东西", "chat", time.Hour))
 	clickKey(t, tt, "remind-console:r1#3-remove")
 	if !tt.HasText("删除提醒") {
@@ -236,6 +241,7 @@ func TestRemindersPageDeleteNeedsConfirmation(t *testing.T) {
 
 // 结束的收在“已结束”下面，默认折叠；展开后只留详情和删除。
 func TestRemindersPageEndedFolded(t *testing.T) {
+	t.Parallel()
 	done := remindFixture(4, "早就响过的", "chat", -time.Hour)
 	done.Status, done.EndNote, done.EndedAt = "done", "响过了", time.Now().UnixMilli()
 	_, tt, _, _ := remindPageApp(t, remindFixture(1, "还没响的", "chat", time.Hour), done)
@@ -255,6 +261,7 @@ func TestRemindersPageEndedFolded(t *testing.T) {
 
 // 新建：填内容和时间、选每天，保存调 CreateReminder；框里错误不关框，成功才关。
 func TestRemindersEditorCreateAndError(t *testing.T) {
+	t.Parallel()
 	a, tt, f, _ := remindPageApp(t)
 	q := &uiQueue{}
 	a.postFn = q.post
@@ -295,6 +302,7 @@ func TestRemindersEditorCreateAndError(t *testing.T) {
 
 // 改：时间没动就不传（不把到点的秒数改掉）；改了才传；QQ 没开时勾选灰着并写原因。
 func TestRemindersEditorEditAndQQOff(t *testing.T) {
+	t.Parallel()
 	a, tt, f, _ := remindPageApp(t, remindFixture(1, "旧内容", "chat", 2*time.Hour))
 	q := &uiQueue{}
 	a.postFn = q.post
@@ -347,6 +355,7 @@ func TestRemindersRepeatChoices(t *testing.T) {
 
 // 提醒功能关着：新建灰着并写原因；没有后台入口时点动作有说明，不崩。
 func TestRemindersDisabledAndNoControl(t *testing.T) {
+	t.Parallel()
 	a, tt, f, _ := remindPageApp(t, remindFixture(1, "x", "chat", time.Hour))
 	f.setOpts(api.ReminderOptions{Enabled: false})
 	q := &uiQueue{}
@@ -365,6 +374,7 @@ func TestRemindersDisabledAndNoControl(t *testing.T) {
 
 // TestShotReminders 出组件区域图给人看（设 REMIND_SHOT 才出）：列表、编辑框、已结束展开，浅深各一套。
 func TestShotReminders(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("REMIND_SHOT")
 	if dir == "" {
 		t.Skip("设 REMIND_SHOT 才出图")
@@ -436,7 +446,8 @@ func TestShotReminders(t *testing.T) {
 
 // 后台卡住（ReminderOptions 一直不返回）时提醒页照样能画：以前构建里同步问，每帧都卡在这里（2026-11-12）
 func TestRemindersPageDoesNotBlockOnOptions(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.rail = 4
 	f := newFakeReminders()
 	f.hold = make(chan struct{})
@@ -480,6 +491,7 @@ func TestRemindersPageDoesNotBlockOnOptions(t *testing.T) {
 
 // 开没开 10 秒重问一次：后台那边改了，页面过一会儿跟上；换了后台旧结果作废
 func TestRemindersOptionsRefreshAndSourceChange(t *testing.T) {
+	t.Parallel()
 	a, tt, f, _ := remindPageApp(t)
 	q := &uiQueue{}
 	a.postFn = q.post

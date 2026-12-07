@@ -59,6 +59,9 @@ type shell struct {
 	// 桌面开关（autoreceive.go）：任何线程都能读；改的时候持 recvMu，文件和缓存一起换
 	settings     atomic.Pointer[desksettings.Store] // 数据目录定下来以后才有；演示数据、读不到配置时是 nil
 	autoRecv     atomic.Bool                        // "启动后自动接收 QQ" 的缓存，托盘菜单每次弹出读它，不在界面线程读文件
+	autoDelays   []time.Duration                    // 自动接收重试间隔；nil 用 autoReceiveDelays（测试里按实例设，不改包级变量）
+	quickSettle  time.Duration                      // receive start 不带 --wait 等待上限；0 用 quickSettle
+	uiCallLimit  time.Duration                      // 开机自启界面调用上限；0 用 uiCallLimit
 	recvMu       sync.Mutex
 	themeMu      sync.Mutex // 主题写盘按修订号串行，旧任务不能盖回新选择
 	themeWritten uint64

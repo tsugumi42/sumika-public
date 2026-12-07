@@ -77,6 +77,7 @@ func maxDelta(a, b ui.Rect, vertical bool) float32 {
 }
 
 func TestAssertNoLayoutShiftCatchesAShift(t *testing.T) {
+	t.Parallel()
 	moved := false
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Padding(10).Children(func() {
@@ -139,10 +140,14 @@ var _ = fmt.Sprint
 
 // 外观页：点分段、拨开关、选下拉的时候，下面各行一帧也不动。
 func TestShellAppearanceSwitchesDoNotShiftRows(t *testing.T) {
+	t.Parallel()
 	a := shellApp()
 	a.rail = 4
 	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.initLook()
+	a.workbench.shell.look = a.wbKit(false, "").S
+	a.workbench.shell.look.Wallpaper = false
+	a.workbench.shell.lookInit = true
 	tt := shellTester(a, 2048, 1030)
 	below := []string{"look-radius", "look-density", "look-neutral-row", "look-wallpaper-row", "look-material-row", "look-ligatures-row", "look-preview"}
 	for _, step := range []struct {
@@ -168,7 +173,8 @@ func TestShellAppearanceSwitchesDoNotShiftRows(t *testing.T) {
 
 // 设置分类之间切换：左栏、标题行一帧也不动。
 func TestShellSettingsCategorySwitchDoesNotShiftFrame(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.rail = 4
 	a.initLook()
 	tt := shellTester(a, 2048, 1030)
@@ -179,7 +185,8 @@ func TestShellSettingsCategorySwitchDoesNotShiftFrame(t *testing.T) {
 
 // 会话列表切私聊 / 群聊：导航、搜索行、分段本身、聊天标题栏一帧也不动。
 func TestShellConversationSegmentDoesNotShiftFrame(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	tt := shellTester(a, 2048, 1030)
 	stable := []string{"navigation", "search-row", "venues", "chat-header", "composer-frame"}
 	assertNoLayoutShift(t, tt, stable, func() { click(t, tt, "群聊") }, 15)

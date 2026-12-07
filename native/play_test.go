@@ -54,6 +54,7 @@ func animationEntry(t *testing.T, a *app, hash string) *imgEntry {
 
 // 贴纸按时间循环，读取一次原件；上传量对应实际解码帧，不能随控件尺寸重定时。
 func TestStickerAnimPlaysAndLoops(t *testing.T) {
+	t.Parallel()
 	gif3 := gifSample(t, 300, 300, threeColors, []int{10, 10, 10}, 0) // 每帧 100 毫秒
 	a, q, n := animSetup(t, map[string][]byte{"s": gif3}, imgMsg(false, "a", animJSON("s", 300, 300, true)))
 	tt := liveTester(900, 600, func(c *ui.Context) { a.workbenchChat(c) })
@@ -80,6 +81,7 @@ func TestStickerAnimPlaysAndLoops(t *testing.T) {
 
 // 只播一次的（没有 NETSCAPE 块）：播完停在末帧，视图不再要帧
 func TestAnimPlayOnceStopsAndStopsAsking(t *testing.T) {
+	t.Parallel()
 	g := gifSample(t, 64, 64, []colorN{cRed, cGreen}, []int{5, 5}, -1)
 	a, q, _ := animSetup(t, map[string][]byte{"s": g}, imgMsg(false, "a", animJSON("s", 64, 64, true)))
 	tt := liveTester(900, 600, func(c *ui.Context) { a.workbenchChat(c) })
@@ -99,6 +101,7 @@ func TestAnimPlayOnceStopsAndStopsAsking(t *testing.T) {
 
 // T-anim-3：减少动态效果只显示第一帧，视图不要帧
 func TestAnimReduceMotionShowsFirstFrame(t *testing.T) {
+	t.Parallel()
 	g := gifSample(t, 64, 64, threeColors, []int{5, 5, 5}, 0)
 	a, q, _ := animSetup(t, map[string][]byte{"s": g}, imgMsg(false, "a", animJSON("s", 64, 64, true)))
 	tt := testerOf(900, 600, func(c *ui.Context) { a.workbenchChat(c) }) // ReduceMotion 开着
@@ -116,6 +119,7 @@ func TestAnimReduceMotionShowsFirstFrame(t *testing.T) {
 
 // advance 的三种模式（离屏的行不推帧不排重画；播过又改成减少动态效果，回到第一帧）
 func TestAdvanceModes(t *testing.T) {
+	t.Parallel()
 	an := newAnimation([]*image.RGBA{rgbaOf(1), rgbaOf(2), rgbaOf(3)}, []int{100, 100, 100}, 0)
 	e := &imgEntry{state: imgOK, anim: an, bmp: ui.NewBitmap(an.frames[0])}
 	st := newImageStore(nil, nil)
@@ -149,6 +153,7 @@ func TestAdvanceModes(t *testing.T) {
 
 // T-offscreen：300 行，滚在底部，只有可见行取图、解码、推帧；顶上的动图所在行没构建，不取
 func TestOffscreenAnimNotFetchedNorPlayed(t *testing.T) {
+	t.Parallel()
 	g := gifSample(t, 64, 64, threeColors, []int{5, 5, 5}, 0)
 	var msgs []*msg
 	for i := 0; i < 300; i++ {
@@ -181,6 +186,7 @@ func TestOffscreenAnimNotFetchedNorPlayed(t *testing.T) {
 
 // 同一张图出现在两条消息里：一条记录、一次解码，每次到点只推一次帧（不是两次）
 func TestSameAnimTwiceOnScreenUpdatesOnce(t *testing.T) {
+	t.Parallel()
 	g := gifSample(t, 64, 64, threeColors, []int{10, 10, 10}, 0)
 	a, q, n := animSetup(t, map[string][]byte{"s": g},
 		imgMsg(false, "a", animJSON("s", 64, 64, true)), imgMsg(false, "b", animJSON("s", 64, 64, true)))
@@ -202,6 +208,7 @@ func TestSameAnimTwiceOnScreenUpdatesOnce(t *testing.T) {
 // 看大图里的动图（2026-11-02 主人："点开预览发现gif不会动"）：正在看的这张用列表里在播的位图，前后各一张只备首帧
 // （stillBitmap，另一个位图，不被播放改写）；关着的时候不建首帧；都不取 1536 档
 func TestAnimLightboxPlaysCurrent(t *testing.T) {
+	t.Parallel()
 	g := gifSample(t, 64, 64, threeColors, []int{10, 10, 10}, 0)
 	a, q, n := animSetup(t, map[string][]byte{"p": g}, imgMsg(false, "a", "看", animJSON("p", 64, 64, false)))
 	tt := liveTester(900, 900, func(c *ui.Context) { a.workbenchChat(c) })
@@ -238,6 +245,7 @@ func TestAnimLightboxPlaysCurrent(t *testing.T) {
 
 // 点开一张 GIF 看大图，时间往前走，帧要换（看大图开着时也在推帧）
 func TestAnimLightboxAdvances(t *testing.T) {
+	t.Parallel()
 	g := gifSample(t, 64, 64, threeColors, []int{10, 10, 10}, 0)
 	a, q, _ := animSetup(t, map[string][]byte{"p": g}, imgMsg(false, "a", animJSON("p", 64, 64, false)))
 	tt := liveTester(900, 900, func(c *ui.Context) { a.workbenchChat(c) })
@@ -282,6 +290,7 @@ func rgbaOf(v uint8) *image.RGBA {
 
 // 同屏 20 张动图（规格 4.3）：帧数看各自间隔的并集；量每秒上传字节和每帧耗时。数字写进提交说明
 func TestTwentyAnimsOnScreen(t *testing.T) {
+	t.Parallel()
 	type cfg struct {
 		name    string
 		sticker bool
@@ -296,7 +305,9 @@ func TestTwentyAnimsOnScreen(t *testing.T) {
 		{"20 张普通动图，间隔都是 100 毫秒", false, 600, 450, func(int) int { return 10 }, [2]int{9, 12}},
 	}
 	for _, c := range cases {
+		c := c
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			files := map[string][]byte{}
 			var msgs []*msg
 			for i := 0; i < 20; i++ {
@@ -306,6 +317,7 @@ func TestTwentyAnimsOnScreen(t *testing.T) {
 				msgs = append(msgs, imgMsg(false, h, animJSON(h, c.srcW, c.srcH, c.sticker)))
 			}
 			a, q, _ := animSetup(t, files, msgs...)
+			setFlatSurface(a)
 			builds := 0
 			tt := liveTester(900, 7000, func(ctx *ui.Context) { builds++; a.workbenchChat(ctx) })
 			settleImgs(a, q, tt)
@@ -343,6 +355,7 @@ func TestTwentyAnimsOnScreen(t *testing.T) {
 
 // 解码不在视图里重做（T-count）：动图播了几秒，decode 的次数不变
 func TestAnimNoRedecodeWhilePlaying(t *testing.T) {
+	t.Parallel()
 	g := gifSample(t, 64, 64, threeColors, []int{5, 5, 5}, 0)
 	a, q, n := animSetup(t, map[string][]byte{"s": g}, imgMsg(false, "a", animJSON("s", 64, 64, true)))
 	tt := liveTester(900, 600, func(c *ui.Context) { a.workbenchChat(c) })
@@ -355,6 +368,7 @@ func TestAnimNoRedecodeWhilePlaying(t *testing.T) {
 
 // 预判错了的老数据（没有 animated 标记的 GIF）走静态路径，只显示首帧，不报错
 func TestUnflaggedGifShowsFirstFrame(t *testing.T) {
+	t.Parallel()
 	g := gifSample(t, 64, 64, threeColors, []int{5, 5, 5}, 0)
 	a, q, _ := animSetup(t, map[string][]byte{"o": g}, imgMsg(false, "a", imgJSON("o", 64, 64)))
 	tt := liveTester(900, 600, func(c *ui.Context) { a.workbenchChat(c) })

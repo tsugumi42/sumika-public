@@ -9,6 +9,7 @@ import (
 
 // 7 个分类的名称、图标、分组一致；撤掉的两页（职业、快捷键）不再有。
 func TestSettingsTabsStayPaired(t *testing.T) {
+	t.Parallel()
 	type wantDef struct {
 		id, label, icon, group string
 		legacyTab              int
@@ -38,6 +39,7 @@ func TestSettingsTabsStayPaired(t *testing.T) {
 
 // 每个键归哪一页：撤掉的两页的键不归任何一页，也不掉进“认不出前缀就落在数据页”的兜底。
 func TestSettingPageKeepsRemovedKeysOffEveryPage(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{"occupation", "shortcuts.registered", "shortcuts.anything", "tools.workdir"} {
 		if got := settingPage(key); got != noSettingsPage {
 			t.Errorf("%s 应不属于任何一页，实际落在第 %d 页", key, got)
@@ -56,6 +58,7 @@ func TestSettingPageKeepsRemovedKeysOffEveryPage(t *testing.T) {
 
 // 新外壳里点左栏 7 个新分类：选中的 ID 就是该页，内容是这一页自己的有效行，别页的行和已撤掉的两页不出现。
 func TestShellSettingsEveryCategoryOpensItsOwnPage(t *testing.T) {
+	t.Parallel()
 	r := realSettingsOf(t, nil)
 	var gone []string // 不属于任何一页的行
 	for _, it := range r.Value.Items.Items {
@@ -74,7 +77,7 @@ func TestShellSettingsEveryCategoryOpensItsOwnPage(t *testing.T) {
 		wbCatTools:      "新建定期任务",
 	}
 
-	a := shellApp()
+	a := shellAppFlat()
 	a.rail, a.demoMode = 4, false
 	a.real = r
 	tt := shellTester(a, 2048, 2400)

@@ -39,7 +39,8 @@ func cursorAt(tt *ui.Tester, x, y float32) ui.Cursor {
 
 // 抓取条：以分隔线为中心至少 8 宽，悬停是 ew-resize，不占布局宽度。
 func TestShellListGripGeometry(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	tt := shellTester(a, 2048, 1030)
 	line := 64 + a.shellState().ListWidth // 分隔线的左边（线宽 1）
 	chatBefore := boxOf(t, tt, "chat-card").Box
@@ -73,7 +74,8 @@ func TestShellListGripGeometry(t *testing.T) {
 
 // 离开抓取条的按下、拖动不改列表宽：列表里、聊天里选字、点按的地方都不被抢。
 func TestShellListGripOnlyOnGrip(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	tt := shellTester(a, 2048, 1030)
 	line := 64 + a.shellState().ListWidth
 	for _, x := range []float32{line - 40, line + 40} {
@@ -89,7 +91,8 @@ func TestShellListGripOnlyOnGrip(t *testing.T) {
 
 // 跟手：拖动中列表宽每一帧都等于指针位置；拖进头像列也跟着；松手落到头像列或展开，偏好写回。
 func TestShellListDragFollowsPointer(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	tt := shellTester(a, 2048, 1030)
 	step := func(x float32) float32 {
 		tt.Move(x, 500)
@@ -165,7 +168,8 @@ func TestShellListDragFollowsPointer(t *testing.T) {
 
 // 拖动时内容不跳：列表宽在 300 到 130 之间变，会话行的位置和宽度不动（只是被裁掉一部分），不重排。
 func TestShellListDragContentStable(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	tt := shellTester(a, 2048, 1030)
 	row := func() ui.Rect { return boxOf(t, tt, "conversation-local:r1").Box }
 	before := row()
@@ -187,7 +191,8 @@ func TestShellListDragContentStable(t *testing.T) {
 
 // 松手吸附、双击切换有过渡：宽度逐帧单调变化，不是一帧到位；拖动本身没有延迟。
 func TestShellListSnapAnimates(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	tt := shellTesterMotion(a, 2048, 1030)
 	width := func() float32 { return listW(t, tt) }
 	tt.Press(64+300+0.5, 500)
@@ -244,39 +249,48 @@ func TestShellListSnapAnimates(t *testing.T) {
 // 松手落位用弹簧并带着拖动最后的速度（规格-过渡动画 铁律 1）：往左拖着松手、要落回右边的 260 时，第一步比从静止起步慢得多
 // （“利落”预设是 200 毫秒的临界阻尼弹簧：带 -625/s 的初速，16 毫秒后先顺着再往左约 0.8；静止起步约回 5）；系统要求减少动态效果时一帧到位。
 func TestShellListReleaseKeepsVelocity(t *testing.T) {
-	for _, reduce := range []bool{false, true} {
-		a := shellApp()
-		tt := shellTesterMotion(a, 2048, 1030)
-		tt.SetPreferences(ui.Preferences{ReduceMotion: reduce})
-		tt.Frame()
-		width := func() float32 { return listW(t, tt) }
-		tt.Press(64+300+0.5, 500)
-		tt.Frame()
-		for x := float32(290); x >= 200; x -= 10 { // 每 16 毫秒左移 10，约 625 每秒
-			tt.Advance(16 * time.Millisecond)
-			tt.Move(64+x, 500)
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		reduce bool
+	}{{"motion", false}, {"reduce", true}} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reduce := tc.reduce
+			a := shellAppFlat()
+			tt := shellTesterMotion(a, 2048, 1030)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: reduce})
 			tt.Frame()
-		}
-		released := width()
-		if !closeTo(released, 200) {
-			t.Fatalf("reduce=%v 拖动中没跟手：宽 %v，应 200", reduce, released)
-		}
-		tt.Release(64+200, 500)
-		tt.Frame()
-		tt.Advance(16 * time.Millisecond)
-		tt.Frame()
-		first := width() - released
-		switch {
-		case reduce && !closeTo(width(), 260):
-			t.Errorf("减少动态效果时松手应一帧到位：宽 %v", width())
-		case !reduce && (first < -3 || first > 3):
-			t.Errorf("松手后第一步动了 %v，带着向左的速度应先顺着往左一点或只回一点（不超过 3；静止起步约回 5）", first)
-		}
-		tt.Advance(time.Second)
-		tt.Frame()
-		if !closeTo(width(), 260) {
-			t.Fatalf("reduce=%v 松手在 200 应吸到 260：宽 %v", reduce, width())
-		}
+			width := func() float32 { return listW(t, tt) }
+			tt.Press(64+300+0.5, 500)
+			tt.Frame()
+			for x := float32(290); x >= 200; x -= 10 { // 每 16 毫秒左移 10，约 625 每秒
+				tt.Advance(16 * time.Millisecond)
+				tt.Move(64+x, 500)
+				tt.Frame()
+			}
+			released := width()
+			if !closeTo(released, 200) {
+				t.Fatalf("reduce=%v 拖动中没跟手：宽 %v，应 200", reduce, released)
+			}
+			tt.Release(64+200, 500)
+			tt.Frame()
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+			first := width() - released
+			switch {
+			case reduce && !closeTo(width(), 260):
+				t.Errorf("减少动态效果时松手应一帧到位：宽 %v", width())
+			case !reduce && (first < -3 || first > 3):
+				t.Errorf("松手后第一步动了 %v，带着向左的速度应先顺着往左一点或只回一点（不超过 3；静止起步约回 5）", first)
+			}
+			tt.Advance(time.Second)
+			tt.Frame()
+			if !closeTo(width(), 260) {
+				t.Fatalf("reduce=%v 松手在 200 应吸到 260：宽 %v", reduce, width())
+			}
+		})
 	}
 }
 
@@ -291,8 +305,9 @@ func openSide(t *testing.T, tt *ui.Tester) {
 
 // 放不下三栏（705～997）：右栏是浮在聊天上的面板，四周离窗口 8，不压暗，聊天区宽度和输入框宽度不变。
 func TestShellFloatPanelGeometry(t *testing.T) {
+	t.Parallel()
 	for _, w := range []int{800, 997} {
-		a := shellApp()
+		a := shellAppFlat()
 		tt := shellTester(a, w, 900)
 		chat, comp := boxOf(t, tt, "chat-local:r1").Box, boxOf(t, tt, "composer-frame").Box
 		openSide(t, tt)
@@ -317,6 +332,7 @@ func TestShellFloatPanelGeometry(t *testing.T) {
 
 // 点面板外面收起，这一下照样落到下面（输入框拿到焦点）；Esc、Ctrl+\ 也能关。
 func TestShellFloatPanelClosesAndDoesNotBlock(t *testing.T) {
+	t.Parallel()
 	closers := []struct {
 		name string
 		fn   func(*testing.T, *ui.Tester)
@@ -329,7 +345,7 @@ func TestShellFloatPanelClosesAndDoesNotBlock(t *testing.T) {
 		{"Ctrl+\\", func(t *testing.T, tt *ui.Tester) { tt.Key(ui.Cmd, ui.KeyBackslash) }},
 	}
 	for _, cl := range closers {
-		a := shellApp()
+		a := shellAppFlat()
 		tt := shellTester(a, 900, 900)
 		openSide(t, tt)
 		cl.fn(t, tt)
@@ -344,12 +360,13 @@ func TestShellFloatPanelClosesAndDoesNotBlock(t *testing.T) {
 
 // 档位：2048 和 998 挤开（没有浮动面板）、997 和 800 浮动、640 整层。
 func TestShellSideModesByWidth(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		w     int
 		float bool
 		push  bool
 	}{{2048, false, true}, {998, false, true}, {997, true, false}, {800, true, false}, {640, false, false}} {
-		a := shellApp()
+		a := shellAppFlat()
 		a.workbench.shell.st.Panes.SideOpen = true
 		a.shellState().Layer = winshell.LayerSide
 		tt := shellTester(a, tc.w, 900)
@@ -367,7 +384,8 @@ func TestShellSideModesByWidth(t *testing.T) {
 
 // 退场时内容保留到动画结束，逐帧量：关闭后面板还在、字还在，位置单调往右，结束后撤掉；进场同理。
 func TestShellFloatPanelExitKeepsContent(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	tt := shellTesterMotion(a, 900, 900)
 	click(t, tt, "资料与活动（Ctrl+\\）")
 	// 位移是绘制时的变换，不进布局框；量标题实际画出来的位置
@@ -432,59 +450,69 @@ func TestShellFloatPanelExitKeepsContent(t *testing.T) {
 
 // 抽屉退场比进场快（230 进 / 200 出）；减少动态效果时面板不位移，淡入淡出还在。
 func TestShellFloatPanelExitFasterAndReduceMotion(t *testing.T) {
-	for _, reduce := range []bool{false, true} {
-		a := shellApp()
-		tt := shellTesterMotion(a, 900, 900)
-		tt.SetPreferences(ui.Preferences{ReduceMotion: reduce})
-		tt.Frame()
-		title := func() ui.Rect {
-			r, _ := tt.Find("资料与活动")
-			return r
-		}
-		click(t, tt, "资料与活动（Ctrl+\\）")
-		first := title()
-		px := func() int {
-			r := title()
-			p := tt.Image().RGBAAt(int(r.X*1.25)-6, int((r.Y+r.H/2)*1.25))
-			return int(p.R) + int(p.G) + int(p.B)
-		}
-		p0 := px()
-		enter := 0 // 进场帧数 = 到不再要帧为止
-		var pMid int
-		for i := 0; i < 60 && tt.FramePending(); i++ {
-			tt.Advance(16 * time.Millisecond)
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		reduce bool
+	}{{"motion", false}, {"reduce", true}} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reduce := tc.reduce
+			a := shellApp()
+			tt := shellTesterMotion(a, 900, 900)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: reduce})
 			tt.Frame()
-			enter++
-			if i == 2 {
-				pMid = px()
+			title := func() ui.Rect {
+				r, _ := tt.Find("资料与活动")
+				return r
 			}
-		}
-		pEnd := px()
-		if reduce {
-			if x := title().X; math.Abs(float64(first.X-x)) > 0.01 {
-				t.Errorf("减少动态效果时抽屉还在位移：第一帧 %v 停稳 %v", first.X, x)
+			click(t, tt, "资料与活动（Ctrl+\\）")
+			first := title()
+			px := func() int {
+				r := title()
+				p := tt.Image().RGBAAt(int(r.X*1.25)-6, int((r.Y+r.H/2)*1.25))
+				return int(p.R) + int(p.G) + int(p.B)
 			}
-			if !(p0 != pMid && pMid != pEnd) {
-				t.Errorf("减少动态效果时抽屉淡入没了：%d → %d → %d", p0, pMid, pEnd)
+			p0 := px()
+			enter := 0 // 进场帧数 = 到不再要帧为止
+			var pMid int
+			for i := 0; i < 60 && tt.FramePending(); i++ {
+				tt.Advance(16 * time.Millisecond)
+				tt.Frame()
+				enter++
+				if i == 2 {
+					pMid = px()
+				}
 			}
-		}
-		tt.Key(0, ui.KeyEscape)
-		tt.Frame()
-		exit := 0
-		for hasKey(tt, "float-panel") && exit < 60 {
-			tt.Advance(16 * time.Millisecond)
+			pEnd := px()
+			if reduce {
+				if x := title().X; math.Abs(float64(first.X-x)) > 0.01 {
+					t.Errorf("减少动态效果时抽屉还在位移：第一帧 %v 停稳 %v", first.X, x)
+				}
+				if !(p0 != pMid && pMid != pEnd) {
+					t.Errorf("减少动态效果时抽屉淡入没了：%d → %d → %d", p0, pMid, pEnd)
+				}
+			}
+			tt.Key(0, ui.KeyEscape)
 			tt.Frame()
-			exit++
-		}
-		if exit >= 60 || exit >= enter {
-			t.Errorf("reduce=%v 退场 %d 帧、进场 %d 帧，退场应更快（200 对 230）", reduce, exit, enter)
-		}
+			exit := 0
+			for hasKey(tt, "float-panel") && exit < 60 {
+				tt.Advance(16 * time.Millisecond)
+				tt.Frame()
+				exit++
+			}
+			if exit >= 60 || exit >= enter {
+				t.Errorf("reduce=%v 退场 %d 帧、进场 %d 帧，退场应更快（200 对 230）", reduce, exit, enter)
+			}
+		})
 	}
 }
 
 // 拉宽拉窄：浮动面板和并排右栏之间切换不闪、不丢状态、不重放动画。
 func TestShellFloatPanelResizeSwitch(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	tt := shellTesterMotion(a, 900, 900)
 	closeX := func() float32 { r, _ := tt.Find("资料与活动"); return r.X }
 	click(t, tt, "资料与活动（Ctrl+\\）")
@@ -525,7 +553,8 @@ func TestShellFloatPanelResizeSwitch(t *testing.T) {
 
 // 窗口三个键：位置不跳、在浮动面板上面点得到；面板顶行让出它的宽；标题条宽度不变。
 func TestShellFloatPanelKeepsWindowButtons(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	var minimized int
 	a.winControls = &winshell.WindowControls{Minimize: func() { minimized++ }, Toggle: func() {}, Close: func() {}}
 	tt := shellTester(a, 900, 900)
@@ -561,6 +590,7 @@ func TestShellFloatPanelKeepsWindowButtons(t *testing.T) {
 
 // 出图（设 LOOK_SHOT 才出）：浮动右栏浅色、深色，液态和实色；列表头像列；抓取区悬停。
 func TestShotFloatAndGrip(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("LOOK_SHOT")
 	if dir == "" {
 		t.Skip("设 LOOK_SHOT 才出图")
@@ -608,6 +638,7 @@ func TestShotFloatAndGrip(t *testing.T) {
 
 // 点外面收起时这一下落到下面：点输入框，面板收起、输入框拿到焦点。没有单独的关闭钮；点面板里面、点三个键都不收起。
 func TestShellFloatPanelLightDismiss(t *testing.T) {
+	t.Parallel()
 	a, _ := windowButtonsApp()
 	tt := shellTester(a, 900, 900)
 	openSide(t, tt)

@@ -129,6 +129,7 @@ func TestHostAndShellLogfSkipWorkWhenDeskLevelOff(t *testing.T) {
 
 // 守护进程的日志：直调 Root 的行里的完整号和用户目录都要打码（它没有令牌，只靠不靠令牌的那几种）
 func TestWatchLogRedactsDirectCalls(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if _, err := paths.Init(dir); err != nil {
 		t.Fatal(err)

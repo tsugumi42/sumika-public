@@ -11,6 +11,7 @@ import (
 // 新界面三处 chatui.Host（消息、流式草稿、审批卡）都要设 SelfChar：表情回应、引用高亮、审批卡按钮用的“我的强调色”
 // 是从它推的，零值会推出接近黑色的颜色。这里断言三处拿到的就是 chatui.DefaultChar 推出的强调色。
 func TestWorkbenchHostsUsePrototypeSelfAccent(t *testing.T) {
+	t.Parallel()
 	for _, dark := range []bool{false, true} {
 		a := mdApp()
 		a.msgs = []*msg{{id: "u1", who: "我", mine: true, text: "一句话"}}

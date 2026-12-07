@@ -10,7 +10,8 @@ import (
 
 // 模型药丸真点：点开菜单、选另一个模型，配置跟着变，药丸显示新值。
 func TestComposerModelPillChangesModel(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.workbench.shell.st.Panes.SideOpen, a.workbench.shell.sideTab = true, 1 // 药丸在右栏“上下文”栏顶部（ADR-351）
 	posted := make(chan func(), 16)
 	a.postFn = func(fn func()) { posted <- fn }
@@ -59,7 +60,8 @@ func TestComposerModelPillChangesModel(t *testing.T) {
 
 // 胶囊输入框（ADR-351）：输入框里没有药丸；发送键离外框上、右、下一样远（和外框同心），文字离左边是 ComposerPad + 描边。
 func TestComposerTextAlignsWithPills(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.chars[0].Model = "demo/model-00"
 	tt := shellTester(a, 2048, 1030)
 	box := boxOf(t, tt, "composer")
@@ -82,6 +84,7 @@ func TestComposerTextAlignsWithPills(t *testing.T) {
 
 // 切导航时聊天区跟着换：不能点了 QQ 还停在本地的会话上（2026-11-09 真窗口查出来的）。
 func TestNavSwitchMovesConversation(t *testing.T) {
+	t.Parallel()
 	h := wbUI(t, llmtest.Script{}, nil)
 	before := h.a.sel
 	if before == "" {

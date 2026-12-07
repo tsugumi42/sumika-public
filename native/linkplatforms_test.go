@@ -25,6 +25,9 @@ type platformHarness struct {
 func newPlatformHarness(t *testing.T, w, h int, dark bool) *platformHarness {
 	t.Helper()
 	a := shellApp()
+	if os.Getenv("LINK_SHOT_DIR") == "" {
+		setFlatSurface(a)
+	}
 	a.rail = 4
 	a.realTab = tabPlugins
 	f := &linkPageFake{demoLinkSettings: newDemoLinkSettings()}
@@ -103,6 +106,7 @@ func (p *platformHarness) expand() config.LinkExpand {
 }
 
 func TestPlatformListShowsKindsAndSwitches(t *testing.T) {
+	t.Parallel()
 	p := newPlatformHarness(t, 2048, 1030, false)
 	p.openLinks(t)
 	for _, n := range []string{"网站与页面类型", "哔哩哔哩", "X / 推特", "GitHub", "Steam"} {
@@ -144,6 +148,7 @@ func TestPlatformListShowsKindsAndSwitches(t *testing.T) {
 }
 
 func TestPlatformStyleAndTemplateEditor(t *testing.T) {
+	t.Parallel()
 	p := newPlatformHarness(t, 2048, 1030, false)
 	p.openLinks(t)
 	p.click(t, "X / 推特")
@@ -186,6 +191,7 @@ func TestPlatformStyleAndTemplateEditor(t *testing.T) {
 
 // 浅色、深色各截一张给人看（LINK_SHOT_DIR 没设就不存）；元素数一并检查
 func TestPlatformPageShots(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("LINK_SHOT_DIR")
 	for _, dark := range []bool{false, true} {
 		p := newPlatformHarness(t, 2048, 1030, dark)
@@ -214,6 +220,7 @@ func TestPlatformPageShots(t *testing.T) {
 
 // 内容压力：十七个网站全部展开，所有页面类型都列出来；宽窗口和很窄的窗口都画得出来，报元素数
 func TestPlatformPageStress(t *testing.T) {
+	t.Parallel()
 	for _, w := range []int{2048, 700} {
 		p := newPlatformHarness(t, w, 1030, false)
 		if w < 1000 {
@@ -248,6 +255,7 @@ func TestPlatformPageStress(t *testing.T) {
 
 // 通配符模板折叠区已展开时选样式：编辑框跟着换成新样式的模板，再点保存不会把样式冲掉。
 func TestStylePickRefreshesTemplateBuffer(t *testing.T) {
+	t.Parallel()
 	p := newPlatformHarness(t, 2048, 1030, false)
 	p.openLinks(t)
 	p.click(t, "X / 推特")
@@ -270,6 +278,7 @@ func TestStylePickRefreshesTemplateBuffer(t *testing.T) {
 
 // 手写过自定义模板时，点样式先要确认，不悄悄覆盖。
 func TestStylePickAsksBeforeReplacingCustomTemplate(t *testing.T) {
+	t.Parallel()
 	p := newPlatformHarness(t, 2048, 1030, false)
 	p.openLinks(t)
 	p.a.linkJob(&api.LinkSettingsChange{Key: config.LinkTemplate, Site: "x", Text: "自定义｜$作者｜$链接"})
@@ -295,6 +304,7 @@ func TestStylePickAsksBeforeReplacingCustomTemplate(t *testing.T) {
 
 // 每个网站有“发图方式”：默认普通优先，点一下写进 platforms.<网站>.imageMode，别的网站不受影响；没有可展开页面的网站不显示
 func TestPlatformImageModeChoice(t *testing.T) {
+	t.Parallel()
 	p := newPlatformHarness(t, 2048, 1030, false)
 	p.openLinks(t)
 	p.click(t, "X / 推特")

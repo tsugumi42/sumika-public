@@ -16,7 +16,8 @@ import (
 
 // 新界面的几选一：点了调一次 onChange，值等外面确认；disabled 时点了没反应。
 func TestSettingsOneOfInWorkbench(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	sel, disabled := 0, false
 	var got []int
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -53,7 +54,8 @@ func TestSettingsOneOfInWorkbench(t *testing.T) {
 
 // 新界面的键值下拉：选了键变、返回 true；铺满时入口和这一栏同宽。
 func TestPickDropInWorkbench(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	key, changed := "", false
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.applyLook(c)
@@ -88,7 +90,8 @@ func TestPickDropInWorkbench(t *testing.T) {
 
 // 防抖搜索框：打字时不报告，停够了才报告。
 func TestDebouncedSearchInWorkbench(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	query, reported := "", ""
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.applyLook(c)
@@ -142,9 +145,13 @@ func TestNumberText(t *testing.T) {
 
 // 新界面的链接设置：名单方式走分段，切黑名单先确认，会话多选用标准勾选，文字编辑走标准对话框。
 func TestWorkbenchLinkPage(t *testing.T) {
+	t.Parallel()
 	f := &linkPageFake{demoLinkSettings: newDemoLinkSettings()}
 	q := make(chan func(), 32)
-	a := shellApp()
+	a := shellAppFlat()
+	if os.Getenv("LOOK_SHOT") != "" {
+		a = shellApp()
+	}
 	a.rail, a.realTab, a.demoMode = 4, tabPlugins, false
 	a.linkSettings.writer = f
 	a.postFn = func(fn func()) { q <- fn }
@@ -251,6 +258,7 @@ func TestWorkbenchLinkPage(t *testing.T) {
 
 // 记忆页、运行页在新界面里的样子：只出图（LOOK_SHOT），不判。
 func TestWorkbenchPagesLook(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("LOOK_SHOT")
 	if dir == "" {
 		t.Skip("只在看样子时跑")
@@ -274,6 +282,7 @@ func TestWorkbenchPagesLook(t *testing.T) {
 
 // 右栏：本地是“资料、上下文”，QQ 是“资料、活动”；切到上下文才读库，点开一轮看耗时。
 func TestWorkbenchSideContext(t *testing.T) {
+	t.Parallel()
 	if got := sideTabsFor(api.ConversationKey{Platform: "qq", Scene: "group"}); got[1] != "活动" {
 		t.Fatalf("QQ 群：%v", got)
 	}
@@ -298,8 +307,11 @@ func TestWorkbenchSideContext(t *testing.T) {
 		}},
 	}
 	q := &uiQueue{}
-	a := shellApp()
-	a.postFn = q.post
+	a := shellAppFlat()
+	if os.Getenv("LOOK_SHOT") != "" {
+		a = shellApp()
+	}
+	q.bind(a)
 	a.run.src = f
 	tt := shellTester(a, 2048, 1030)
 	frames := func() {
@@ -349,7 +361,11 @@ func TestWorkbenchSideContext(t *testing.T) {
 
 // 新界面的后台配置页：行是外壳的行，未启用死项默认隐藏，开启开发者调试开关后出现；显示键名开关在数据与系统 → 诊断与开发者里。
 func TestWorkbenchSettingRows(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
+	if os.Getenv("LOOK_SHOT") != "" {
+		a = shellApp()
+	}
 	a.rail, a.realTab, a.demoMode = 4, tabMemory, false
 	k := settingPage
 	key := ""

@@ -28,6 +28,7 @@ func (w *failFirstApproval) DecideLocal(ctx context.Context, k api.ConversationK
 
 // 提交失败不等于工具执行成功；原审批仍可展开、重试并只执行一次。
 func TestLocalApprovalFailureDetailsAndRetry(t *testing.T) {
+	t.Parallel()
 	h := settingApprovalUI(t, "编造重试后的审批原因", "编造的重试完成")
 	cfgPath := filepath.Join(h.dataDir, "config", "sumika.yml")
 	writer := &failFirstApproval{Reader: h.a.reader, LocalChat: h.a.reader.(api.LocalChat), LocalInputs: h.a.reader.(api.LocalInputs)}

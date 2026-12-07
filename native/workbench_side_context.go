@@ -143,7 +143,7 @@ func (a *app) sideContextFetch(st *sideContextState, now time.Time) {
 	}
 	st.loading = true
 	ctx := a.base()
-	go func() {
+	a.goBG(func() {
 		rep, err := src.ConvTurns(ctx, conv, ctlproto.ConvTurnsMaxRuns)
 		a.post(func() {
 			cur := &a.workbench.shell.sideContext
@@ -158,7 +158,7 @@ func (a *app) sideContextFetch(st *sideContextState, now time.Time) {
 			cur.report, cur.has, cur.err = rep, true, ""
 			cur.reportVer++
 		})
-	}()
+	})
 }
 
 // sideTurnSummary 是一轮的第二行：模型、输入（命中）、输出。
@@ -273,7 +273,7 @@ func (a *app) sideSpansFetch(st *sideContextState, id string) {
 	st.spanBusy[id] = true
 	gen := st.gen
 	ctx := a.base()
-	go func() {
+	a.goBG(func() {
 		rep, err := src.Spans(ctx, ctlproto.UsageRange{}, ctlproto.StatsArgs{Turn: id})
 		a.post(func() {
 			cur := &a.workbench.shell.sideContext
@@ -289,7 +289,7 @@ func (a *app) sideSpansFetch(st *sideContextState, id string) {
 			}
 			cur.spans[id] = rep
 		})
-	}()
+	})
 }
 
 // sideSpanBars 画一轮的时间线：一步一行，横条按这一轮的时长摆位置。

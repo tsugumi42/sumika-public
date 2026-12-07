@@ -38,6 +38,7 @@ func (a *app) shellState() *winshell.State { return &a.workbench.shell.st }
 
 // A1：导航、搜索行的顶行同高、都在最上面；聊天标题条和右栏顶行同一条线。
 func TestShellTopRowsAligned(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	a.workbench.shell.st.Panes.SideOpen = true
 	tt := shellTester(a, 2048, 1030)
@@ -58,6 +59,7 @@ func TestShellTopRowsAligned(t *testing.T) {
 
 // A2：三栏宽度：导航 64、列表默认 300、右栏占 320、聊天拿剩下的（SplitGap(0) 不占布局宽）。
 func TestShellColumnWidths(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	a.workbench.shell.st.Panes.SideOpen = true
 	tt := shellTester(a, 2048, 1030)
@@ -74,6 +76,7 @@ func TestShellColumnWidths(t *testing.T) {
 // 真实的鼠标是一小步一小步移动的，每步都要算数：一路拖过下限收成头像列，再一路拖回来展开，
 // 展开回到收起前的宽（主人 2026-11-09：拖不动，最少只能到 260）。
 func TestShellDragListInSmallSteps(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	tt := shellTester(a, 2048, 1030)
 	const nav = float32(64)
@@ -87,10 +90,8 @@ func TestShellDragListInSmallSteps(t *testing.T) {
 		tt.Press(from, 500)
 		for x := from + step; (step < 0 && x > to) || (step > 0 && x < to); x += step {
 			tt.Move(x, 500)
-			tt.Frame()
 		}
 		tt.Move(to, 500)
-		tt.Frame()
 		tt.Release(to, 500)
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -117,6 +118,7 @@ func TestShellDragListInSmallSteps(t *testing.T) {
 
 // 右栏分隔条同样按绝对位置：拖过下限再拖回来，宽度要等指针回到分隔线才开始变，不能漂移。
 func TestShellDragSideInSmallSteps(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	a.workbench.shell.st.Panes.SideOpen = true
 	tt := shellTester(a, 2048, 1030)
@@ -125,14 +127,12 @@ func TestShellDragSideInSmallSteps(t *testing.T) {
 	tt.Press(start, 500)
 	for x := start; x < start+200; x += 4 { // 往右拖：右栏变窄，超过下限 292
 		tt.Move(x, 500)
-		tt.Frame()
 	}
 	if w := boxOf(t, tt, "side-slot").Box.W; !closeTo(w, 292) {
 		t.Fatalf("拖过下限该停在 292：%v", w)
 	}
 	for x := start + 200; x > 2048-340; x -= 4 { // 拖回来，到右栏约 340 宽的位置
 		tt.Move(x, 500)
-		tt.Frame()
 	}
 	tt.Release(2048-340, 500)
 	tt.Advance(time.Second)
@@ -144,6 +144,7 @@ func TestShellDragSideInSmallSteps(t *testing.T) {
 
 // A2：拖列表分隔条改宽；拖到 130 以下收成头像列，再拖宽恢复；改动写回桌面设置的 panes。
 func TestShellDragListDivider(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	tt := shellTester(a, 2048, 1030)
 	x := 64 + a.shellState().ListWidth + 0.5
@@ -185,6 +186,7 @@ func TestShellDragListDivider(t *testing.T) {
 
 // Ctrl+B 收起、展开会话列表（头像列）；Ctrl+\ 开合右栏。快捷键走新外壳自己的状态。
 func TestShellShortcuts(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	tt := shellTester(a, 2048, 1030)
 	tt.Key(ui.Cmd, ui.KeyB)
@@ -217,6 +219,7 @@ func TestShellShortcuts(t *testing.T) {
 
 // 断点两边各差 1：712 是三层（先看到列表），713 是两栏；1005 右栏是抽屉，1006 并排。
 func TestShellBreakpoints(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		w                  int
 		layers, drawerSide bool
@@ -245,6 +248,7 @@ func TestShellBreakpoints(t *testing.T) {
 
 // I1：窄窗口三层：点会话进聊天，返回钮回列表，右栏钮进第三层，返回聊天回来；来回都走通（笔记 A3、I1、D6）。
 func TestShellNarrowLayersRoundTrip(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat() // 已选着“白羽”：点它只是进聊天层，不用真连后台开会话
 	tt := shellTester(a, 640, 900)
 	if !hasKey(tt, "list-layer") {
@@ -274,6 +278,7 @@ func TestShellNarrowLayersRoundTrip(t *testing.T) {
 
 // A4：中等宽度的浮动右栏（原抽屉，没有遮罩了）：打开后 Esc、点外面两种方式都能关，关后回到聊天；点聊天区不关（见 float 测试）。
 func TestShellDrawerThreeWaysToClose(t *testing.T) {
+	t.Parallel()
 	for _, way := range []string{"Esc", "点外面"} {
 		a := shellAppFlat()
 		tt := shellTester(a, 900, 900)
@@ -300,6 +305,7 @@ func TestShellDrawerThreeWaysToClose(t *testing.T) {
 
 // 输入区默认全宽（主人 2026-11-09）：和标题栏浮条同宽，四周离聊天窗 16（ADR-326）。
 func TestShellChatColumnFullWidth(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	tt := shellTester(a, 2048, 1030)
 	chat := boxOf(t, tt, "chat-local:r1")
@@ -316,6 +322,7 @@ func TestShellChatColumnFullWidth(t *testing.T) {
 // 新壳从自己的 shellPanes 键读栏位偏好，不读旧界面的 panes：旧键里的 compact=true、thirdOpen=true 不会让新壳一打开
 // 就是头像列或右栏（主人 2026-11-08 真窗口：默认就是“只有头像、宽度却很宽”）。默认展开，列表宽按 5/14。
 func TestShellIgnoresLegacyPanes(t *testing.T) {
+	t.Parallel()
 	st := desksettings.New(hostFixture(t).DataDir)
 	if err := st.SetPanes(desksettings.Panes{Compact: true, ThirdOpen: true, ListRatio: 0.1}); err != nil {
 		t.Fatal(err)
@@ -336,10 +343,12 @@ func TestShellIgnoresLegacyPanes(t *testing.T) {
 
 // 栏位偏好 500 毫秒没再变就写进桌面设置的 shellPanes；重新读回来一样；拖分隔条过程中不一帧写一次。
 func TestShellPanesPersist(t *testing.T) {
+	t.Parallel()
 	st := desksettings.New(hostFixture(t).DataDir)
 	a := shellAppFlat()
 	a.desktop = st
-	a.postFn = func(f func()) { f() }
+	q := &uiQueue{}
+	a.postFn = q.post
 	tt := shellTester(a, 2048, 1030)
 	tt.Key(ui.Cmd, ui.KeyBackslash)
 	tt.Frame()
@@ -351,6 +360,7 @@ func TestShellPanesPersist(t *testing.T) {
 		tt.Frame()
 	}
 	a.deskSaves.wait()
+	q.drain()
 	if got, err := st.ShellPanes(); err != nil || !got.SideOpen {
 		t.Fatalf("栏位偏好没写进桌面设置：%+v %v", got, err)
 	}

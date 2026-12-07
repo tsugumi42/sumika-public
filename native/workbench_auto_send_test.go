@@ -11,8 +11,11 @@ import (
 // 宿主自动跑的轮进行时（目标续轮、定期任务），输入框里有字：回车和点“发送”都要真的发出去（按 start，后台转成插话或排队），
 // 不能画着发送键却什么都不做。
 func TestAutoRunEnterAndClickReallySend(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{"enter", "click"} {
+		how := how
 		t.Run(how, func(t *testing.T) {
+			t.Parallel()
 			f := &fakeInputs{}
 			r := newWbRig(t, f)
 			r.a.localStatus = map[string]api.LocalStatus{r.key.Conversation: {Key: r.key, AutoRunning: true}}
@@ -40,6 +43,7 @@ func TestAutoRunEnterAndClickReallySend(t *testing.T) {
 
 // 收尾时才到的插话被后台改排成新一轮：界面要跟上这一轮（忙碌、能停止），不能显示空闲。
 func TestRequeuedSteerAtSettleIsFollowedByComposer(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	st := r.beginT(t, f, "先写个排序")

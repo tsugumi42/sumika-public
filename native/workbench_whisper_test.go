@@ -93,6 +93,7 @@ func (h *localUIHarness) rightClickText(t *testing.T, text string) {
 // 本地群聊：右键菜单是复制、多选、引用 ▸；选了对象加一张卡；只发卡时只走悄悄话，不发群消息；
 // 卡和主输入框都有字时先悄悄话、再群消息；悄悄话不进聊天区。
 func TestWhisperGroupSendsSeparately(t *testing.T) {
+	t.Parallel()
 	h, w, g := whisperGroup(t)
 	h.rightClickText(t, "群里编的一句话")
 	if os.Getenv("WHISPER_SHOT") != "" { // 子菜单开着的样子：↓ 到“引用”、→ 打开
@@ -164,6 +165,7 @@ func TestWhisperGroupSendsSeparately(t *testing.T) {
 
 // 后台拒收（对象不在群里）：原因按"第 N 块"标在那张卡上，卡留着，群消息不发；改了对象以后旧原因消失。
 func TestWhisperRejectionMarksCard(t *testing.T) {
+	t.Parallel()
 	h, w, g := whisperGroup(t)
 	h.rightClickText(t, "群里编的一句话")
 	if err := h.tt.ChooseMenuItem("引用", "编造角色char00"); err != nil {
@@ -203,6 +205,7 @@ func TestWhisperRejectionMarksCard(t *testing.T) {
 
 // 本地私聊不是悄悄话：右键仍是复制、回复，没有多选和引用 ▸。
 func TestWhisperNotInLocalPrivate(t *testing.T) {
+	t.Parallel()
 	h := wbUI(t, llmtest.Script{Reply: llmtest.Text("编造回复")}, nil)
 	h.wbSend(t, "私聊编的一句")
 	h.until(t, "私聊这一轮收尾", func() bool { return !h.a.localRun("console:char00").busy && h.tt.HasText("编造回复") })

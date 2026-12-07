@@ -30,6 +30,7 @@ func loopEditApp(t *testing.T, tasks ...api.LoopInfo) (*app, *ui.Tester, *fakeLo
 
 // 新建：点按钮出空白表单；取消不调后台、框关掉；再开是空白的。
 func TestLoopsEditorOpensBlankAndCancels(t *testing.T) {
+	t.Parallel()
 	a, tt, f, _ := loopEditApp(t)
 	clickKey(t, tt, "loops-new")
 	if !tt.HasText("新建定期任务") || !hasKey(tt, "loop-text") || !hasKey(tt, "loop-freq") || !hasKey(tt, "loop-chat") || !hasKey(tt, "loop-notify") {
@@ -57,6 +58,7 @@ func TestLoopsEditorOpensBlankAndCancels(t *testing.T) {
 
 // 新建每周几：把表单读成接口的写法（周一在前、周日是 0），出错留在框里写原因，成功才关框。
 func TestLoopsEditorCreateWeeklyAndError(t *testing.T) {
+	t.Parallel()
 	a, tt, f, drain := loopEditApp(t)
 	clickKey(t, tt, "loops-new")
 	// 空说明：框里提示，不调后台
@@ -109,6 +111,7 @@ func TestLoopsEditorCreateWeeklyAndError(t *testing.T) {
 
 // 固定间隔：数字和单位换成秒；写不出数字的在框里拦下。
 func TestLoopsEditorIntervalAndDaily(t *testing.T) {
+	t.Parallel()
 	a, tt, f, drain := loopEditApp(t)
 	clickKey(t, tt, "loops-new")
 	ed := &a.loopsUI.ed
@@ -146,6 +149,7 @@ func TestLoopsEditorIntervalAndDaily(t *testing.T) {
 
 // 编辑：现值回显（说明、频率、时间、星期、聊天方式、通知档），改了说明保存，调用的是这个任务；取消不调用。
 func TestLoopsEditorEditEchoesAndSaves(t *testing.T) {
+	t.Parallel()
 	task := loopFixture(4, "每周一三五发周报提醒")
 	task.IntervalSec, task.Kind, task.At, task.Days, task.NewChat, task.Notify = 0, "weekly", "08:15", []int{1, 3, 5}, true, "none"
 	a, tt, f, drain := loopEditApp(t, task)
@@ -177,7 +181,7 @@ func TestLoopsEditorEditEchoesAndSaves(t *testing.T) {
 // 固定间隔回显时选最大的整除单位：7200 秒是 2 小时，86400 秒是 1 天，90 分钟不整小时留在分钟。
 func TestLoopsEditorIntervalUnitEcho(t *testing.T) {
 	t.Parallel()
-	a := shellApp()
+	a := shellAppFlat()
 	for _, c := range []struct {
 		sec   int64
 		every string
@@ -229,6 +233,7 @@ func TestLoopEditSpecShapes(t *testing.T) {
 
 // 每天、每周几的任务行上写“每天 09:00”“每周一五 18:00”，详情里写聊天方式和通知档。
 func TestLoopsRowShowsClockCadenceAndOptions(t *testing.T) {
+	t.Parallel()
 	daily := loopFixture(1, "早安")
 	daily.IntervalSec, daily.Kind, daily.At = 0, "daily", "09:00"
 	weekly := loopFixture(2, "周报")
@@ -247,6 +252,7 @@ func TestLoopsRowShowsClockCadenceAndOptions(t *testing.T) {
 
 // 旧后台（没有控制入口）时点保存给出说明，不关框、不崩。
 func TestLoopsEditorWithoutControl(t *testing.T) {
+	t.Parallel()
 	a, tt, _, _ := loopEditApp(t)
 	a.reader = nil
 	clickKey(t, tt, "loops-new")
@@ -260,6 +266,7 @@ func TestLoopsEditorWithoutControl(t *testing.T) {
 
 // TestShotLoopEdit 出表单区域图给人看（设 LOOP_SHOT 才出）：新建（每周）、编辑回显，浅深各一套，2048×1030、像素比 1.25。
 func TestShotLoopEdit(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("LOOP_SHOT")
 	if dir == "" {
 		t.Skip("设 LOOP_SHOT 才出图")

@@ -62,6 +62,7 @@ func snapshot(tt *ui.Tester) *image.RGBA {
 // 点引用（jumpTo）后：目标滚到可见区；滚到位并等一小会儿以后，气泡外出现一圈强调色，
 // 前一半时间满强度，后一半淡出，到点消失；强调只出现在目标那条消息的周围。
 func TestJumpFlashTimeline(t *testing.T) {
+	t.Parallel()
 	a, tt := flashApp(60)
 	a.jumpTo("m5")
 	for i := 0; i < 4; i++ {
@@ -113,6 +114,7 @@ func TestJumpFlashTimeline(t *testing.T) {
 
 // 目标还没滚到可见区时不开始计时：先滚过去，滚到位再等。
 func TestJumpFlashWaitsForScroll(t *testing.T) {
+	t.Parallel()
 	a, tt := flashApp(60)
 	a.flashID, a.flashAt = "m5", time.Time{}
 	// 没有 ScrollTo：m5 在可见区外（列表停在底部）
@@ -135,6 +137,7 @@ func TestJumpFlashWaitsForScroll(t *testing.T) {
 
 // 减少动态效果：不淡出，满强度到点直接消失。
 func TestJumpFlashReduceMotion(t *testing.T) {
+	t.Parallel()
 	a, tt := flashApp(60)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	a.jumpTo("m5")

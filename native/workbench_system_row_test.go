@@ -19,7 +19,7 @@ func systemRowView(id, source, text string, at int64) api.MessageView {
 }
 
 func systemRowApp() *app {
-	a := shellApp()
+	a := shellAppFlat()
 	k := api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: "local:r1"}
 	charOf := func(string) (character, bool) { return character{Name: "白羽"}, true }
 	say := func(id, text string, at int64) *msg {
@@ -81,6 +81,7 @@ func TestSystemRowsProjectAsServiceRows(t *testing.T) {
 
 // 画出来：居中的一行，文字前有来源小图标，没有气泡（不挂“消息：”的行），行距按组间距而不是组内。
 func TestSystemRowsDrawCenteredWithIconNoBubble(t *testing.T) {
+	t.Parallel()
 	a := systemRowApp()
 	tt := shellTester(a, 2048, 1030)
 	row, ok := tt.Find("通知：目标达成：文件已写好")

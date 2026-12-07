@@ -27,6 +27,7 @@ func composerGeomApp(width int) (*app, *ui.Tester) {
 // 输入框和消息列同宽、同一条左右边线：默认全宽，宽窄窗口都随窗口。
 // 字到左、上边缘，发送键到右、下边缘，四个距离相等（都是内距）。
 func TestWorkbenchComposerAlignsWithMessageColumn(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int{1370, 900, 480} {
 		a, tt := composerGeomApp(width)
 		set := chatui.DefaultSettings()
@@ -93,6 +94,7 @@ func abs32f(v float32) float32 {
 }
 
 func TestShotWorkbenchComposer(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("NEWUI_SHOT") == "" {
 		t.Skip("设 NEWUI_SHOT 才出图")
 	}

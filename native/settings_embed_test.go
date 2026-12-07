@@ -62,7 +62,7 @@ func (r *embedRegReader) snapshot() ([]api.SettingChange, []api.SettingsVersion)
 // embedUIAppAt 是停在“设置 → 记忆和学习”、后台带设置注册表的新界面；post 进队列，由测试在界面线程上放行。
 func embedUIAppAt(t *testing.T, reg *embedRegReader, w, h int) (*app, *ui.Tester, func()) {
 	t.Helper()
-	a := shellApp()
+	a := shellAppFlat()
 	a.rail, a.realTab, a.demoMode = 4, tabMemory, false
 	a.real = realSettingsOf(t, nil)
 	a.reader = reg
@@ -131,6 +131,7 @@ func TestEmbedMissingModelOffersDownloadAndFolder(t *testing.T) {
 
 // 登记表没有下载地址：只留“指定模型目录”。
 func TestEmbedMissingModelWithoutDownloadPage(t *testing.T) {
+	t.Parallel()
 	reg := &embedRegReader{missing: &api.EmbedMissingModel{Model: "gte-multilingual-base", Path: `D:\models\model.onnx`}}
 	_, tt, pump := embedUIApp(t, reg)
 	pump()
@@ -144,6 +145,7 @@ func TestEmbedMissingModelWithoutDownloadPage(t *testing.T) {
 
 // 不缺模型：这一节和原来一样，不多路径行和按钮。
 func TestEmbedMissingModelAbsentLeavesSectionAlone(t *testing.T) {
+	t.Parallel()
 	reg := &embedRegReader{}
 	_, tt, pump := embedUIApp(t, reg)
 	pump()
@@ -245,6 +247,7 @@ func TestEmbedModelsRootPicker(t *testing.T) {
 
 // 200 字符的路径在 2048、1100、900 三个宽度下都只占一行、右边缘留在窗口里（设计自查第 8、11 条）。
 func TestEmbedMissingModelPathFitsWidth(t *testing.T) {
+	t.Parallel()
 	path := `C:\` + strings.Repeat("很长的模型目录\\", 24) + "model_quantized.onnx"
 	if n := len([]rune(path)); n < 200 {
 		t.Fatalf("造出来的路径只有 %d 字，要 200 字以上", n)

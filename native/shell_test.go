@@ -12,6 +12,7 @@ import (
 )
 
 func TestShellKeepRunningLifecycle(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	a := &app{ctx: ctx, cancel: cancel, keys: map[string]api.ConversationKey{}}
@@ -82,6 +83,7 @@ func TestShellKeepRunningLifecycle(t *testing.T) {
 }
 
 func TestTaskbarUnreadBadgeSync(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	a := &app{ctx: ctx, cancel: cancel, keys: map[string]api.ConversationKey{}}

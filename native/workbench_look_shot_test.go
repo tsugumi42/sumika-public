@@ -11,6 +11,7 @@ import (
 
 // TestShotLook 出整窗图给人看（设 LOOK_SHOT 才出）：本地私聊、QQ 群聊，深浅各一张。
 func TestShotLook(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("LOOK_SHOT")
 	if dir == "" {
 		t.Skip("设 LOOK_SHOT 才出图")

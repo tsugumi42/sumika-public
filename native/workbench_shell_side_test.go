@@ -9,7 +9,8 @@ import (
 
 // G：右栏的资料：成员来自后台给的“看到这个会话的角色”，写名称和场合；不放活动占位。旧说明：不造数。
 func TestShellSideMembersAndActivity(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.sel, a.title = "home:g1", "纸灯小屋"
 	a.workbench.shell.seg[0] = segGroup
 	a.workbench.shell.st.Panes.SideOpen = true

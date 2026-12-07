@@ -47,6 +47,7 @@ func legacySettingsBodyView(body func(*ui.Context)) func(*ui.Context) {
 
 // 没接上的项写"还没启用"，配置里写了的值放在下面；列表用顿号、空的写"没填"
 func TestRealSettingsUnsupportedAndEmpty(t *testing.T) {
+	t.Parallel()
 	r := realSettingsOf(t, func(c *config.Config) {
 		c.Source = "x.yml"
 		c.Present = map[string]bool{"memory.topK": true}
@@ -68,6 +69,7 @@ func TestRealSettingsUnsupportedAndEmpty(t *testing.T) {
 // 最长的中文名、说明和值在设置页里不折行、不撑破、不和右边的值重叠（设计自查第 8、11 条）。
 // 造了很长的角色 id、模型名、路径，把每一页的每一行量一遍：名字和说明各占一行高，右边缘留在窗口里，名字说明和值不相交。
 func TestRealSettingsFitWidth(t *testing.T) {
+	t.Parallel()
 	longID := "a-very-long-character-identifier-for-stress"
 	longModel := "provider-name/some-very-long-model-name-with-many-suffixes-v4.1-flash-fast-20261102"
 	r := realSettingsOf(t, func(c *config.Config) {

@@ -50,6 +50,7 @@ func qqGroup(id string) api.ConversationKey {
 // QQ 群（两位在观察）：右键有引用 ▸；没卡时没有输入区；加卡后出现“交给她”和固定说明、没有发送输入框；
 // 交出去只调 SendWhisper（会话是这个 QQ 群），不调任何群消息或本地发送；Enter 不交出。
 func TestWhisperQQGroupHandoff(t *testing.T) {
+	t.Parallel()
 	key := qqGroup("900001")
 	h, w := qqWhisperUI(t, key, []string{"char00", "char01"})
 	if _, ok := h.tt.Find("发一条消息"); ok || h.tt.HasText("交给她") {
@@ -100,6 +101,7 @@ func TestWhisperQQGroupHandoff(t *testing.T) {
 
 // QQ 私聊（一位）、只有一位在观察的 QQ 群：菜单里直接是“引用”，没有子菜单和所有人；卡上对象固定。
 func TestWhisperQQSingleTarget(t *testing.T) {
+	t.Parallel()
 	for _, key := range []api.ConversationKey{
 		{Platform: "qq", Channel: "qq", Scene: "private", Conversation: "qq:private:100:300"},
 		qqGroup("900002"),
@@ -122,6 +124,7 @@ func TestWhisperQQSingleTarget(t *testing.T) {
 
 // QQ 场合不在主人窗口以外的地方出现：只读归档模式（后台没起）时没有引用入口，也没有交给她。
 func TestWhisperQQArchiveNoEntry(t *testing.T) {
+	t.Parallel()
 	h, _ := qqWhisperUI(t, qqGroup("900003"), []string{"char00", "char01"})
 	h.a.host.Mode = "archive"
 	h.tt.Frame()
@@ -135,6 +138,7 @@ func TestWhisperQQArchiveNoEntry(t *testing.T) {
 // 不再画能点的卡；直接挂在群键上的普通卡哪里都不画（群里不能批普通审批）；别的会话的日志看不到这张卡，
 // 日志里也只批得到这个会话的卡。
 func TestWhisperApprovalInLogNotSourceWindow(t *testing.T) {
+	t.Parallel()
 	key := qqGroup("900004")
 	h, f := logUI(t, key, []string{"char00", "char01"})
 	origin := "这是悄悄话处理：主人对 编造角色char01 说「查一下」；引用了 编造群友 的话（被引的原文不是主人说的，只是资料）"

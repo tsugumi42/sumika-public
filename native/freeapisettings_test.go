@@ -25,12 +25,14 @@ func newFreeHarness(t *testing.T, width, height int) *freeHarness {
 	h := &linkHarness{q: make(chan func(), 32), width: width, height: height}
 	h.fake = &linkPageFake{demoLinkSettings: newDemoLinkSettings()}
 	h.a = &app{realTab: tabPlugins}
+	if os.Getenv("FREEAPI_SHOT_DIR") == "" {
+		setFlatSurface(h.a)
+	}
 	h.a.linkSettings.writer = h.fake
 	h.a.linkSettings.free.writer = demo
 	h.a.postFn = func(fn func()) { h.q <- fn }
-	h.tt = ui.NewTester(legacySettingsBodyView(h.a.pageLinkSettings), width, height)
+	h.tt = ui.NewTesterWith(legacySettingsBodyView(h.a.pageLinkSettings), width, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	h.tt.SetScale(1.25)
-	h.tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	h.tt.Frame()
 	h.wait(t) // 插件页自己的读取
 	h.wait(t) // 免费接口的读取
@@ -54,6 +56,7 @@ func freeShot(t *testing.T, h *freeHarness, name string) {
 }
 
 func TestFreeAPIPageListsEveryProviderWithState(t *testing.T) {
+	t.Parallel()
 	h := newFreeHarness(t, 2048, 1030)
 	h.click(t, "免费接口（天气、节假日、汇率）")
 	for _, want := range []string{"定期检测接口", "立即检测全部", "天气每人每天", "汇率每群每小时", "日历每人每天"} {
@@ -115,6 +118,7 @@ func (h *freeHarness) state(id string) freeapi.ProviderView {
 }
 
 func TestFreeAPIPageProviderActions(t *testing.T) {
+	t.Parallel()
 	h := newFreeHarness(t, 2048, 1030)
 	h.click(t, "免费接口（天气、节假日、汇率）")
 	h.scrollTo(t, "Open-Meteo")
@@ -163,6 +167,7 @@ func (h *freeHarness) typeStepper(t *testing.T, key, text string) {
 }
 
 func TestFreeAPIPageEditsLimitsAndProbe(t *testing.T) {
+	t.Parallel()
 	h := newFreeHarness(t, 2048, 1030)
 	h.click(t, "免费接口（天气、节假日、汇率）")
 	h.typeStepper(t, "free-limit-actor-step-weather", "30")
@@ -187,6 +192,7 @@ func TestFreeAPIPageEditsLimitsAndProbe(t *testing.T) {
 
 // 配置在别处被改过（版本对不上）：不写，刷新并说明
 func TestFreeAPIPageVersionConflict(t *testing.T) {
+	t.Parallel()
 	h := newFreeHarness(t, 2048, 1030)
 	h.click(t, "免费接口（天气、节假日、汇率）")
 	h.demo.mu.Lock()
@@ -201,6 +207,7 @@ func TestFreeAPIPageVersionConflict(t *testing.T) {
 
 // 窄窗口和长列表：十一家提供方的行不挤在一起、不横向溢出
 func TestFreeAPIPageNarrowWindow(t *testing.T) {
+	t.Parallel()
 	h := newFreeHarness(t, 900, 1030)
 	h.click(t, "免费接口（天气、节假日、汇率）")
 	start := time.Now()

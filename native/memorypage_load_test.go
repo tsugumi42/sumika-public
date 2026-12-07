@@ -22,10 +22,14 @@ import (
 // gatedMemory 在 ListMemory、ReadMemoryDetail 前等"门"：hold 以后的读都停在门口，release 才放行
 type gatedMemory struct {
 	*demoMemory
-	mu     sync.Mutex
-	gate   chan struct{}
-	evGate chan struct{} // 只卡证据的读，别的照常回
-	ovGate chan struct{} // 只卡第一份概览
+	mu       sync.Mutex
+	q        *uiQueue
+	gate     chan struct{}
+	parked   int
+	evGate   chan struct{} // 只卡证据的读，别的照常回
+	evParked int
+	ovGate   chan struct{} // 只卡第一份概览
+	ovParked int
 }
 
 func (g *gatedMemory) holdOverview() {
@@ -43,12 +47,7 @@ func (g *gatedMemory) overviewHeld() bool {
 }
 
 func (g *gatedMemory) releaseOverview() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.ovGate != nil {
-		close(g.ovGate)
-		g.ovGate = nil
-	}
+	gateRelease(g.q, &g.mu, &g.ovGate, &g.ovParked)
 }
 
 func (g *gatedMemory) holdEvidence() {
@@ -60,12 +59,7 @@ func (g *gatedMemory) holdEvidence() {
 }
 
 func (g *gatedMemory) releaseEvidence() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.evGate != nil {
-		close(g.evGate)
-		g.evGate = nil
-	}
+	gateRelease(g.q, &g.mu, &g.evGate, &g.evParked)
 }
 
 func newGatedMemory(perChar int) *gatedMemory {
@@ -81,27 +75,11 @@ func (g *gatedMemory) hold() {
 }
 
 func (g *gatedMemory) release() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.gate != nil {
-		close(g.gate)
-		g.gate = nil
-	}
+	gateRelease(g.q, &g.mu, &g.gate, &g.parked)
 }
 
 func (g *gatedMemory) wait(ctx context.Context) error {
-	g.mu.Lock()
-	ch := g.gate
-	g.mu.Unlock()
-	if ch == nil {
-		return nil
-	}
-	select {
-	case <-ch:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return gateWait(g.q, &g.mu, &g.gate, &g.parked, ctx)
 }
 
 func (g *gatedMemory) ListMemory(ctx context.Context, req api.MemoryListRequest) (api.Result[api.MemoryPage], error) {
@@ -126,15 +104,8 @@ func (g *gatedMemory) ReadMemoryRecent(ctx context.Context, character string) (a
 }
 
 func (g *gatedMemory) ReadMemoryEvidence(ctx context.Context, character, ref string, cursor api.Cursor) (api.Result[api.MemoryEvidencePage], error) {
-	g.mu.Lock()
-	ch := g.evGate
-	g.mu.Unlock()
-	if ch != nil {
-		select {
-		case <-ch:
-		case <-ctx.Done():
-			return api.Result[api.MemoryEvidencePage]{State: api.Failed, Err: ctx.Err()}, ctx.Err()
-		}
+	if err := gateWait(g.q, &g.mu, &g.evGate, &g.evParked, ctx); err != nil {
+		return api.Result[api.MemoryEvidencePage]{State: api.Failed, Err: err}, err
 	}
 	return g.demoMemory.ReadMemoryEvidence(ctx, character, ref, cursor)
 }
@@ -148,15 +119,8 @@ func (g *gatedMemory) ReadMemoryQuote(ctx context.Context, character string, src
 
 // WatchMemory 等概览的门：门关着时第一份概览迟迟不来（测"概览没到时整页不乱闪"）
 func (g *gatedMemory) WatchMemory(ctx context.Context) (api.Subscription[api.MemoryOverview], error) {
-	g.mu.Lock()
-	ch := g.ovGate
-	g.mu.Unlock()
-	if ch != nil {
-		select {
-		case <-ch:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
+	if err := gateWait(g.q, &g.mu, &g.ovGate, &g.ovParked, ctx); err != nil {
+		return nil, err
 	}
 	return g.demoMemory.WatchMemory(ctx)
 }
@@ -263,6 +227,7 @@ func TestMemoryLoadSlowFirstOpenShowsSkeletonAndHolds(t *testing.T) {
 
 // 骨架第 0 行和真实第 0 行的位置、间距一致：换的时候不跳。用同一个窗口、同一套 ReduceMotion（只画底色）量
 func TestMemoryLoadSkeletonRowsLineUpWithRealRows(t *testing.T) {
+	t.Parallel()
 	uitest.RequireGlyphs(t)
 	g := newGatedMemory(memScale)
 	g.hold()
@@ -355,6 +320,7 @@ func TestMemoryLoadFastFilterNeverBlanks(t *testing.T) {
 
 // 换角色：新角色的行没到之前，旧角色的行留着但不能点；到了换掉
 func TestMemoryLoadCharacterSwitchKeepsRowsButNotClickable(t *testing.T) {
+	t.Parallel()
 	g := newGatedMemory(memScale)
 	h := newMemHarness(t, g, 2048, 1030)
 	g.hold()
@@ -390,6 +356,7 @@ func TestMemoryLoadCharacterSwitchKeepsRowsButNotClickable(t *testing.T) {
 
 // 失败时有旧行：行不清，标已过期；没有旧行才是出错状态
 func TestMemoryLoadFailureKeepsRowsAsStale(t *testing.T) {
+	t.Parallel()
 	g := newGatedMemory(memScale)
 	h := newMemHarness(t, g, 2048, 1030)
 	g.demoMemory.mu.Lock()
@@ -507,6 +474,7 @@ func TestMemoryLoadRecentDelayedAndKeepsOld(t *testing.T) {
 
 // 证据那一行："取数据中…"阈值后才写，位置一直占着
 func TestMemoryLoadEvidenceHintDelayed(t *testing.T) {
+	t.Parallel()
 	g := newGatedMemory(memScale)
 	h := newMemHarness(t, g, 2048, 1030)
 	g.holdEvidence()        // 只卡证据：详情先到，证据停在门口
@@ -531,6 +499,7 @@ func TestMemoryLoadEvidenceHintDelayed(t *testing.T) {
 
 // 概览没到时整页安静：不闪"她还没有记忆"，左栏提示阈值后才出现
 func TestMemoryLoadOverviewPendingNoFlashOfEmptyState(t *testing.T) {
+	t.Parallel()
 	g := newGatedMemory(memScale)
 	g.holdOverview()
 	h := newMemHarness(t, g, 2048, 1030)
