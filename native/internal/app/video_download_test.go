@@ -19,8 +19,6 @@ func TestVideoStoredPaths(t *testing.T) {
 	is.serve("/video", 200, content)
 	a := e.openWith(is)
 	defer a.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	for i, tc := range []struct {
 		conv types.Conversation
 		kind string
@@ -34,11 +32,16 @@ func TestVideoStoredPaths(t *testing.T) {
 		pid := []string{"8400", "8401", "8402", "8403"}[i]
 		in := types.Inbound{Kind: types.InboundMessage, Account: testAccount, Conv: conv, PlatformID: pid, From: types.User{ID: testOwner}, Time: e.now,
 			Segs: []types.Seg{{Kind: tc.kind, URL: imgURL("/video"), File: "编的视频.mp4", Size: 60 << 20}}}
+		// 每轮独立防死锁上限（与下方 waitFor 的 60 秒一致），避免上一轮 ffprobe + waitFor 耗尽下一轮 Submit/Wait 的 ctx
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		ticket, err := a.intake.Submit(ctx, in, channel.Options{Backfill: i%2 == 1})
 		if err != nil {
+			cancel()
 			t.Fatal(err)
 		}
-		if _, err := ticket.Wait(ctx); err != nil {
+		_, err = ticket.Wait(ctx)
+		cancel()
+		if err != nil {
 			t.Fatal(err)
 		}
 		waitFor(t, "实时或补录视频入库", func() bool { return e.segHash(a, pid, 0) == sum256(content) })
