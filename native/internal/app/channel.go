@@ -165,6 +165,7 @@ func (a *App) openChannel(responder **channel.Responder) error {
 	repCfg := repeat.Config{GuardFor: func(id string) repeat.Guard { return a.guardFor(id) }, Audience: repeatAudience, CanTrigger: roster.CanTrigger}
 	raw := channel.GateModes(a.set, storedMode(cfg.Group.Mode), a.logfFor(applog.Channel))
 	a.hardQQMode = a.qqSendMode(func(types.Conversation) string { return channel.ModeSpeak }, &outCfg)
+	a.hardLinkQQMode = a.qqLinkSendMode(&outCfg)
 	qqMode := func(c types.Conversation) string {
 		m := raw(c)
 		if m != channel.ModeSpeak {

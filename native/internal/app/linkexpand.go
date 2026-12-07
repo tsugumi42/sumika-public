@@ -28,10 +28,18 @@ func (a *App) outletMode(character, origin string, conv types.Conversation) stri
 	if a.character == "" || character != a.character || !a.currentLinks().Values.Expand.Allows(conv) {
 		return channel.ModeRecord
 	}
+	if conv.Channel != "qq" {
+		return channel.ModeRecord
+	}
 	if conv.Scene == types.ScenePrivate && conv.Self != a.account {
 		return channel.ModeRecord
 	}
-	return a.hardQQMode(conv)
+	if a.hardLinkQQMode == nil {
+		return channel.ModeRecord
+	}
+	// 链接展开发的是公开网页内容、已按 ADR-312 豁免记忆守卫，只走不含 guardFull 的 QQ 硬前置检查；
+	// AI 说话（origin != linkOrigin）仍走上方 a.modeOf(conv) -> a.hardQQMode(conv)，严格保留守卫 full 钳制。
+	return a.hardLinkQQMode(conv)
 }
 func (a *App) checkLinkParts(character string, conv types.Conversation, parts []types.Part) error {
 	if a.outletMode(character, linkOrigin, conv) != channel.ModeSpeak {

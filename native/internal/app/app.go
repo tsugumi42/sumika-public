@@ -219,6 +219,7 @@ type App struct {
 	linkTransCache *linktranslate.Cache // 干净链接 + 目标语言 + 原文哈希 → 译文，内存 LRU
 	mediaBlocks    mediaBlocks          // 链接展开记下的明确失败组合，见 media_block.go（ADR-310）
 	hardQQMode     func(types.Conversation) string
+	hardLinkQQMode func(types.Conversation) string // 链接展开专用的 QQ 硬前置检查（ADR-312 豁免守卫 full，保留全部其余硬条件）
 	linkMedia      *linkexpand.MediaManager
 	linkCards      *linkcard.Renderer
 	responder      *channel.Responder
