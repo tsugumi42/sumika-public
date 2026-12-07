@@ -759,6 +759,7 @@ func (a *App) shutdown(ctx context.Context, stopAdapter func()) error {
 	d.step(a.logf, "4 等提前压缩停下、停记忆插件", func() {
 		a.hub.Idle()
 		a.hub.StopPlugin(memplugin.ID)
+		a.hub.StopPlugin(lifetools.ID)
 	})
 	// 5. 出口：没发完的计划收尾，封库
 	d.step(a.logf, "5 关出口", a.outlet.Close)
@@ -832,6 +833,7 @@ func (a *App) cleanupWithContext(ctx context.Context) {
 	if a.hub != nil {
 		a.hub.Idle()
 		a.hub.StopPlugin(memplugin.ID)
+		a.hub.StopPlugin(lifetools.ID)
 	}
 	if a.outlet != nil {
 		a.outlet.Close()
