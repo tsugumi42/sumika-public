@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -358,8 +357,8 @@ func page(c *ui.Context, children func()) {
 func chatApp(msgs []*msg, group bool) *app {
 	a := &app{recalled: map[string]bool{}, speakers: map[string]bool{}, started: time.Now(), demoMode: true}
 	a.imgFetch = func(context.Context, api.MediaRef, int) ([]byte, error) { return nil, errNotFound }
-	a.msgs, a.group, a.title = msgs, group, "测试"
-	a.list = ui.ListState{FollowEnd: true}
+	a.sel, a.msgs, a.group, a.title = "test", msgs, group, "测试"
+	a.list = a.newList()
 	for _, m := range msgs {
 		if m.at == 0 {
 			m.at = time.Date(2026, 10, 26, 12, 0, 0, 0, time.Local).UnixMilli()
@@ -373,121 +372,4 @@ func msgFrom(key string, e event, people map[string]person) *msg {
 		e.CreatedAt = time.Date(2026, 10, 26, 12, 0, 0, 0, time.Local).UnixMilli()
 	}
 	return buildMsg(key, e, charOf, people)
-}
-
-// 规格 T-block 的顺序：文字、图、文字按原序排。图占位的高度来自存好的宽高（240×120），后一段文字必须在它下面
-func TestOrderOnScreen(t *testing.T) {
-	seg := `{"segs":[{"type":"text","text":"前面的话"},{"type":"image","hash":"h1","width":240,"height":120},{"type":"text","text":"后面的话"},{"type":"record"},{"type":"text","text":"最后一句"}]}`
-	m := msgFrom("qq:private:1", event{ID: "a", ActorKind: "human", ActorID: "qq:42", Text: "前面的话[图片]后面的话", SegmentsJSON: &seg}, map[string]person{"qq:42": {Name: "豆沙包"}})
-	a := chatApp([]*msg{m}, false)
-	tt := testerOf(900, 700, func(c *ui.Context) { a.chatView(c) })
-	r1, ok1 := tt.Find("前面的话")
-	r2, ok2 := tt.Find("后面的话")
-	r3, ok3 := tt.Find("[语音]")
-	r4, ok4 := tt.Find("最后一句")
-	if !(ok1 && ok2 && ok3 && ok4) {
-		t.Fatalf("文字没画出来：%q", tt.Texts())
-	}
-	if !(r2.Y >= r1.Y+r1.H+120 && r3.Y > r2.Y && r4.Y > r3.Y) {
-		t.Fatalf("顺序不对：前 %+v 后 %+v 语音 %+v 最后 %+v", r1, r2, r3, r4)
-	}
-}
-
-// 窄窗口（规格 6.2 第 5 条的 821、845、900）：气泡不伸出窗口，文字都在，撤回小字在
-func TestNarrowWindows(t *testing.T) {
-	long := strings.Repeat("今天也是摸鱼的一天，", 12)
-	seg := `{"segs":[{"type":"text","text":"` + long + `"},{"type":"face","id":"14"},{"type":"at","qq":"42"}],"unsent":"自检：已撤回"}`
-	for _, w := range []int{821, 845, 900} {
-		t.Run(fmt.Sprint(w), func(t *testing.T) {
-			people := map[string]person{"qq:42": {Name: "豆沙包"}}
-			mine := msgFrom("qq:group:1", event{ID: "a", Origin: "character", ActorKind: "character", ActorID: "aoi", SegmentsJSON: &seg}, people)
-			other := msgFrom("qq:group:1", event{ID: "b", ActorKind: "human", ActorID: "qq:42", Text: "短的", CreatedAt: 1}, people)
-			other.at = mine.at + 60_000
-			a := chatApp([]*msg{mine, other}, true)
-			tt := testerOf(w, 900, func(c *ui.Context) { a.chatView(c) })
-			if !tt.HasText("已撤回") || !tt.HasText("@豆沙包") || !tt.HasText("[表情14]") {
-				t.Fatalf("内容缺了：%q", tt.Texts())
-			}
-			for _, s := range tt.Texts() {
-				if r, ok := tt.Find(s); ok && r.X+r.W > float32(w)+0.5 {
-					t.Fatalf("%q 伸出了窗口：%+v（宽 %d）", s, r, w)
-				}
-			}
-		})
-	}
-}
-
-// 角色回复的 Markdown、图片和占位保持原序，时间占位不属于正文。
-func TestMarkdownReplyKeepsOrder(t *testing.T) {
-	seg := `{"segs":[{"type":"text","text":"先说这个"},{"type":"image","hash":"h9","width":240,"height":120},{"type":"text","text":"再说那个"}]}`
-	m := msgFrom("qq:private:1", event{ID: "a", Origin: "character", ActorKind: "character", ActorID: "aoi", SegmentsJSON: &seg}, nil)
-	if !m.md || !m.mine {
-		t.Fatalf("应是她说的、在右：%+v", m)
-	}
-	a := chatApp([]*msg{m}, false)
-	tt := testerOf(900, 700, func(c *ui.Context) { a.chatView(c) })
-	r1, ok1 := tt.Find("先说这个")
-	r2, ok2 := tt.Find("再说那个￼")
-	if !ok1 || !ok2 || r2.Y < r1.Y+r1.H+120 {
-		t.Fatalf("顺序不对：%v %v %+v %+v", ok1, ok2, r1, r2)
-	}
-}
-
-// 模拟数据里四种场合各取一页，整页画一遍：不 panic、有字。别的场合没有的段（撤回、占位）由上面的用例管
-func TestMockPlacesRender(t *testing.T) {
-	for _, key := range []string{"local:aoi", "home:cabin", "qq:group:1001", "qq:private:2001"} {
-		t.Run(key, func(t *testing.T) {
-			var es []event
-			var people map[string]person
-			var group bool
-			if strings.HasPrefix(key, "local:") {
-				es, _ = mockLocal(strings.TrimPrefix(key, "local:"), 60, 0)
-			} else {
-				p, err := mockQQ(key, 60, 0)
-				if err != nil {
-					t.Fatal(err)
-				}
-				es, people, group = p.Events, p.People, p.Kind == "group"
-			}
-			var msgs []*msg
-			for _, e := range es {
-				msgs = append(msgs, buildMsg(key, e, charOf, people))
-			}
-			a := chatApp(msgs, group)
-			a.takePage(msgs, nil, false)
-			tt := testerOf(1000, 800, func(c *ui.Context) { a.chatView(c) })
-			if len(tt.Texts()) < 5 {
-				t.Fatalf("几乎什么都没画：%q", tt.Texts())
-			}
-		})
-	}
-}
-
-func TestMarkdownExpandSurvivesRowRecycle(t *testing.T) {
-	v := view("md", "character", "小葵", ">^ "+strings.Repeat("很长的编造引用内容，", 60), t0)
-	m := msgFromView(v.Ref.Conversation, v, charOf)
-	a := chatApp([]*msg{m}, false)
-	p := newProbes(a)
-	visible := true
-	tt := testerOf(600, 800, func(c *ui.Context) {
-		p.ctx = c
-		if visible {
-			a.messageBody(c, a.msgs[0], true, true, time.UnixMilli(t0))
-		}
-	})
-	before := p.box(t, "body:md:0").H
-	click(t, tt, "展开引用")
-	expanded := p.box(t, "body:md:0").H
-	if expanded <= before {
-		t.Fatalf("引用没有展开：%.2f→%.2f", before, expanded)
-	}
-	visible = false
-	tt.Frame()
-	visible = true
-	v.Version = 2
-	a.msgs, _ = mergeLive(a.msgs, []*msg{msgFromView(v.Ref.Conversation, v, charOf)})
-	tt.Frame()
-	if after := p.box(t, "body:md:0").H; !approx(after, expanded, 0.5) {
-		t.Fatalf("虚拟行重挂或版本更新丢失展开：%.2f→%.2f", expanded, after)
-	}
 }

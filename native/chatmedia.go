@@ -2,7 +2,6 @@ package main
 
 import (
 	"github.com/egoist/mygo/ui"
-	"github.com/tsugumi42/MewTypeUI/content"
 	"sumika-native/internal/chatui"
 	"sumika-native/internal/segview"
 )
@@ -183,17 +182,17 @@ func (r *chatMedia) Download(id string, position int) chatui.MediaResult {
 	status, progress, text := downloadPresentation(d, ready)
 	out := chatui.MediaResult{Description: text, Progress: progress}
 	switch status {
-	case content.MediaLoading:
+	case mediaLoading:
 		out.State = chatui.MediaDownloading
 		if d == nil || d.progress.Total <= 0 {
 			out.Progress = -1
 		}
-	case content.MediaReady:
+	case mediaReady:
 		out.State = chatui.MediaDownloaded
 		if d == nil {
 			out.State = chatui.MediaReady
 		}
-	case content.MediaFailed:
+	case mediaFailed:
 		out.State = chatui.MediaFailed
 	default:
 		out.State = chatui.MediaMissing
@@ -279,7 +278,7 @@ func (a *app) chatHostFor(c *ui.Context, m *msg, i int) chatui.Host {
 		r.H -= top + bottom
 		return r
 	}
-	if k := a.workbench.shell.kit; k != nil && a.workbenchEnabled() {
+	if k := a.workbench.shell.kit; k != nil {
 		h.MenuTheme = k.MenuTheme()
 	}
 	h.StepOpen = a.stepOpenState

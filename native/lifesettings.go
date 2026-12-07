@@ -8,14 +8,13 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/tsugumi42/MewTypeUI/settings"
 	"sumika-native/internal/api"
 	"sumika-native/internal/config"
 	"sumika-native/internal/remotepick"
 	"sumika-native/internal/winshell"
 )
 
-// 插件设置页的“日历和天气”：所在地用搜索下拉选，选中存规范结果（显示名、城市、经纬度、时区），不手打。
+// “日历和天气”设置：所在地用搜索下拉选，选中存规范结果（显示名、城市、经纬度、时区），不手打。
 // 候选来自 Open-Meteo 地理编码（language=zh，中文、英文、拼音都行）；写入和设置工具走同一个服务。
 
 type lifePageState struct {
@@ -127,13 +126,14 @@ func (a *app) lifeSave(loc *config.Location) {
 func (a *app) pageLifeSettings(c *ui.Context) {
 	a.enterLife()
 	s := &a.lifeSettings
+	k := a.kit(c)
 	ui.Column(c.Key("life-settings")).FillWidth().MinWidth(0).Gap(0).Children(func() {
 		a.settingsHeading(c, "日历和天气")
 		shown := "没有设置"
 		if s.view.Location.Set() {
 			shown = s.view.Location.Name
 		}
-		if k := a.settingsKit(); k != nil && s.writer != nil {
+		if s.writer != nil {
 			k.Row(c, "life-location", "所在地", "天气默认查这里，群里只说到城市", func() {
 				value := ""
 				if s.view.Location.Set() {
@@ -149,10 +149,7 @@ func (a *app) pageLifeSettings(c *ui.Context) {
 					OnClear: func() { a.lifeSave(nil) }})
 			})
 		} else {
-			a.settingsRow(c, "所在地", settings.ButtonOptions{Value: shown, Disabled: true, MutedValue: true})
-			if s.writer != nil {
-				a.modelNote(c, "在新界面里搜索选择", false)
-			}
+			a.settingsRow(c, "所在地", settingsRowOptions{Value: shown, Disabled: true, MutedValue: true})
 		}
 		a.modelNote(c, s.note, true)
 	})

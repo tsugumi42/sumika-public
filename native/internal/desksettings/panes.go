@@ -1,6 +1,6 @@
 package desksettings
 
-// 栏位偏好与几何解耦；旧字段只在读取边界转换，保存时只写 MewTypeUI 的偏好。
+// 栏位偏好与几何解耦；保留旧分栏键的只读兼容解析。
 import (
 	"encoding/json"
 	"fmt"

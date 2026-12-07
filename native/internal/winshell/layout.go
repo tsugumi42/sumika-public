@@ -39,8 +39,8 @@ type State struct {
 		spec          SideSpec
 	}
 
-	ListWidth, SideShown, ChatWidth float32 // 这一帧实际的列表宽、右栏宽、聊天宽
-	listDragged                     bool
+	ListWidth, SideShown float32 // 这一帧实际的列表宽、右栏宽
+	listDragged          bool
 	// 列表分隔条的拖动：按住时 raw 跟着指针走（不夹，夹过的值才是显示宽），松手那一帧才决定收成头像列还是展开。
 	listDrag struct {
 		active, moved bool

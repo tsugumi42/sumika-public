@@ -91,9 +91,6 @@ func clipRunes(s string, n int) string {
 
 // SelftestChat 往角色的自检话题发一句话，等这一轮结束（或停在审批上、到时限）
 func (r *DesktopReader) SelftestChat(ctx context.Context, req SelftestRequest) (SelftestResult, error) {
-	if err := r.bunOwned(); err != nil {
-		return SelftestResult{}, err
-	}
 	d := r.desk
 	a := d.app
 	if a.opt.Mode == Archive {

@@ -18,13 +18,12 @@ import (
 	"sumika-native/internal/turn"
 )
 
-// warnRemovedConfigKeys 对配置里还写着的已删键警告一次（规格-嵌入不依赖外部程序 第 2 条）：读配置不失败，但别让主人以为还在用。
-// 现在只有 embed.python、embed.serverDir
+// warnRemovedConfigKeys 对配置里还写着的已删键警告一次：读配置不失败，但提示这些旧键已被忽略。
 func (a *App) warnRemovedConfigKeys() {
 	if len(a.cfg.RemovedKeys) == 0 {
 		return
 	}
-	a.logf("sumika.yml 里的 %s 已删掉（旧版借 MaiBot 嵌入的退路整体移除了），这几项被忽略；嵌入现在只走自带的 sumika-models，模型目录是 embed.modelsRoot（空 = <数据目录>/models）",
+	a.logf("sumika.yml 里的 %s 属于已移除的旧配置键，已自动忽略",
 		strings.Join(a.cfg.RemovedKeys, "、"))
 }
 

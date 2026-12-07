@@ -33,7 +33,7 @@ func (w *httpWiki) Lookup(ctx context.Context, q web.WikiRequest) (web.ProviderW
 func TestWikiServiceCountsAsFreeSearchAndCaches(t *testing.T) {
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "词条正文") }))
 	defer site.Close()
-	journal, grant, inv := webFixture(t)
+	journal, inv := webFixture(t)
 	zero := int64(0)
 	// 每月费用额度 0：若百科被当成付费搜索记账，出网会被拒
 	opts := web.Options{Enabled: true, Lifetime: webLifetime{}, Policy: web.URLPolicy{}, Journal: journal, MonthlyMicroCredits: &zero}
@@ -44,7 +44,7 @@ func TestWikiServiceCountsAsFreeSearchAndCaches(t *testing.T) {
 	defer service.Close(context.Background())
 	provider := &httpWiki{url: site.URL}
 	service.SetWiki(provider)
-	access, err := web.NewAccess(grant, inv)
+	access, err := web.NewAccess(inv, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,13 +65,13 @@ func TestWikiServiceCountsAsFreeSearchAndCaches(t *testing.T) {
 }
 
 func TestWikiServiceValidatesAndNeedsProvider(t *testing.T) {
-	journal, grant, inv := webFixture(t)
+	journal, inv := webFixture(t)
 	service, err := web.New(web.Options{Enabled: true, Lifetime: webLifetime{}, Policy: web.URLPolicy{}, Journal: journal}, tavily.New("k", nil), tavily.New("k", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer service.Close(context.Background())
-	access, _ := web.NewAccess(grant, inv)
+	access, _ := web.NewAccess(inv, nil)
 	for _, q := range []web.WikiRequest{{Query: "  "}, {Query: strings.Repeat("长", 101)}, {Query: "x", Site: "baike"}, {Query: "x", Lang: "fr"}, {Query: "x", MaxChars: 5}} {
 		if _, err := service.Wiki(t.Context(), access, q); err == nil {
 			t.Errorf("%+v 应被拒绝", q)

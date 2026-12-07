@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/tsugumi42/MewTypeUI/theme"
 
 	"sumika-native/internal/assets/fonts"
 	"sumika-native/internal/desksettings"
@@ -21,12 +20,11 @@ const tinyFont = "testdata/fonts/WenYuanTiny.ttf"
 func TestDefaultFontIsBundled(t *testing.T) {
 	t.Parallel()
 	d := desksettings.DefaultAppearance()
-	light, night, err := d.Compile()
-	if err != nil {
+	if err := d.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if light.Typography().Font() != bundledFamily || night.Typography().Font() != bundledFamily || bundledFamily != "WY Rounded" {
-		t.Fatalf("默认字体不是文渊圆体：%q %q", light.Typography().Font(), night.Typography().Font())
+	if d.Font != bundledFamily || bundledFamily != "WY Rounded" {
+		t.Fatalf("默认字体不是文渊圆体：%q", d.Font)
 	}
 }
 
@@ -93,6 +91,11 @@ func TestVariableWeightAndFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	weights := []int{300, 400, 500, 700}
+	// 非整百字重（深色模式实际用 360/460/560/660，mygo#2142 修了 Windows DirectWrite 吸附整百）：
+	// 在字体原内部族名（SumikaTestRounded，走 DirectWrite AddFontFile）下同字号墨迹随字重严格递增；
+	// 注：mygo@v0.11.1 对自定义别名（givenFaces → AddFontFaceReference）在 Windows 上仍会吸附整百。
+	fineWeights := []int{300, 360, 400, 460, 500}
+	const nativeFam = "SumikaTestRounded"
 	var widths [4]float32
 	tt := ui.NewTester(func(c *ui.Context) {
 		for i, w := range weights {
@@ -104,14 +107,30 @@ func TestVariableWeightAndFallback(t *testing.T) {
 					ui.Text(c.Key(f+tx), tx).Font(f).FontSize(48).TextColor(ui.Hex("#000000")).Label(f + "|" + tx)
 				}
 			}
+			for _, w := range fineWeights {
+				key := "w-" + string(rune('0'+w/100)) + string(rune('0'+(w/10)%10))
+				ui.Text(c.Key(key), "你好 Hello").Font(nativeFam).FontSize(40).FontWeight(w).TextColor(ui.Hex("#000000")).Label(key)
+			}
 		})
-	}, 600, 400)
+	}, 600, 640)
 	tt.Frame()
 	tt.Frame()
 	for i := 1; i < len(weights); i++ {
 		if widths[i] <= widths[i-1] {
 			t.Fatalf("字重 %d 的宽度 %v 没有比 %d 的 %v 宽，可变字重没起作用", weights[i], widths[i], weights[i-1], widths[i-1])
 		}
+	}
+	var prevInk int
+	for i, w := range fineWeights {
+		key := "w-" + string(rune('0'+w/100)) + string(rune('0'+(w/10)%10))
+		ink := inkOf(tt, key)
+		if ink <= 0 {
+			t.Fatalf("非整百字重 %d 没画出墨迹：%d", w, ink)
+		}
+		if i > 0 && ink <= prevInk {
+			t.Fatalf("非整百字重 %d 墨迹 %d 没有大于 %d 的 %d（可能被吸附到整百字重）", w, ink, fineWeights[i-1], prevInk)
+		}
+		prevInk = ink
 	}
 	rare, sys := inkOf(tt, fam+"|龘"), inkOf(tt, "|龘")
 	if rare <= 0 || rare != sys {
@@ -163,6 +182,7 @@ func TestFontChoicesAndNote(t *testing.T) {
 // 选字体和字号：立即生效，亮色夜间一起改，存盘后读回；坏值回退。
 func TestFontSettingPersists(t *testing.T) {
 	a := &app{rail: 4}
+	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	var mapped ui.Theme
 	tt := ui.NewTester(func(c *ui.Context) { a.view(c); mapped = *c.Theme() }, 1300, 1400)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -170,19 +190,21 @@ func TestFontSettingPersists(t *testing.T) {
 	if mapped.Font != bundledFamily {
 		t.Fatalf("默认字体 %q", mapped.Font)
 	}
-	heightBefore := func() float32 { r, _ := tt.Find("深浅模式"); return r.H }()
+	heightBefore := func() float32 { r, _ := tt.Find("外观模式"); return r.H }()
 	a.setFontFamily("Microsoft YaHei")
 	a.setTextSize(18)
-	a.look.current = nil
 	tt.Frame()
 	if mapped.Font != "Microsoft YaHei" || mapped.FontSize != 18 {
 		t.Fatalf("没有立即生效：%q %v", mapped.Font, mapped.FontSize)
 	}
-	if r, _ := tt.Find("深浅模式"); r.H <= heightBefore {
+	if r, _ := tt.Find("外观模式"); r.H <= heightBefore {
 		t.Fatalf("文字实际高度没变大：%v → %v", heightBefore, r.H)
 	}
-	if a.look.night.Typography().Font() != "Microsoft YaHei" || a.look.night.Typography().Body().Size() != 18 {
-		t.Fatal("夜间主题没跟着改")
+	// 切到夜间同样沿用新字体与新字号
+	a.look.settings.Mode = "night"
+	tt.Frame()
+	if !mapped.Dark || mapped.Font != "Microsoft YaHei" || mapped.FontSize != 18 {
+		t.Fatalf("夜间主题没跟着改：dark=%v font=%q size=%v", mapped.Dark, mapped.Font, mapped.FontSize)
 	}
 	p, err := paths.Init(filepath.Join(t.TempDir(), "数据"))
 	if err != nil {
@@ -197,17 +219,12 @@ func TestFontSettingPersists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lt, nt, err := back.Compile()
-	if err != nil || lt.Typography().Font() != "Microsoft YaHei" || nt.Typography().Body().Size() != 18 {
-		t.Fatalf("重启后读回不一致：%v", err)
+	if err := back.Validate(); err != nil || back.Font != "Microsoft YaHei" || back.TextSize != 18 {
+		t.Fatalf("重启后读回不一致：%+v %v", back, err)
 	}
 
 	// 坏值：字号离谱、字体名带控制字符，改回默认，同时报 ErrTextReset
-	bad := a.look.settings
-	d := a.look.light.Definition()
-	d.Typography["body"] = theme.TextDefinition{Size: new(float32(500)), Weight: new(400)}
-	d.Font = new("坏\x00名")
-	bad.Light = d
+	bad := desksettings.Appearance{Mode: "night", Font: "坏\x00名", TextSize: 500}
 	if err := st.SetAppearance(bad); err != nil {
 		t.Fatal(err)
 	}
@@ -215,8 +232,7 @@ func TestFontSettingPersists(t *testing.T) {
 	if !errors.Is(err, desksettings.ErrTextReset) {
 		t.Fatalf("坏值应报 ErrTextReset：%v", err)
 	}
-	lt, _, cerr := fixed.Compile()
-	if cerr != nil || lt.Typography().Body().Size() != theme.Light().Typography().Body().Size() || lt.Typography().Font() != bundledFamily {
-		t.Fatalf("坏值没改回默认：%v %q", lt.Typography().Body().Size(), lt.Typography().Font())
+	if err := fixed.Validate(); err != nil || fixed.TextSize != desksettings.DefaultTextSize || fixed.Font != bundledFamily {
+		t.Fatalf("坏值没改回默认：%+v %v", fixed, err)
 	}
 }

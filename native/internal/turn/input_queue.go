@@ -24,9 +24,6 @@ func (h *Hub) inputClientKey(in Input) string {
 func (h *Hub) enqueueAcceptedLocked(in Input, row store.KernelInput) error {
 	lc := h.lifecycle
 	in.Identity = row.Identity
-	if w := reviewFor(in); w != nil {
-		w.request.Invocation = row.Identity
-	}
 	parent := in.requestCtx
 	if parent == nil {
 		parent = h.base

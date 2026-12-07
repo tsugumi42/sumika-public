@@ -76,14 +76,13 @@ func (r *notifyRegReader) snapshot() (map[string]bool, []string) {
 	return m, append([]string(nil), r.writes...)
 }
 
-// notifyUIApp 是停在“设置 → 通知”、后台带设置注册表的新界面（通知是第 6 页）。
+// notifyUIApp 是停在“设置 → 工具与实验”、后台带设置注册表的新界面（任务与审批通知在工具与实验，陪伴通知在记忆与提醒）。
 func notifyUIApp(t *testing.T, reg *notifyRegReader) (*app, *ui.Tester, func()) {
 	t.Helper()
 	a, tt, pump := remoteUIApp(t, &regReader{})
-	a.realTab = tabNotify
+	a.selectWorkbenchSettingsTab(wbCatTools)
 	a.reader = reg
-	// 读设置是异步的：只 pump 一次时请求已发出（asked、busy）但结果可能还没回来，断言会读到空的 known（2026-11-19 合并队列红过）。
-	// 照 notifyWaitWrites 的写法等结果回到界面
+	a.srcGen++
 	remoteWait(t, "通知设置读到、结果回到界面", func() bool { pump(); return a.notifyUI.asked && !a.notifyUI.busy })
 	pump()
 	return a, tt, pump
@@ -118,29 +117,43 @@ func shotNotifyRows(t *testing.T, tt *ui.Tester, name string) {
 	}
 }
 
-// 设置 → 通知里五类开关默认全开；点一个写进设置注册表，成功才变，连着点几个不被版本号挡；
-// 写失败时值不变、写明没改成，且不影响别的开关。
+// 五类通知开关默认全开：目标 / 定期任务 / 等你批准在“工具与实验”，她的提问 / 提醒到点在“记忆与提醒”；
+// 点一个写进设置注册表，成功才变，连着点几个不被版本号挡；写失败时值不变、写明没改成，且不影响别的开关。
 func TestNotifySwitchesPerKind(t *testing.T) {
 	reg := newNotifyReg()
 	a, tt, pump := notifyUIApp(t, reg)
-	for _, want := range []string{"目标", "定期任务", "等你批准", "她的提问", "提醒到点"} {
+	for _, want := range []string{"目标", "定期任务"} {
 		if !tt.HasText(want) {
-			t.Fatalf("缺“%s”：%q", want, tt.Texts())
+			t.Fatalf("工具与实验页缺“%s”：%q", want, tt.Texts())
 		}
 	}
-	for _, k := range notifyKeys {
+	for _, k := range []string{"notifications.goal", "notifications.loop"} {
 		if !a.notifyUI.known[k] || !a.notifyUI.enabled[k] || !hasKey(tt, "setting-"+k+"-switch") {
 			t.Fatalf("%s 应读到、默认开、画出开关：%+v", k, a.notifyUI)
 		}
 	}
-	shotNotifyRows(t, tt, "通知设置-默认全开.png")
 
 	clickKey(t, tt, "setting-notifications.goal-switch")
 	notifyWaitWrites(t, reg, 1, pump, a)
+
+	// 切到“记忆与提醒”验证陪伴通知开关（她的提问 / 提醒到点）
+	clickKey(t, tt, "category-"+wbCatMemory)
+	pump()
+	for _, want := range []string{"她的提问", "提醒到点"} {
+		if !tt.HasText(want) {
+			t.Fatalf("记忆与提醒页缺“%s”：%q", want, tt.Texts())
+		}
+	}
+	for _, k := range []string{"notifications.question", "notifications.reminder"} {
+		if !a.notifyUI.known[k] || !a.notifyUI.enabled[k] || !hasKey(tt, "setting-"+k+"-switch") {
+			t.Fatalf("%s 应读到、默认开、画出开关：%+v", k, a.notifyUI)
+		}
+	}
 	clickKey(t, tt, "setting-notifications.reminder-switch")
 	notifyWaitWrites(t, reg, 2, pump, a)
+
 	vals, writes := reg.snapshot()
-	if vals["notifications.goal"] || vals["notifications.reminder"] || !vals["notifications.loop"] || !vals["notifications.approval"] || !vals["notifications.question"] {
+	if vals["notifications.goal"] || vals["notifications.reminder"] || !vals["notifications.loop"] || !vals["notifications.question"] {
 		t.Fatalf("只该关掉目标和提醒：%v", vals)
 	}
 	if writes[0] != "notifications.goal=false" || writes[1] != "notifications.reminder=false" {
@@ -149,9 +162,11 @@ func TestNotifySwitchesPerKind(t *testing.T) {
 	if a.notifyUI.enabled["notifications.goal"] || a.notifyUI.enabled["notifications.reminder"] || !a.notifyUI.enabled["notifications.loop"] {
 		t.Fatalf("显示要跟着变：%+v", a.notifyUI.enabled)
 	}
-	shotNotifyRows(t, tt, "通知设置-关了目标和提醒.png")
 
-	clickKey(t, tt, "setting-notifications.goal-switch") // 再点打开
+	// 切回工具与实验再打开目标、测试写失败
+	clickKey(t, tt, "category-"+wbCatTools)
+	pump()
+	clickKey(t, tt, "setting-notifications.goal-switch")
 	notifyWaitWrites(t, reg, 3, pump, a)
 	if vals, _ = reg.snapshot(); !vals["notifications.goal"] {
 		t.Fatalf("应又打开：%v", vals)
@@ -168,7 +183,6 @@ func TestNotifySwitchesPerKind(t *testing.T) {
 	if vals, _ = reg.snapshot(); !vals["notifications.loop"] {
 		t.Fatal("后台值不该变")
 	}
-	shotNotifyRows(t, tt, "通知设置-写失败.png")
 }
 
 // 注册表标了只读：开关点不动，说明换成原因。
@@ -189,14 +203,13 @@ func TestNotifySwitchesReadOnly(t *testing.T) {
 // 后台没有设置注册表（旧数据源）：退回只读的普通行，不摆假开关。
 func TestNotifySwitchesWithoutRegistry(t *testing.T) {
 	a := shellApp()
-	a.rail, a.realTab, a.demoMode = 4, tabNotify, false
-	a.set = nil
+	a.rail, a.realTab, a.demoMode = 4, tabMemory, false
 	a.real = realSettingsOf(t, nil)
-	tt := shellTester(a, 2048, 1030)
+	tt := shellTester(a, 2048, 2400)
 	if !tt.HasText("提醒到点") {
 		t.Fatalf("只读行也要在：%q", tt.Texts())
 	}
-	if hasKey(tt, "setting-notifications.goal-switch") {
+	if hasKey(tt, "setting-notifications.reminder-switch") {
 		t.Fatal("没有注册表不能有开关")
 	}
 }

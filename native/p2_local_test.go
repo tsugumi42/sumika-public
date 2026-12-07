@@ -121,11 +121,9 @@ func phaseLocalOptions(t *testing.T, initialized bool) backend.Options {
 		set.Close()
 		copyPhaseLocalExampleCard(t, root, data)
 	}
-	port := phaseLocalClosedPort(t)
 	return backend.Options{
 		Root: root, DataDir: data, Logf: t.Logf, LLM: llm.New(llm.Magpie(srv.URL)),
-		ProbePorts: []int{port}, DialContext: (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
-		SharedAnalyzer: testAnalyzer(),
+		DialContext: (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
 	}
 }
 
@@ -338,7 +336,7 @@ func TestHostAutoReceiveStaysLocalWhenPeerDown(t *testing.T) {
 	if log.last().Phase != phaseLocal {
 		t.Fatalf("%+v", log.last())
 	}
-	writePhaseLocalConfig(t, opt.DataDir, "http://127.0.0.1:1/v1", fmt.Sprintf("ws://127.0.0.1:%d/", opt.ProbePorts[0]), "编的令牌")
+	writePhaseLocalConfig(t, opt.DataDir, "http://127.0.0.1:1/v1", fmt.Sprintf("ws://127.0.0.1:%d/", phaseLocalClosedPort(t)), "编的令牌")
 	sh.host.account, sh.host.qqCount, sh.host.noRecv = "100", 1, ""
 	sh.autoRecv.Store(true)
 	sh.maybeAutoReceive()
@@ -427,7 +425,7 @@ func TestHostHalfInitializedBlocksWithHint(t *testing.T) {
 	}
 	data := filepath.Join(t.TempDir(), "shared", "新目录")
 	writePhaseLocalConfig(t, data, "http://127.0.0.1:1/v1", "", "")
-	opt := backend.Options{Root: root, DataDir: data, Logf: t.Logf, DialContext: refuseDial, SharedAnalyzer: testAnalyzer()}
+	opt := backend.Options{Root: root, DataDir: data, Logf: t.Logf, DialContext: refuseDial}
 	var log stateLog
 	h := newHost(opt, log.add)
 	h.start()

@@ -79,7 +79,7 @@ test('删掉的子目录往上找包', () => expect(names(['native/internal/leaf
 test('模块根的文件算根包', () => expect(names(['native/main.go'])).toBe('根 internal/archcheck'))
 test('只改架构测试包不重复带', () => expect(names(['native/internal/archcheck/x_test.go'])).toBe('internal/archcheck'))
 test('模块根不是包时，不属于任何包的文件整套跑', () => expect(pick(['native/README.md'], { ...g, pkgs: pkgs.filter((p) => p !== M) }).full).toBe(true))
-for (const f of ['native/go.mod', 'native/go.sum', 'prompts/core.md', 'characters/x/card.yml', 'scripts/bench-t2/tasks/a.json','scripts/pre-push.ts', 'scripts/go-affected.ts', 'scripts/go-verify.ts', 'scripts/nightly.ts']) {
+for (const f of ['native/go.mod', 'native/go.sum', 'prompts/core.md', 'characters/x/card.yml', 'scripts/pre-push.ts', 'scripts/go-affected.ts', 'scripts/go-verify.ts', 'scripts/nightly.ts']) {
   test(`改 ${f} 整套跑`, () => expect(names(['docs/x.md', f])).toBe('整套'))
 }
 // 示例配置只测读它的包（2026-11-13）：编的图里有 app 和根包，读它的包不往外带导入方（改 app 源码会带 cmd/main，这里不该带）
@@ -219,27 +219,24 @@ test('go list 失败（导入环）时 readGraph 抛错，不当成“没有要�
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }, 120_000)
 
-// 共用场景（规格-Bun后台第1批 第八节，复核 2026-11-10 第 1 条）：改 testdata/shared/<目录> 要测读它的 Go 包
-test('testdata/shared 映射到读它的包；不认识的目录整套跑；显示规则改了带上 rpcserve', () => {
-  const ps = ['internal/rpcserve', 'internal/rpcwire', 'internal/store', 'internal/turn', 'internal/archcheck'].map(P)
+// 共用场景：改 testdata/shared/<目录> 要测读它的 Go 包
+test('testdata/shared 映射到读它的包；不认识的目录整套跑', () => {
+  const ps = ['internal/store', 'internal/turn', 'internal/archcheck'].map(P)
   const g2: Graph = { pkgs: ps, deps: new Map(ps.map((p) => [p, new Set<string>()])), imports: new Map(ps.map((p) => [p, new Set<string>()])), bare: new Set() }
   const list = (files: string[], graph = g2) => { const r = pick(files, graph); return r.full ? r : r.pkgs }
-  expect(list(['testdata/shared/rpc/paging.json'])).toEqual([P('internal/rpcserve'), P('internal/archcheck')])
   expect(list(['testdata/shared/turn/x.json'])).toEqual([P('internal/turn'), P('internal/archcheck')])
   expect(list(['testdata/shared/新目录/x.json'])).toEqual({ full: true })
   expect(list(['testdata/shared/README.md'])).toEqual([])
-  expect(list(['protocol/sumika-rpc.json'])).toEqual([P('internal/rpcserve'), P('internal/rpcwire'), P('internal/archcheck')])
-  expect(list(['native/internal/store/display.go'])).toEqual([P('internal/rpcserve'), P('internal/store'), P('internal/archcheck')])
+  expect(list(['native/internal/store/display.go'])).toEqual([P('internal/store'), P('internal/archcheck')])
   expect(list(['scripts/server-verify.ts'])).toEqual({ full: true })
-  // 连带读到的包（共用场景、协议）不往外带导入方：app 直接 import rpcserve、rpcwire，这些改动不该平白带上 app
+  // 连带读到的包（共用场景）不往外带导入方：app 直接 import turn，这些改动不该平白带上 app
   const withApp = [...ps, P('internal/app')]
   const imp = new Map(withApp.map((p) => [p, new Set<string>()]))
-  imp.set(P('internal/app'), new Set([P('internal/rpcserve'), P('internal/rpcwire'), P('internal/store')]))
+  imp.set(P('internal/app'), new Set([P('internal/turn'), P('internal/store')]))
   const g3: Graph = { pkgs: withApp, deps: new Map(withApp.map((p) => [p, new Set<string>()])), imports: imp, bare: new Set() }
-  expect(list(['testdata/shared/rpc/paging.json'], g3)).toEqual([P('internal/rpcserve'), P('internal/archcheck')])
-  expect(list(['protocol/sumika-rpc.json'], g3)).toEqual([P('internal/rpcserve'), P('internal/rpcwire'), P('internal/archcheck')])
-  // store 自己的源码改了，app 是它的直接导入方；显示规则连带的 rpcserve 本身不再往外扩
-  expect(list(['native/internal/store/display.go'], g3)).toEqual([P('internal/rpcserve'), P('internal/store'), P('internal/app'), P('internal/archcheck')])
+  expect(list(['testdata/shared/turn/x.json'], g3)).toEqual([P('internal/turn'), P('internal/archcheck')])
+  // store 自己的源码改了，app 是它的直接导入方
+  expect(list(['native/internal/store/display.go'], g3)).toEqual([P('internal/store'), P('internal/app'), P('internal/archcheck')])
 })
 
 // issue #36（2026-11-13）：记忆的两套共用场景只测 memory；race.yml 由 turn 的守卫测试读，改了测 turn；两者都算“Go 会读到的文件”

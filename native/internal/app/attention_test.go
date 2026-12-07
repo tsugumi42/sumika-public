@@ -158,12 +158,12 @@ func TestAttentionApproval(t *testing.T) {
 	a, _, log := attentionDesktop(t, e, llmtest.Script{})
 	ask := func(id, conv string) context.CancelFunc {
 		ctx, cancel := context.WithCancel(context.Background())
-		go a.approvals.Ask(ctx, approval.Request{ID: id, CharacterID: testChar, Conversation: conv, Tool: "write", Title: "写编的文件", CreatedAt: 1, ExpiresAt: time.Now().Add(time.Minute).UnixMilli()}, nil)
+		go a.approvals.Ask(ctx, approval.Request{ID: id, CharacterID: testChar, Conversation: conv, Tool: "open", Title: "打开编的文件", CreatedAt: 1, ExpiresAt: time.Now().Add(time.Minute).UnixMilli()})
 		return cancel
 	}
 	defer ask("a1", "console:"+testChar)()
 	waitFor(t, "收到审批提醒", func() bool { return len(log.kinds()) == 1 })
-	if ev := log.all()[0]; ev.Kind != AttentionApproval || ev.Body != "写编的文件" || ev.Conversation != "console:"+testChar {
+	if ev := log.all()[0]; ev.Kind != AttentionApproval || ev.Body != "打开编的文件" || ev.Conversation != "console:"+testChar {
 		t.Fatalf("内容不对：%+v", ev)
 	}
 	defer ask("a2", "console:"+testChar)()

@@ -10,7 +10,7 @@ import (
 func TestChooseWebProvidersAutoOrder(t *testing.T) {
 	t.Parallel()
 	url := func(u string) config.Web {
-		c := config.EcosystemDefaults().Web
+		c := config.DefaultWeb()
 		c.SearXNG.URL = u
 		return c
 	}
@@ -52,7 +52,7 @@ func TestChooseWebProvidersAutoOrder(t *testing.T) {
 
 func TestChooseWebProvidersExplicit(t *testing.T) {
 	t.Parallel()
-	c := config.EcosystemDefaults().Web
+	c := config.DefaultWeb()
 	if c.SearchProvider != "auto" || c.FetchProvider != "auto" {
 		t.Fatalf("默认值不对：%s %s", c.SearchProvider, c.FetchProvider)
 	}
@@ -86,7 +86,7 @@ func TestChooseWebProvidersExplicit(t *testing.T) {
 
 func TestChooseWebProvidersCustomOrder(t *testing.T) {
 	t.Parallel()
-	c := config.EcosystemDefaults().Web
+	c := config.DefaultWeb()
 	c.SearchOrder = []string{"firecrawl", "tavily", "duckduckgo"}
 	c.FetchOrder = []string{"tavily", "http"}
 	keys := map[string]string{"tavily": "a", "firecrawl": "d", "deepseek": "e"}

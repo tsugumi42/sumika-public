@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ELY-Open-Source/CrychicUI/button"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -51,9 +50,9 @@ func vimgs(sizes ...[2]int) []viewImage {
 
 func viewTester(h *viewHarness) *ui.Tester {
 	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
+		ui.Column(c).Fill().AlignItems(ui.Start).Background(c.Theme().Background).Children(func() {
 			ui.TextInput(c, &h.field).Label("输入框")
-			if h.thumb && button.Outline(c, "缩略图").Clicked() {
+			if h.thumb && ui.Button(c, "缩略图").Clicked() {
 				h.at, h.open = 0, true
 			}
 			lb := lightbox(c, vLabel, h.imgs, &h.at, &h.open, &h.st)

@@ -35,7 +35,6 @@ func shellApp() *app {
 	a.sel, a.title = "local:r1", "白羽"
 	a.msgs = []*msg{{id: "m1", who: "白羽", text: "今晚的月色真好", blocks: segview.TextBlocks("今晚的月色真好"), at: 60000}}
 	a.list = a.newList()
-	a.mainView = "workbench"
 	// 外壳几何测试按令牌的基准比例（字号 16 = 系数 1）写期望值，不跟着默认字号（15）走
 	a.initLook()
 	a.setTextSizeLive(16)

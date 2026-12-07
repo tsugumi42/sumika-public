@@ -27,7 +27,6 @@ func memApp(t *testing.T, m api.MemoryReader) (*app, *uiQueue) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	a := &app{rail: 2, ctx: ctx, cancel: cancel, keys: map[string]api.ConversationKey{}}
-	a.mainView = testMainView()
 	q := &uiQueue{}
 	a.postFn = q.post
 	a.attachMemory(m)
@@ -748,8 +747,9 @@ func TestMemoryPageDropdownPick(t *testing.T) {
 	labels := []string{"会话：全部", "群一 · 3", "群二 · 5"}
 	key := ""
 	var changed bool
+	a := &app{}
 	tt := ui.NewTester(func(c *ui.Context) {
-		if (&app{}).pickDrop(c, "来自会话", vals, labels, &key, false) {
+		if a.pickDrop(c, "来自会话", vals, labels, &key, false) {
 			changed = true
 		}
 	}, 600, 400)

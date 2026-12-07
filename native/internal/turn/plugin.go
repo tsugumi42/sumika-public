@@ -24,7 +24,6 @@ import (
 	"sumika-native/internal/jsjson"
 	"sumika-native/internal/kernel"
 	"sumika-native/internal/plugintrace"
-	"sumika-native/internal/policy"
 	"sumika-native/internal/store"
 	"sumika-native/internal/tools"
 )
@@ -46,7 +45,6 @@ type ContextIn struct {
 	Text                             string            // 这一批话（插话时是插的那句）
 	Steer                            bool              // 插话送到时的那一次
 	ContextID                        string            // 宿主生成的上下文代次，重建或压缩换新
-	Workspace                        Workspace         // 本回合冻结的工作区，QQ 为零值
 	// State 是这个实例里这个插件自己的存储（记"给过哪几条"这类）：实例重建就是新的
 	State map[string]any
 }
@@ -141,18 +139,19 @@ type Seen struct {
 	Backfill, Stranger, FromSelf, Selftest bool
 }
 
-// Tool 是插件贡献的一个工具（8.1"插件贡献工具"）。审批的那一类（会改什么、给哪些听众、能不能并行、总时限）只认 policy.Specs 里
-// 登记的，插件自己带不进来：注册时名字没登记就报错。给不给某个听众：policy 那一类先卡（owner-console 的只给主人 × 主窗口），
-// 过了再看 For
+// Tool 是插件贡献的一个工具：声明、听众边界、是否可并行、是否修改外部状态、总时限和执行函数。
 type Tool struct {
-	Decl tools.Declaration
-	For  func(a audience.Audience) bool // 这个听众能不能用；nil = policy 放行的都能用
-	// Exec 执行一次。ctx 在这一轮被停下、到了总时限、插件停掉时取消。返回的 error 当成一条出错的结果给她看（pi 的工具抛错也是这样），
-	// 不让这一轮出错
+	Decl     tools.Declaration
+	Audience string                         // AudienceAny（""）或 AudienceOwnerConsole（"owner-console"）
+	Parallel bool                           // 可在同批次内并发执行
+	Mutating bool                           // 会产生外部副作用（与 Parallel 互斥，超/停时提示先确认现状）
+	Timeout  time.Duration                  // 总时限；0 用默认 30 秒
+	For      func(a audience.Audience) bool // 这个听众能不能用；nil = Audience 放行的都能用
+	// Exec 执行一次。ctx 在这一轮被停下、到了总时限、插件停掉时取消。返回的 error 当成一条出错的结果给她看，不让这一轮出错
 	Exec func(ctx context.Context, c ToolCall) (tools.Result, error)
 }
 
-// ToolCall 是一次调用：这一回合是谁、在哪、谁在听（当轮的听众，外部审计 F02）、参数（内核整理过的）
+// ToolCall 是一次调用：这一回合是谁、在哪、谁在听、参数
 type ToolCall struct {
 	InputSeqs                         []int64 // 本次模型请求实际接纳的输入事件；宿主绑定，不从 Args 读取。
 	Identity                          kernel.Invocation
@@ -161,7 +160,6 @@ type ToolCall struct {
 	Audience                          audience.Audience
 	Args                              jsjson.Value
 	ContextID                         string
-	Workspace                         Workspace
 }
 
 // BeforeCompact 是要压缩这个会话了（8.1"压缩前"，规格-记忆-v2 13.2.7，和记忆线对过的签名）
@@ -233,7 +231,7 @@ type toolReg struct {
 	plugin string
 	gen    int // 注册时插件的代号，写插件日志用
 	t      Tool
-	spec   policy.Spec
+	spec   ToolSpec
 	ctx    context.Context // 插件停掉才取消
 	alive  bool
 }
@@ -275,14 +273,11 @@ type plugins struct {
 	seen      []*notifySub[Seen]
 	compact   []*compactHook
 	tools     []*toolReg
-	// 回合里的两个同步挂点（stage_hooks.go）
-	toolResult []*toolResultHook
-	stopHooks  []*stopHook
-	entries    map[string]*pluginEntry
-	order      []*pluginEntry // 目录，按注册顺序
-	services   map[string]*serviceEntry
-	seqNext    int
-	reconMu    sync.Mutex // 启停（Reconcile）只能一个跑
+	entries   map[string]*pluginEntry
+	order     []*pluginEntry // 目录，按注册顺序
+	services  map[string]*serviceEntry
+	seqNext   int
+	reconMu   sync.Mutex // 启停（Reconcile）只能一个跑
 	// trace 是各插件自己的日志（规格-插件两层 第二点五节）；没给数据目录时什么也不写
 	trace *plugintrace.Log
 }
@@ -471,17 +466,19 @@ func subscribe[T any](r *Registry, list *[]*notifySub[T], what string, fn func(c
 	return undo
 }
 
-// OnTool 注册一个工具。名字要在 policy.Specs 里登记过（审批的那一类集中登记），不能和内置的、别的插件的重名，要有执行；
-// 不合格返回错误，Setup 照样把它返回（这个插件不启用）
+// OnTool 注册一个工具。不能和内置的、别的插件的重名，要有执行；不合格返回错误，Setup 照样把它返回（这个插件不启用）
 func (r *Registry) OnTool(t Tool) (undo func(), err error) {
 	p := r.p
 	name := t.Decl.Name
-	spec, ok := policy.Specs[name]
-	switch {
-	case name == "" || t.Exec == nil:
+	if name == "" || t.Exec == nil {
 		return nil, fmt.Errorf("工具 %q 没有名字或者没有执行", name)
-	case !ok:
-		return nil, fmt.Errorf("工具 %s 没有在 policy.Specs 里登记审批的那一类", name)
+	}
+	if t.Audience != AudienceAny && t.Audience != "any" && t.Audience != AudienceOwnerConsole {
+		return nil, fmt.Errorf("工具 %s 的听众边界不合法：%q", name, t.Audience)
+	}
+	spec := ToolSpec{Audience: t.Audience, Parallel: t.Parallel, Mutating: t.Mutating, Timeout: t.Timeout}
+	if spec.Audience == "any" {
+		spec.Audience = AudienceAny
 	}
 	for _, d := range tools.OwnerConsole() {
 		if d.Name == name {
@@ -530,7 +527,7 @@ func (p *plugins) toolsFor(a audience.Audience) ([]tools.Declaration, map[string
 	var out []tools.Declaration
 	var bound map[string]*toolReg
 	for _, r := range regs {
-		if r.spec.Audience == "owner-console" && !ownerConsole || r.t.For != nil && !r.t.For(a) {
+		if r.spec.Audience == AudienceOwnerConsole && !ownerConsole || r.t.For != nil && !r.t.For(a) {
 			continue
 		}
 		out = append(out, r.t.Decl)
@@ -574,7 +571,7 @@ func (p *plugins) runTool(ctx context.Context, r *toolReg, c ToolCall) (res tool
 		return tools.Result{Text: fmt.Sprintf("工具 %s 没有执行：提供它的插件%s。", r.t.Decl.Name, why), IsError: true}
 	}
 	ownerConsole := ownerConsoleAudience(c.Audience)
-	if r.spec.Audience == "owner-console" && !ownerConsole || r.t.For != nil && !r.t.For(c.Audience) {
+	if r.spec.Audience == AudienceOwnerConsole && !ownerConsole || r.t.For != nil && !r.t.For(c.Audience) {
 		kind = "denied"
 		return tools.Result{Text: fmt.Sprintf("工具 %s 没有执行：当前听众不能用。", r.t.Decl.Name), IsError: true}
 	}

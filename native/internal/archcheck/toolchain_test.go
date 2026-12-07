@@ -25,10 +25,8 @@ var (
 	execLookPathExceptions = []execException{
 		{File: "mcpclient/process.go", Reason: "MCP 命令是用户在配置里写的名字，按 PATH 找是用户的本意，不是登记表里的固定程序"},
 	}
-	execCommandLiteralExceptions = []execException{
-		{File: "bench/ledger.go", Reason: "magpie 是开发用的用量 CLI，不是运行期程序，登记表不登记它"},
-	}
-	execExceptionMax = 2
+	execCommandLiteralExceptions = []execException{}
+	execExceptionMax             = 1
 )
 
 type execHit struct {

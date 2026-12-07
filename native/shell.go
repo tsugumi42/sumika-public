@@ -43,18 +43,13 @@ const (
 )
 
 type shell struct {
-	a    *app
-	opt  backend.Options
-	demo bool
-	// remote 不空：不开本地后台，只当界面连协议后台（remote.go）；rpcListen：本地后台开着时也开协议入口
-	remote    string
-	rpcListen bool
-	// inprocRPC：主窗口默认经进程内协议客户端（-inproc-rpc，默认开）
-	inprocRPC bool
-	host      *host
-	tray      *mygo.Tray
-	lg        atomic.Pointer[applog.Root] // 日志出口（desklog.go）；演示数据、没开成时是 nil
-	unroute   atomic.Pointer[func()]      // openLogAndRoute 接的 slog/log 默认值的还原函数；closeLog 先还原再关文件
+	a       *app
+	opt     backend.Options
+	demo    bool
+	host    *host
+	tray    *mygo.Tray
+	lg      atomic.Pointer[applog.Root] // 日志出口（desklog.go）；演示数据、没开成时是 nil
+	unroute atomic.Pointer[func()]      // openLogAndRoute 接的 slog/log 默认值的还原函数；closeLog 先还原再关文件
 	// noHostRedact 是没有宿主（托盘建不出来）时外壳自己的打码：照 s.opt 读一次令牌，别让令牌只靠正则猜
 	noHostRedact     backend.LogRedactor
 	noHostRedactOnce sync.Once
@@ -71,12 +66,18 @@ type shell struct {
 	// 开机自动启动的读写：默认是 mygo 的（它们要等界面线程的主循环转起来，所以不能在界面线程等自己）；测试里换掉
 	openAtLogin    func() bool
 	setOpenAtLogin func(bool) error
+	loginOn        atomic.Bool // 开机自动启动的缓存，设置页每帧读它不重复碰系统注册表；托盘和设置页共用 toggleOpenAtLogin 同步更新
+	loginLoaded    atomic.Bool
 	// autostart 是正式运行时开机自启的实现（watch.go 的 useWatchedAutostart）：Run 项启动守护进程；演示、远端界面和测试是 nil
 	autostart *watchdog.Autostart
 	// beat 是写心跳的（watch.go 的 startHeartbeat）；没开时是 nil
 	beat atomic.Pointer[watchdog.Beater]
 	// quitApp 是请求退出（mygo 的 App.Quit：它回到界面线程，触发 beforeQuit），托盘的退出项、sumika-ctl 的 quit 和退出流程最后一步都走它；测试里换掉
 	quitApp func()
+	// keepRunning 防止窗口藏到托盘后系统把后台进程降频到能效核（mygo#2197）；测试里可替换
+	keepRunning func(reason string) func()
+	// setBadgeCount 同步系统任务栏未读角标（mygo#2503）；测试里可替换
+	setBadgeCount func(int)
 
 	// 运行页存储统计（storage.go）：整个桌面程序一份，累计媒体新增字节；退出时写回
 	storageMu  sync.Mutex
@@ -94,14 +95,107 @@ type shell struct {
 	ctlPipe   string
 
 	// 以下只在界面线程读写
-	quit      int
-	trayErr   error
-	exitCode  int
-	hostState hostState
+	quit               int
+	trayErr            error
+	exitCode           int
+	hostState          hostState
+	releaseKeepRunning func()
+}
+
+// desktopToggles 把托盘菜单里的桌面开关同步给设置页（QQ 与接入）：启动后自动接收 QQ、开机自动启动。
+type desktopToggles struct {
+	autoReceive    func() (on, available bool)
+	setAutoReceive func(on bool)
+	openAtLogin    func() (on, available bool)
+	setOpenAtLogin func(on bool)
 }
 
 func newShell(a *app, opt backend.Options, demo bool) *shell {
-	return &shell{a: a, opt: opt, demo: demo, inprocRPC: true, openAtLogin: mygo.App.OpenAtLogin, setOpenAtLogin: mygo.App.SetOpenAtLogin, quitApp: mygo.App.Quit}
+	s := &shell{
+		a:              a,
+		opt:            opt,
+		demo:           demo,
+		openAtLogin:    mygo.App.OpenAtLogin,
+		setOpenAtLogin: mygo.App.SetOpenAtLogin,
+		quitApp:        mygo.App.Quit,
+		keepRunning: func(reason string) func() {
+			if !mygo.App.IsReady() {
+				return nil
+			}
+			return mygo.Power.KeepRunning(reason)
+		},
+		setBadgeCount: func(n int) {
+			if !mygo.App.IsReady() {
+				return
+			}
+			mygo.App.SetBadgeCount(n)
+		},
+	}
+	if a != nil {
+		a.setBadge = func(n int) {
+			if s.setBadgeCount != nil {
+				s.setBadgeCount(n)
+			}
+		}
+		a.deskToggles = desktopToggles{
+			autoReceive: func() (bool, bool) {
+				return s.autoRecv.Load(), !s.demo && s.settings.Load() != nil
+			},
+			setAutoReceive: func(on bool) {
+				if s.demo {
+					return
+				}
+				go s.setAutoReceive(on)
+			},
+			openAtLogin: func() (bool, bool) {
+				if s.demo || s.openAtLogin == nil || s.setOpenAtLogin == nil {
+					return false, false
+				}
+				return s.cachedOpenAtLogin(), true
+			},
+			setOpenAtLogin: func(on bool) {
+				if s.demo || s.setOpenAtLogin == nil {
+					return
+				}
+				s.toggleOpenAtLogin(on)
+			},
+		}
+	}
+	return s
+}
+
+func (s *shell) refreshOpenAtLogin() bool {
+	if s.openAtLogin == nil {
+		return false
+	}
+	on := s.openAtLogin()
+	s.loginOn.Store(on)
+	s.loginLoaded.Store(true)
+	return on
+}
+
+func (s *shell) cachedOpenAtLogin() bool {
+	if !s.loginLoaded.Load() {
+		return s.refreshOpenAtLogin()
+	}
+	return s.loginOn.Load()
+}
+
+func (s *shell) toggleOpenAtLogin(on bool) {
+	if s.setOpenAtLogin == nil {
+		return
+	}
+	if err := s.setOpenAtLogin(on); err != nil {
+		if s.a != nil {
+			s.a.status = "改开机启动失败：" + err.Error()
+		}
+		return
+	}
+	s.loginOn.Store(on)
+	s.loginLoaded.Store(true)
+	if s.a != nil {
+		s.a.post(func() {})
+	}
 }
 
 // fitWindow 把默认窗口大小缩进屏幕可用区：四周留一点，别贴满。
@@ -123,8 +217,6 @@ func (s *shell) ready() {
 	title := "Sumika"
 	if s.demo {
 		title = "Sumika（演示数据）"
-	} else if s.remote != "" {
-		title = "Sumika（远端后台）"
 	}
 	// 第一次打开的大小不超过屏幕（标题栏是自己画的，窗口比屏幕高就够不到顶行了）；之后记住上次的位置和大小
 	w, h, stateKey := 1640, 900, "main"
@@ -141,7 +233,6 @@ func (s *shell) ready() {
 	outer := a.win.Bounds()
 	contentW, contentH := a.win.ContentSize()
 	a.win.SetMinimumSize(min(380, w)+outer.Width-contentW, min(480, h)+outer.Height-contentH)
-	a.look.choose = s.chooseTheme
 	a.rm.logf = s.logf
 	a.trackForeground() // 窗口在不在前台：标已读要看（readmark.go）
 	// X、Alt+F4 只隐藏：窗口对象、选中的会话、订阅都留着（规格 3.1 第 4 条）。退出流程走完以后才放行
@@ -182,7 +273,7 @@ func (s *shell) ready() {
 		return
 	}
 	s.tray.OnClick(s.showMain)
-	if !s.demo && s.remote == "" {
+	if !s.demo {
 		st := &shellStats{s: s}
 		a.attachStats(st, st) // 运行页读数：请求时才看数据目录就绪没有，没就绪回"不可用"
 	}
@@ -202,17 +293,10 @@ func (s *shell) ready() {
 		go s.startCtl() // 演示也开管道（名字带 -demo），receive、gate 回 demo
 		return
 	}
-	if s.remote != "" {
-		s.tray.SetToolTip("Sumika · 远端后台")
-		go s.connectRemote()
-		return
-	}
 	s.opt.Attention = s.attention                                                  // 需要主人看的事：窗口不在前台就弹系统通知（attention.go）
 	s.opt.WindowForeground = func() bool { return s.a != nil && s.a.rm.fg.Load() } // 主动联系的导演：主人是不是正看着窗口
 	s.host = newHost(s.opt, func(st hostState) { a.post(func() { s.applyHost(st) }) })
 	s.host.onEnv = func(snap envcheck.Snapshot) { a.post(func() { s.a.host.Env = snap }) }
-	s.host.rpcListen = s.rpcListen
-	s.host.inprocRPC = s.inprocRPC
 	go func() {
 		s.initDataLocation()
 		s.openLogAndRoute() // 先开日志、再起宿主：宿主和后台的第一行就进文件
@@ -291,6 +375,7 @@ func (s *shell) applyHost(st hostState) {
 	}
 	s.hostState = st
 	s.a.host = st
+	s.syncKeepRunning(s.quit == quitRunning && (st.Phase == phaseReceiving || st.Phase == phaseLocal))
 	if st.Phase != phaseStopping && st.Phase != phaseStopped {
 		s.a.attach(st.Reader)
 		s.a.attachMemory(st.Memory)
@@ -367,7 +452,7 @@ func (s *shell) menu() *mygo.Menu {
 		{Label: "打开主窗口", Click: func(*mygo.MenuItem, *mygo.Window) { s.showMain() }},
 		{Label: "查看后台状态", Click: func(*mygo.MenuItem, *mygo.Window) { s.a.rail = 3; s.showMain() }},
 	}
-	if !s.demo && s.remote == "" {
+	if !s.demo {
 		busy := s.quit != quitRunning || st.Phase == phaseStarting || st.Phase == phaseSwitching
 		if st.Phase == phaseReceiving {
 			items = append(items, &mygo.MenuItem{Label: "停止接收 QQ", Disabled: busy, Click: func(*mygo.MenuItem, *mygo.Window) { go s.host.stopReceive() }})
@@ -384,10 +469,8 @@ func (s *shell) menu() *mygo.Menu {
 	}
 	// 开机启动默认不勾（ADR-209）；只有用户点了才写系统设置
 	items = append(items,
-		&mygo.MenuItem{Label: "开机自动启动", Type: mygo.MenuItemCheckbox, Checked: s.openAtLogin(), Click: func(it *mygo.MenuItem, _ *mygo.Window) {
-			if err := s.setOpenAtLogin(it.Checked); err != nil {
-				s.a.status = "改开机启动失败：" + err.Error()
-			}
+		&mygo.MenuItem{Label: "开机自动启动", Type: mygo.MenuItemCheckbox, Checked: s.refreshOpenAtLogin(), Click: func(it *mygo.MenuItem, _ *mygo.Window) {
+			s.toggleOpenAtLogin(it.Checked)
 		}},
 		mygo.Separator(),
 		&mygo.MenuItem{Label: "退出 Sumika（后台和界面一起退出）", Click: func(*mygo.MenuItem, *mygo.Window) { s.quitApp() }},
@@ -407,15 +490,35 @@ func (s *shell) beforeQuit(e *mygo.QuitEvent) {
 	}
 	e.PreventDefault()
 	s.quit = quitStopping
+	s.releasePowerKeepRunning()
+	s.clearBadge()
 	s.a.status = "正在退出：收好后台再关"
 	h := s.host
-	pend, st := s.a.pn.unsaved(), s.settings.Load() // 分栏的选择改了不到半秒就退出，防抖还没写的那一份
+	st := s.settings.Load()
+	w := &s.a.workbench.shell
+	var pendingPanes *desksettings.ShellPanes
+	if w.panesDirty {
+		p := panesToDesk(w.st.Panes)
+		pendingPanes = &p
+	}
+	var pendingLook *desksettings.Look
+	if w.lookDirty {
+		l := s.a.lookToDesk(w.look)
+		pendingLook = &l
+	}
 	appearance, revision := s.a.look.settings, s.a.look.revision
 	go func() {
 		s.markQuitting()     // 先让守护进程知道这是用户要退出：收尾超时按异常码退出也不会被拉起
 		s.a.deskSaves.wait() // 已经排队的先写完，下面补写的才是最新的
-		if pend != nil && st != nil {
-			s.writePanes(st, *pend)
+		if pendingPanes != nil && st != nil {
+			if err := st.SetShellPanes(*pendingPanes); err != nil {
+				s.logf("存栏位偏好失败：%v", err)
+			}
+		}
+		if pendingLook != nil && st != nil {
+			if err := st.SetLook(*pendingLook); err != nil {
+				s.logf("存外观失败：%v", err)
+			}
 		}
 		if revision > 0 && st != nil {
 			s.writeAppearance(st, appearance, revision)
@@ -444,6 +547,40 @@ func (s *shell) beforeQuit(e *mygo.QuitEvent) {
 			mygo.App.Exit(1)
 		}
 	}()
+}
+
+func (s *shell) syncKeepRunning(active bool) {
+	if s.demo || !active {
+		s.releasePowerKeepRunning()
+		return
+	}
+	if s.releaseKeepRunning != nil || s.keepRunning == nil {
+		return
+	}
+	s.releaseKeepRunning = s.keepRunning("Sumika 后台运行与消息接收")
+}
+
+func (s *shell) releasePowerKeepRunning() {
+	if rel := s.releaseKeepRunning; rel != nil {
+		s.releaseKeepRunning = nil
+		rel()
+	}
+}
+
+func (s *shell) clearBadge() {
+	if s.a != nil {
+		s.a.applyBadgeCount(0)
+		return
+	}
+	if s.setBadgeCount != nil {
+		s.setBadgeCount(0)
+	}
+}
+
+func (s *shell) willQuit() {
+	s.releasePowerKeepRunning()
+	s.clearBadge()
+	s.destroyTray()
 }
 
 func (s *shell) destroyTray() {

@@ -61,7 +61,7 @@ func stuckWrite(entered chan struct{}) func(*Config) {
 func quitDuringTool(t *testing.T) *harness {
 	t.Helper()
 	entered := make(chan struct{}, 1)
-	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("write", writeCall) + `,` + textReply + `]`, mutate: stuckWrite(entered)})
+	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("open", writeCall) + `,` + textReply + `]`, mutate: stuckWrite(entered)})
 	h.hub.Send(h.c.CharacterID, "写个文件")
 	recv(t, entered, "工具开始执行")
 	h.hub.Seal()
@@ -78,7 +78,7 @@ func quitDuringTool(t *testing.T) *harness {
 func TestQuitDuringToolSurfacesAndReminds(t *testing.T) {
 	t.Parallel()
 	h := quitDuringTool(t)
-	if got := h.turnsInDB(); len(got) != 1 || got[0] != (turnOutcome{"stopped", `["write"]`}) {
+	if got := h.turnsInDB(); len(got) != 1 || got[0] != (turnOutcome{"stopped", `["open"]`}) {
 		t.Fatalf("回合是被停下的，带上被切断的工具名：%+v", got)
 	}
 	var ran atomic.Int32
@@ -87,7 +87,7 @@ func TestQuitDuringToolSurfacesAndReminds(t *testing.T) {
 	if sf.notices != 1 || !strings.Contains(sf.text, "程序退出") || !strings.Contains(sf.text, "1 个工具没有跑完") {
 		t.Fatalf("重启后留得住一行系统行：%+v", sf)
 	}
-	if len(sf.steps) != 1 || sf.steps[0].Name != "write" || sf.steps[0].Interrupted != store.InterruptedByExit || !sf.steps[0].IsError {
+	if len(sf.steps) != 1 || sf.steps[0].Name != "open" || sf.steps[0].Interrupted != store.InterruptedByExit || !sf.steps[0].IsError {
 		t.Fatalf("被切断的 write 挂在系统行上，标成程序退出时中断：%+v", sf.steps)
 	}
 	if !strings.Contains(sf.steps[0].Args, "a.txt") {
@@ -97,7 +97,7 @@ func TestQuitDuringToolSurfacesAndReminds(t *testing.T) {
 	if ran.Load() != 0 {
 		t.Fatalf("新进程不重跑：%d 次", ran.Load())
 	}
-	if b := r.body(0); !strings.Contains(b, "上一轮还没做完，后台就退出了：write跑到一半，不知道结果") {
+	if b := r.body(0); !strings.Contains(b, "上一轮还没做完，后台就退出了：open跑到一半，不知道结果") {
 		t.Fatalf("正常退出也要提醒她一次：%s", b)
 	}
 	r.send("好")
@@ -119,7 +119,7 @@ func TestCrashDuringToolSurfaces(t *testing.T) {
 		t.Fatalf("被杀也留得住：%+v", sf)
 	}
 	r.send("刚才写好了吗")
-	if b := r.body(0); strings.Contains(b, "这一轮被中断了") || !strings.Contains(b, "write跑到一半") {
+	if b := r.body(0); strings.Contains(b, "这一轮被中断了") || !strings.Contains(b, "open跑到一半") {
 		t.Fatalf("系统行不进她的历史，提醒走原来那条路：%s", b)
 	}
 	// 再收拾一次（再重启）不重复出行
@@ -133,10 +133,10 @@ func TestCrashDuringToolSurfaces(t *testing.T) {
 func TestCrashKeepsFinishedToolBeforeInterruptedOne(t *testing.T) {
 	t.Parallel()
 	entered := make(chan struct{}, 1)
-	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("read", `{"path":"a.txt"}`) + `,` + callReply("write", writeCall) + `,` + textReply + `]`,
+	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("clipboard", `{"action":"read"}`) + `,` + callReply("open", writeCall) + `,` + textReply + `]`,
 		mutate: func(c *Config) {
 			c.ExecTool = func(ctx context.Context, _, name string, _ jsjson.Value) (tools.Result, error) {
-				if name == "read" {
+				if name == "clipboard" {
 					return tools.Result{Text: "内容"}, nil
 				}
 				entered <- struct{}{}
@@ -145,10 +145,10 @@ func TestCrashKeepsFinishedToolBeforeInterruptedOne(t *testing.T) {
 			}
 		}})
 	h.hub.Send(h.c.CharacterID, "看看再写")
-	recv(t, entered, "write 开始执行")
+	recv(t, entered, "open 开始执行")
 	r := restart(t, h, harnessOpts{mode: "yolo", replies: `[` + textReply + `]`})
 	sf := r.surfaceOf()
-	if len(sf.steps) != 2 || sf.steps[0].Name != "read" || sf.steps[0].Interrupted != "" || sf.steps[0].IsError || sf.steps[1].Name != "write" || sf.steps[1].Interrupted != store.InterruptedByExit {
+	if len(sf.steps) != 2 || sf.steps[0].Name != "clipboard" || sf.steps[0].Interrupted != "" || sf.steps[0].IsError || sf.steps[1].Name != "open" || sf.steps[1].Interrupted != store.InterruptedByExit {
 		t.Fatalf("已完成的 read 照样显示，write 是中断的：%+v", sf.steps)
 	}
 	if !strings.Contains(sf.text, "1 个工具没有跑完") {
@@ -174,7 +174,7 @@ func TestQuitWithoutToolWritesNoNotice(t *testing.T) {
 func TestRunningTurnsCountsLiveTurn(t *testing.T) {
 	t.Parallel()
 	entered := make(chan struct{}, 1)
-	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("write", writeCall) + `,` + textReply + `]`, mutate: stuckWrite(entered)})
+	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("open", writeCall) + `,` + textReply + `]`, mutate: stuckWrite(entered)})
 	if n := h.hub.RunningTurns(); n != 0 {
 		t.Fatalf("还没开始：%d", n)
 	}

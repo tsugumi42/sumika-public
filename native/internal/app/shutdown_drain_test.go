@@ -48,8 +48,8 @@ func holdApprovalWrite(t *testing.T, a *App) (func(), <-chan approval.Decision, 
 	go func() {
 		asked <- a.approvals.Ask(context.Background(), approval.Request{
 			ID: "shutdown-card", ToolCallID: "shutdown-tool", CharacterID: testChar,
-			Tool: "write", Title: "写编的文件", CreatedAt: 1, ExpiresAt: 600001,
-		}, nil)
+			Tool: "open", Title: "打开编的文件", CreatedAt: 1, ExpiresAt: 600001,
+		})
 	}()
 	shutdownRecv(t, entered, "审批开始写库")
 	t.Cleanup(func() {
@@ -133,7 +133,7 @@ func TestShutdownDrainsApprovalBeforeClosingStore(t *testing.T) {
 				t.Fatalf("审批结局不完整：%s %s", status, decision)
 			}
 			// 关闭准入：关机以后新卡片不会再尝试落库。
-			d := a.approvals.Ask(context.Background(), approval.Request{ID: "after-shutdown"}, nil)
+			d := a.approvals.Ask(context.Background(), approval.Request{ID: "after-shutdown"})
 			if d.Kind != "cancelled" || d.Reason != "审批已经关闭" {
 				t.Fatalf("关机以后仍接审批：%+v", d)
 			}

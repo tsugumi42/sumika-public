@@ -1,6 +1,6 @@
 // Package winshell 是新界面的窗口外壳：导航、会话列表、标题栏、右侧栏、窄窗三层和抽屉。
 // 组件、令牌和几何都来自原型 cmd/sumika-proto（ADR-283～285），数据与动作全从参数进，不碰后台类型。
-// 依赖方向写死：只依赖 mygo 和 internal/chatui，不许依赖 MewTypeUI（archcheck 卡着）。
+// 依赖方向写死：只依赖 mygo 和 internal/chatui，不许依赖外部旧组件库（archcheck 卡着）。
 package winshell
 
 import (
@@ -101,7 +101,8 @@ func NewGeometry(t chatui.Tokens) Geometry {
 	g.ComposerMin = chatui.ComposerMinHeight(t) // 胶囊输入框的高（ADR-351），外壳按它预留消息列底下的位置
 	g.IconSmall = m.SizeIconSm
 	g.ControlWide, g.ValueWidth = 280*kt, 40*kt
-	g.SettingsGroupWidth, g.SettingsSelectWidth, g.SettingsDot = 640*kt, 160*kt, 6*kt
+	// 分组面最宽 640 不跟字号缩放（同 SettingsWidth / NavWidth）：拖字号滑块时卡片不能横向挪动把滑块从手底下拽走
+	g.SettingsGroupWidth, g.SettingsSelectWidth, g.SettingsDot = 640, 160*kt, 6*kt
 	g.SettingsInsetX = g.SpaceMedium
 	g.ConversationAvatar, g.ConversationInset = 46*kt, g.SpaceSmall
 	if os.Getenv("DL_AVATAR") == "40" { // 临时：设计专场并排图
@@ -229,7 +230,8 @@ var (
 	StatusTransition = mo.status
 	ContentFadeAnim  = mo.contentFade
 	DropdownGrow     = mo.ddGrow
-	DropdownShrink   = mo.ddShrink
+	DropdownFade     = mo.ddFade
+	DropdownExit     = mo.ddExit
 )
 
 // popTransition 是进出场用同一个起点的 Transition：in 进、out 出。

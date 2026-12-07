@@ -181,11 +181,11 @@ func (p *Plugin) Setup(r *turn.Registry) (func(), error) {
 		}
 	}
 	for _, t := range []turn.Tool{
-		{Decl: previewDecl, For: p.Host.Visible, Exec: p.preview},
-		{Decl: applyDecl, For: p.Host.Visible, Exec: p.apply},
-		{Decl: rollbackDecl, For: p.Host.Visible, Exec: p.rollback},
-		{Decl: listDecl, For: p.Host.Visible, Exec: p.list},
-		{Decl: cancelDecl, For: p.Host.Visible, Exec: p.cancel},
+		{Decl: previewDecl, Timeout: 20 * time.Second, For: p.Host.Visible, Exec: p.preview},
+		{Decl: applyDecl, Timeout: 330 * time.Second, For: p.Host.Visible, Exec: p.apply},
+		{Decl: rollbackDecl, Timeout: 20 * time.Second, For: p.Host.Visible, Exec: p.rollback},
+		{Decl: listDecl, Parallel: true, Timeout: 5 * time.Second, For: p.Host.Visible, Exec: p.list},
+		{Decl: cancelDecl, Timeout: 5 * time.Second, For: p.Host.Visible, Exec: p.cancel},
 	} {
 		undo, err := r.OnTool(t)
 		if err != nil {

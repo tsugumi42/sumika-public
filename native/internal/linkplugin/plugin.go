@@ -513,7 +513,7 @@ func (p *Plugin) Manifest() turn.Manifest {
 // Setup 实现 turn.Plugin：拼参考信息、详情工具，换上宿主给的插件日志（停掉时清掉）
 func (p *Plugin) Setup(r *turn.Registry) (func(), error) {
 	r.OnContext(p.context)
-	if _, err := r.OnTool(turn.Tool{Decl: Decl, Exec: p.detail, For: func(_ audience.Audience) bool { return p.snapshot().Settings.Context.Enabled }}); err != nil {
+	if _, err := r.OnTool(turn.Tool{Decl: Decl, Parallel: true, Timeout: 10 * time.Second, Exec: p.detail, For: func(_ audience.Audience) bool { return p.snapshot().Settings.Context.Enabled }}); err != nil {
 		return nil, err
 	}
 	p.setTrace(r.Trace)

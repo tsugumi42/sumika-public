@@ -22,7 +22,7 @@ func artistErr(err error) error {
 }
 
 func (b *ctlBackend) ArtistList(ctx context.Context, platform, status string, n int) (ctlproto.ArtistListResult, error) {
-	r, err := b.checkpointReader()
+	r, err := b.desktopReader()
 	if err != nil {
 		return ctlproto.ArtistListResult{}, err
 	}
@@ -43,7 +43,7 @@ func artistChange(platform string, c backend.ArtistChangeOut) ctlproto.ArtistCha
 }
 
 func (b *ctlBackend) ArtistImport(ctx context.Context, platform, path string) (ctlproto.ArtistChange, error) {
-	r, err := b.checkpointReader()
+	r, err := b.desktopReader()
 	if err != nil {
 		return ctlproto.ArtistChange{}, err
 	}
@@ -52,7 +52,7 @@ func (b *ctlBackend) ArtistImport(ctx context.Context, platform, path string) (c
 }
 
 func (b *ctlBackend) ArtistUndo(ctx context.Context, platform, batch string) (ctlproto.ArtistChange, error) {
-	r, err := b.checkpointReader()
+	r, err := b.desktopReader()
 	if err != nil {
 		return ctlproto.ArtistChange{}, err
 	}
@@ -61,7 +61,7 @@ func (b *ctlBackend) ArtistUndo(ctx context.Context, platform, batch string) (ct
 }
 
 func (b *ctlBackend) ArtistConfirm(ctx context.Context, platform string, ids []string) (ctlproto.ArtistChange, error) {
-	r, err := b.checkpointReader()
+	r, err := b.desktopReader()
 	if err != nil {
 		return ctlproto.ArtistChange{}, err
 	}
@@ -70,7 +70,7 @@ func (b *ctlBackend) ArtistConfirm(ctx context.Context, platform string, ids []s
 }
 
 func (b *ctlBackend) ArtistRemove(ctx context.Context, platform string, ids []string) (ctlproto.ArtistChange, error) {
-	r, err := b.checkpointReader()
+	r, err := b.desktopReader()
 	if err != nil {
 		return ctlproto.ArtistChange{}, err
 	}

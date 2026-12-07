@@ -45,9 +45,6 @@ func (b *Built) slim(msgs []Msg) ([]Msg, int) {
 		}
 		n++
 		out[i].Text = fmt.Sprintf("（较早的工具结果，约 %d 字，上下文快满了先省略；需要的话重新查一次）", chars)
-		if out[i].Ref != nil {
-			out[i].Text = fmt.Sprintf("（较早的工具结果已省略；用 result_read 读取 id=%s，完整性=%t）", out[i].Ref.ID, out[i].Ref.Complete)
-		}
 		out[i].Text += out[i].ControlledText
 	}
 	if toolPairProblems(out) {

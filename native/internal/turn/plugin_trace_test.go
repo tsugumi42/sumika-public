@@ -179,7 +179,7 @@ func TestPluginTracePrepareRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	prep := func() (PreparedCall, *tools.Result) {
-		pc, imm, err := prepareCall(context.Background(), Config{}, Workspace{}, "ctx", h.plugins, Call{Name: "recall_raw", Args: args}, "", "c1", "local:sumika", "run",
+		pc, imm, err := prepareCall(context.Background(), Config{}, "ctx", h.plugins, Call{Name: "recall_raw", Args: args}, "", "c1", "local:sumika", "run",
 			audience.Console("local:sumika"), decls, regs, kernel.Invocation{ToolID: "t1"}, nil)
 		if err != nil {
 			t.Fatal(err)

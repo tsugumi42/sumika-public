@@ -89,8 +89,8 @@ func loopsPageApp(t *testing.T, tasks ...api.LoopInfo) (*app, *ui.Tester, *fakeL
 	if len(tasks) > 0 {
 		a.localStatus = map[string]api.LocalStatus{key.Conversation: {Key: key, LoopTasks: tasks}}
 	}
-	tt := shellTester(a, 2048, 1030)
-	click(t, tt, "定期任务")
+	tt := shellTester(a, 2048, 2400)
+	click(t, tt, "工具与实验")
 	return a, tt, f, key
 }
 
@@ -109,22 +109,22 @@ func loopFixture(id int, prompt string) api.LoopInfo {
 		Expires: now.Add(7 * 24 * time.Hour).UnixMilli()}
 }
 
-// “定期任务”在设置左栏里排在“通知”后面、“数据”前面；点了标题和内容都换成它，旧分类的下标不动。
+// 定期任务收纳在“工具与实验”分类里，排在“数据与系统”后面。
 func TestLoopsCategoryPlacedAfterNotifications(t *testing.T) {
 	a, tt, _, _ := loopsPageApp(t)
-	if !a.loopsUI.page || a.realTab != tabLook {
-		t.Fatalf("页面状态：loops=%v realTab=%d", a.loopsUI.page, a.realTab)
+	if a.activeWorkbenchSettingsTab() != wbCatTools {
+		t.Fatalf("页面状态：tab=%q", a.activeWorkbenchSettingsTab())
 	}
 	y := func(key string) float32 { return boxOf(t, tt, key).Box.Y }
-	if !(y(categoryKey(tabNotify)) < y("category-loops") && y("category-loops") < y(categoryKey(tabData))) {
-		t.Fatalf("定期任务应排在通知和数据之间：%v %v %v", y(categoryKey(tabNotify)), y("category-loops"), y(categoryKey(tabData)))
+	if !(y("category-"+wbCatMemory) < y("category-"+wbCatData) && y("category-"+wbCatData) < y("category-"+wbCatTools)) {
+		t.Fatalf("工具与实验应排在数据与系统后面：%v %v %v", y("category-"+wbCatMemory), y("category-"+wbCatData), y("category-"+wbCatTools))
 	}
 	if b := boxOf(t, tt, "settings-title"); b.Box.W == 0 || !tt.HasText("定期任务") {
-		t.Fatal("内容区标题不是定期任务")
+		t.Fatal("内容区没有定期任务卡片")
 	}
-	click(t, tt, "通知") // 点回旧分类：下标照旧
-	if a.loopsUI.page || a.realTab != tabNotify {
-		t.Fatalf("点回通知后 loops=%v realTab=%d，应为 false 和 %d", a.loopsUI.page, a.realTab, tabNotify)
+	click(t, tt, "记忆与提醒")
+	if a.activeWorkbenchSettingsTab() != wbCatMemory {
+		t.Fatalf("点回记忆与提醒后 tab=%q", a.activeWorkbenchSettingsTab())
 	}
 }
 

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"sumika-native/internal/ecosystem"
 	"sumika-native/internal/kernel"
 )
 
@@ -65,7 +64,7 @@ func (c *Client) Start(p *ResolvedCall, inv kernel.Invocation, parent context.Co
 		cancel()
 		return nil, err
 	}
-	j := &Job{ID: ecosystem.ID(), owner: p.access.Scope(), cancel: cancel, done: make(chan struct{})}
+	j := &Job{ID: newID(), owner: p.access.Scope(), cancel: cancel, done: make(chan struct{})}
 	c.mu.Lock()
 	if c.jobs == nil {
 		c.jobs = map[string]*Job{}

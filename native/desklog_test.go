@@ -98,7 +98,7 @@ agent:
 	if err := os.WriteFile(filepath.Join(data, "config", "sumika.yml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return backend.Options{Root: root, DataDir: data, DialContext: refuseDial, SharedAnalyzer: testAnalyzer()}
+	return backend.Options{Root: root, DataDir: data, DialContext: refuseDial}
 }
 
 // deskLogLines 读 logs/ 下唯一的 desk-*.log

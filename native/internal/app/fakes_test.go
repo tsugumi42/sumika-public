@@ -437,9 +437,8 @@ func (e *testEnv) options() Options {
 	}
 	// BackupTempRoots 给空：数据目录在系统临时目录下时备份服务本会无视配置里的 backup.dir、一律放旁边；这里的测试要用配置里写的备份目录（都是临时目录里的）
 	return Options{Root: e.root, DataDir: e.data, Mode: Receive, Account: testAccount, Logf: e.logf, DialContext: refuseLegacy, BackupTempRoots: []string{},
-		SharedAnalyzer: testAnalyzer(), OutletPace: channel.Pace{PerChar: 20 * time.Microsecond, Max: 20 * time.Millisecond, Retry: 10 * time.Millisecond}, LLM: llm.New(llm.Magpie(e.llm.URL)), Now: e.nowAt, LinkFetcher: e.linkFetcher, LinkEchoWait: 50 * time.Millisecond, LinkVerifyTimeout: callTimeout,
+		OutletPace: channel.Pace{PerChar: 20 * time.Microsecond, Max: 20 * time.Millisecond, Retry: 10 * time.Millisecond}, LLM: llm.New(llm.Magpie(e.llm.URL)), Now: e.nowAt, LinkFetcher: e.linkFetcher, LinkEchoWait: 50 * time.Millisecond, LinkVerifyTimeout: callTimeout,
 		LifeClient: e.lifeHTTP(), LifeGeocodeURL: e.lifeGeocodeURL, LifeForecastURL: e.lifeForecastURL,
-		RemoteApprovalTick: 20 * time.Millisecond,
 		// 协议端不回包的用例要等这个时限；3 秒对进程内的假协议端足够宽，比默认 10 秒省下每次 7 秒
 		QQCallTimeout: callTimeout, QQQueryGap: 10 * time.Millisecond,
 		// 模型出错的用例不陪真实的 1+2+4+8 秒退避：重试照样发生，只是间隔短

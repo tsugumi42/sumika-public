@@ -16,12 +16,9 @@ import (
 var _ ctlserver.ChatBackend = (*ctlBackend)(nil)
 
 func (b *ctlBackend) Chat(ctx context.Context, req ctlserver.ChatRequest) (ctlproto.ChatResult, error) {
-	r, err := b.checkpointReader() // 取可写桌面的读写入口：没有可写后台（只看历史）回 readonly，演示模式回 demo
+	r, err := b.desktopReader() // 取可写桌面的读写入口：没有可写后台（只看历史）回 readonly，演示模式回 demo
 	if err != nil {
 		return ctlproto.ChatResult{}, err
-	}
-	if link, archive, on := b.bunMode(); on { // 本地私聊交给了 Bun：执行体在 Bun，这里只翻译（规格-本地私聊切到Bun 第十一节）；绝不调 Go 的 SelftestChat
-		return b.chatViaBun(ctx, r, link, archive, req)
 	}
 	return chatReply(r.SelftestChat(ctx, backend.SelftestRequest{Character: req.Character, New: req.New, Text: req.Text, Timeout: req.Timeout}))
 }

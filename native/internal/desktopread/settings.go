@@ -71,11 +71,12 @@ func (r SettingsReader) ReadSettings(ctx context.Context) (api.Result[api.Settin
 		{"memory.write.autoConfirm", c.Memory.Write.AutoConfirm}, {"memory.write.confirmOccasions", c.Memory.Write.ConfirmOccasions}, {"memory.write.confirmKinds", c.Memory.Write.ConfirmKinds}, {"memory.write.quarantineSince", c.Memory.Write.QuarantineSince},
 		{"expression.learnGroups", c.Expression.LearnGroups}, {"expression.learnPrivate", c.Expression.LearnPrivate}, {"expression.learnHome", c.Expression.LearnHome}, {"expression.autoApprove", c.Expression.AutoApprove}, {"expression.reviewHours", c.Expression.ReviewHours}, {"expression.reviewBatches", c.Expression.ReviewBatches},
 		{"vision.enabled", c.Vision.Enabled}, {"vision.model", c.Vision.Model}, {"vision.concurrency", c.Vision.Concurrency}, {"vision.backfillLanes", c.Vision.BackfillLanes}, {"vision.direct", c.Vision.Direct}, {"vision.directMax", c.Vision.DirectMax},
-		{"tools.workdir", c.Tools.Workdir}, {"tools.approvalMinutes", c.Tools.ApprovalMinutes}, {"tools.approvalMode", c.Tools.ApprovalMode}, {"tools.lineEnding", c.Tools.LineEnding}, {"tools.autoApproveDirs", c.Tools.AutoApproveDirs},
 		{"backup.dir", c.Backup.Dir}, {"backup.daily", c.Backup.Daily}, {"backup.dailyMedia", c.Backup.DailyMedia}, {"backup.alertGB", c.Backup.AlertGB}, {"backup.minFreeGB", c.Backup.MinFreeGB}, {"backup.runMaxHours", c.Backup.RunMaxHours}, {"backup.closeWaitSeconds", c.Backup.CloseWaitSeconds},
 		{"plugins.sessions", PluginSettings(&c)}, {"reply.deny", DenySettings(&c)},
-		{"notifications.goal", c.Notifications.Goal}, {"notifications.loop", c.Notifications.Loop}, {"notifications.approval", c.Notifications.Approval}, {"notifications.question", c.Notifications.Question}, {"notifications.reminder", c.Notifications.Reminder},
-		{"qq.remoteApproval.enabled", c.QQ.RemoteApproval.Enabled}, {"qq.remoteApproval.awayAfterSeconds", c.QQ.RemoteApproval.AwayAfterSeconds},
+		{"notifications.goal", c.Notifications.Goal}, {"notifications.loop", c.Notifications.Loop}, {"notifications.question", c.Notifications.Question}, {"notifications.reminder", c.Notifications.Reminder},
+		{"qq.owner", string(c.QQ.Owner)}, {"qq.reply", c.QQ.Reply}, {"group.mode", c.Group.Mode}, {"group.frequency", c.Group.Frequency}, {"group.jitter", c.Group.Jitter},
+		{"qq.media.download", c.QQ.Media.Download}, {"qq.backfill.enabled", c.QQ.Backfill.Enabled}, {"qq.backfill.groups", c.QQ.Backfill.Groups}, {"qq.forward.fetch", c.QQ.Forward.Fetch},
+		{"qq.goSend", c.QQ.GoSend}, {"qq.media.ffmpeg", c.QQ.Media.FFmpeg}, {"qq.media.ffprobe", c.QQ.Media.FFprobe},
 	}
 	var ids []string
 	for id := range c.Characters {
@@ -174,7 +175,7 @@ func (r SettingsReader) ReadSettings(ctx context.Context) (api.Result[api.Settin
 		out.Items.Items = append(out.Items.Items, result)
 	}
 	// 这些值只来自程序真正启用的界面、数据与宿主状态；缺来源时明确未接入。
-	for _, key := range []string{"appearance.theme", "appearance.reducedMotion", "appearance.fontSize", "appearance.layout", "occupation", "models.capabilities", "tools.execution", "tools.uiApproval", "platform.selectedAccount", "platform.connection", "notifications.alerts", "notifications.autostart", "data.group", "data.run", "data.localPath", "data.qqPath", "data.mode", "data.size", "shortcuts.registered"} {
+	for _, key := range []string{"appearance.theme", "appearance.reducedMotion", "appearance.fontSize", "appearance.layout", "occupation", "models.capabilities", "tools.uiApproval", "platform.selectedAccount", "platform.connection", "notifications.alerts", "notifications.autostart", "data.group", "data.run", "data.localPath", "data.qqPath", "data.mode", "data.size", "shortcuts.registered"} {
 		setting := api.Setting{Key: key, Source: "runtime"}
 		labelSetting(&setting, key, redact)
 		result := api.Result[api.Setting]{State: api.Unsupported, Value: setting, Err: errors.New("尚未接入")}

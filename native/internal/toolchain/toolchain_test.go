@@ -81,7 +81,7 @@ func pathPath(name string) func(layout) string {
 
 func populateBundled(t *testing.T, l layout) {
 	t.Helper()
-	for _, name := range []string{"pwsh", "powershell", "rg", "fd", "ffmpeg", "ffprobe", "git"} {
+	for _, name := range []string{"ffmpeg", "ffprobe"} {
 		writeFake(t, vendorPath(name)(l))
 	}
 }
@@ -94,16 +94,14 @@ func populateConfig(t *testing.T, l layout) {
 
 func populatePath(t *testing.T, l layout) {
 	t.Helper()
-	for _, name := range []string{"pwsh", "powershell", "rg", "fd", "ffmpeg", "ffprobe", "git", "taskkill", "rundll32"} {
+	for _, name := range []string{"ffmpeg", "ffprobe", "taskkill", "rundll32"} {
 		writeFake(t, pathPath(name)(l))
 	}
 }
 
 func populateSystem(t *testing.T, l layout) {
 	t.Helper()
-	writeFake(t, filepath.Join(l.programFiles, "PowerShell", "7", "pwsh.exe"))
 	writeFake(t, filepath.Join(l.systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"))
-	writeFake(t, filepath.Join(l.programFiles, "Git", "cmd", "git.exe"))
 	writeFake(t, filepath.Join(l.systemRoot, "System32", "taskkill.exe"))
 	writeFake(t, filepath.Join(l.systemRoot, "System32", "rundll32.exe"))
 }
@@ -139,13 +137,8 @@ func TestLookupOrderLayouts(t *testing.T) {
 		{
 			name: "只有自带", setup: populateBundled,
 			want: map[string]expectation{
-				"pwsh":       {SourceBundled, vendorPath("pwsh")},
-				"powershell": {SourceBundled, vendorPath("pwsh")}, // 执行用的先 7
-				"rg":         {SourceBundled, vendorPath("rg")},
-				"fd":         {SourceBundled, vendorPath("fd")},
-				"ffmpeg":     {SourceBundled, vendorPath("ffmpeg")},
-				"ffprobe":    {SourceBundled, vendorPath("ffprobe")},
-				"git":        {SourceBundled, vendorPath("git")},
+				"ffmpeg":  {SourceBundled, vendorPath("ffmpeg")},
+				"ffprobe": {SourceBundled, vendorPath("ffprobe")},
 			},
 		},
 		{
@@ -158,24 +151,16 @@ func TestLookupOrderLayouts(t *testing.T) {
 		{
 			name: "只有 PATH", setup: populatePath,
 			want: map[string]expectation{
-				"pwsh":       {SourcePath, pathPath("pwsh")},
-				"powershell": {SourcePath, pathPath("pwsh")}, // 先 7
-				"rg":         {SourcePath, pathPath("rg")},
-				"fd":         {SourcePath, pathPath("fd")},
-				"ffmpeg":     {SourcePath, pathPath("ffmpeg")},
-				"ffprobe":    {SourcePath, pathPath("ffprobe")},
-				"git":        {SourcePath, pathPath("git")},
+				"ffmpeg":  {SourcePath, pathPath("ffmpeg")},
+				"ffprobe": {SourcePath, pathPath("ffprobe")},
 			},
 		},
 		{
 			name: "只有系统目录", setup: populateSystem,
 			want: map[string]expectation{
-				"pwsh":       {SourceSystem, func(l layout) string { return filepath.Join(l.programFiles, "PowerShell", "7", "pwsh.exe") }},
-				"powershell": {SourceSystem, func(l layout) string { return filepath.Join(l.programFiles, "PowerShell", "7", "pwsh.exe") }},
 				"powershell51": {SourceSystem, func(l layout) string {
 					return filepath.Join(l.systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 				}},
-				"git":      {SourceSystem, func(l layout) string { return filepath.Join(l.programFiles, "Git", "cmd", "git.exe") }},
 				"taskkill": {SourceSystem, func(l layout) string { return filepath.Join(l.systemRoot, "System32", "taskkill.exe") }},
 				"rundll32": {SourceSystem, func(l layout) string { return filepath.Join(l.systemRoot, "System32", "rundll32.exe") }},
 			},
@@ -189,16 +174,11 @@ func TestLookupOrderLayouts(t *testing.T) {
 				populateSystem(t, l)
 			},
 			want: map[string]expectation{
-				"pwsh":       {SourceBundled, vendorPath("pwsh")},
-				"powershell": {SourceBundled, vendorPath("pwsh")},
 				"powershell51": {SourceSystem, func(l layout) string {
 					return filepath.Join(l.systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 				}},
-				"rg":       {SourceBundled, vendorPath("rg")},
-				"fd":       {SourceBundled, vendorPath("fd")},
 				"ffmpeg":   {SourceBundled, vendorPath("ffmpeg")},
 				"ffprobe":  {SourceBundled, vendorPath("ffprobe")},
-				"git":      {SourceBundled, vendorPath("git")},
 				"taskkill": {SourceSystem, func(l layout) string { return filepath.Join(l.systemRoot, "System32", "taskkill.exe") }},
 				"rundll32": {SourceSystem, func(l layout) string { return filepath.Join(l.systemRoot, "System32", "rundll32.exe") }},
 			},
@@ -240,62 +220,20 @@ func TestLookupOrderLayouts(t *testing.T) {
 	}
 }
 
-// 执行工具那一行先 7 后 5.1：自带里只有 5.1 时，powershell 行用它，pwsh 行不算找到。
-func TestPowerShellBundledFiveOne(t *testing.T) {
-	l := newLayout(t)
-	writeFake(t, vendorPath("powershell")(l))
-	results := Resolve(l.env())
-	if got := byName(t, results, "pwsh"); got.Found {
-		t.Errorf("pwsh 行只认 7，不该找到 %+v", got)
-	}
-	ps := byName(t, results, "powershell")
-	if !ps.Found || !samePath(ps.Path, vendorPath("powershell")(l)) || ps.Source != SourceBundled {
-		t.Errorf("powershell 行应找到自带的 5.1：%+v", ps)
-	}
-}
-
-// 有的机器上 fd 装成 fdfind：PATH 里只有 fdfind 也要找到。
-func TestFdAliasFromPath(t *testing.T) {
-	l := newLayout(t)
-	writeFake(t, filepath.Join(l.pathDir, exeName("fdfind")))
-	got := byName(t, Resolve(l.env()), "fd")
-	if !got.Found || !samePath(got.Path, filepath.Join(l.pathDir, exeName("fdfind"))) || got.Source != SourcePath {
-		t.Errorf("fd 应找到 PATH 里的 fdfind：%+v", got)
-	}
-}
-
 // Windows 上程序名带 .exe，别的系统不带。
 func TestExeName(t *testing.T) {
-	want := "pwsh"
+	want := "ffmpeg"
 	if runtime.GOOS == "windows" {
-		want = "pwsh.exe"
+		want = "ffmpeg.exe"
 	}
-	if got := exeName("pwsh"); got != want {
-		t.Errorf("exeName(pwsh) = %q，要 %q", got, want)
-	}
-}
-
-// 查找按当前系统的程序名：Windows 上仍然先找 pwsh.exe（不能变成裸名，否则可能碰到 .cmd / .bat 包装）。
-func TestFindPwshLooksForPlatformName(t *testing.T) {
-	var asked []string
-	env := Env{
-		LookPath: func(name string) (string, error) {
-			asked = append(asked, name)
-			return "", exec.ErrNotFound
-		},
-		Exists: func(string) bool { return false },
-	}
-	if p, source := findPwsh(env); p != "" || source != "" {
-		t.Fatalf("假环境里不该找到 pwsh：%q %q", p, source)
-	}
-	if len(asked) != 1 || asked[0] != exeName("pwsh") {
-		t.Fatalf("findPwsh 查了 %v，要只查一次 %q", asked, exeName("pwsh"))
+	if got := exeName("ffmpeg"); got != want {
+		t.Errorf("exeName(ffmpeg) = %q，要 %q", got, want)
 	}
 }
 
-// 登记表本身：名字和顺序固定，只有 rg、fd 是必需，每个都有用途。
+// 登记表本身：名字和顺序固定，每个都有用途。
 func TestRegistryShape(t *testing.T) {
-	want := []string{"pwsh", "powershell", "powershell51", "rg", "fd", "ffmpeg", "ffprobe", "git", "taskkill", "rundll32"}
+	want := []string{"ffmpeg", "ffprobe", "powershell51", "taskkill", "rundll32"}
 	if len(registry) != len(want) {
 		t.Fatalf("登记了 %d 个程序，要 %d", len(registry), len(want))
 	}
@@ -306,8 +244,8 @@ func TestRegistryShape(t *testing.T) {
 		if e.purpose == "" {
 			t.Errorf("%s 没有用途", e.name)
 		}
-		if e.required != (e.name == "rg" || e.name == "fd") {
-			t.Errorf("%s 的 Required = %v", e.name, e.required)
+		if e.required {
+			t.Errorf("%s 的 Required = %v，不应为必需", e.name, e.required)
 		}
 	}
 }
@@ -344,26 +282,26 @@ func resetCache() {
 // 没初始化时 Lookup 现查一次并进缓存；文件没了也还读缓存，Refresh 后才更新。
 func TestLookupLazilyResolvesAndCaches(t *testing.T) {
 	l := newLayout(t)
-	rg := filepath.Join(l.pathDir, exeName("rg"))
-	writeFake(t, rg)
+	ff := filepath.Join(l.pathDir, exeName("ffmpeg"))
+	writeFake(t, ff)
 	resetCache()
 
-	got, ok := Lookup("rg")
-	if !ok || !samePath(got.Path, rg) || got.Source != SourcePath {
-		t.Fatalf("Lookup 应现查 PATH 里的 rg：%+v %v", got, ok)
+	got, ok := Lookup("ffmpeg")
+	if !ok || !samePath(got.Path, ff) || got.Source != SourcePath {
+		t.Fatalf("Lookup 应现查 PATH 里的 ffmpeg：%+v %v", got, ok)
 	}
 	if _, ok := Lookup("not-registered"); ok {
 		t.Fatal("没登记的程序不该找到")
 	}
-	if err := os.Remove(rg); err != nil {
+	if err := os.Remove(ff); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := Lookup("rg"); !ok || !samePath(got.Path, rg) {
+	if got, ok := Lookup("ffmpeg"); !ok || !samePath(got.Path, ff) {
 		t.Errorf("缓存不该因为文件没了就变：%+v %v", got, ok)
 	}
 	Refresh(l.env())
-	if _, ok := Lookup("rg"); ok {
-		t.Error("Refresh 后应看到 rg 已经不在了")
+	if _, ok := Lookup("ffmpeg"); ok {
+		t.Error("Refresh 后应看到 ffmpeg 已经不在了")
 	}
 }
 
@@ -379,21 +317,21 @@ func TestLookupLazyDoesNotFetchVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rg := filepath.Join(l.pathDir, exeName("rg"))
-	if err := os.WriteFile(rg, data, 0o755); err != nil {
+	ff := filepath.Join(l.pathDir, exeName("ffmpeg"))
+	if err := os.WriteFile(ff, data, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(l.root, "version-called")
 	t.Setenv("TOOLCHAIN_VERSION_HELPER", "1")
 	t.Setenv("TOOLCHAIN_VERSION_MARKER", marker)
 	restore := SetVersionCommandsForTests(map[string][]string{
-		"rg": {"-test.run=TestToolchainVersionHelper"},
+		"ffmpeg": {"-test.run=TestToolchainVersionHelper"},
 	})
 	defer restore()
 	resetCache()
 
-	got, ok := Lookup("rg")
-	if !ok || !samePath(got.Path, rg) || got.Version != "" {
+	got, ok := Lookup("ffmpeg")
+	if !ok || !samePath(got.Path, ff) || got.Version != "" {
 		t.Fatalf("Lookup 应只查路径、不留版本：%+v %v", got, ok)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -403,7 +341,7 @@ func TestLookupLazyDoesNotFetchVersions(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Errorf("懒加载之后 Wait 不该等版本，卡了 %v", elapsed)
 	}
-	if v := byName(t, waited, "rg"); v.Version != "" {
+	if v := byName(t, waited, "ffmpeg"); v.Version != "" {
 		t.Errorf("懒加载不该取到版本：%+v", v)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
@@ -411,7 +349,7 @@ func TestLookupLazyDoesNotFetchVersions(t *testing.T) {
 	}
 
 	results := RefreshAndWait(ctx, l.env())
-	if v := byName(t, results, "rg"); v.Version != "rg 14.1.0" {
+	if v := byName(t, results, "ffmpeg"); v.Version != "ffmpeg 7.1.0" {
 		t.Errorf("Refresh 后应取到版本：%+v", v)
 	}
 	if _, err := os.Stat(marker); err != nil {
@@ -430,7 +368,7 @@ func TestLookupAndRefreshConcurrent(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 20; j++ {
-				Lookup("rg")
+				Lookup("ffmpeg")
 				Refresh(env)
 			}
 		}()
@@ -447,7 +385,7 @@ func TestVersionFetchTimesOutAndKeepsOthers(t *testing.T) {
 	}
 	env := Env{
 		LookPath: func(name string) (string, error) {
-			if name == "rg" || name == "ffmpeg" {
+			if name == "ffprobe" || name == "ffmpeg" {
 				return exe, nil
 			}
 			return "", exec.ErrNotFound
@@ -456,8 +394,8 @@ func TestVersionFetchTimesOutAndKeepsOthers(t *testing.T) {
 	}
 	t.Setenv("TOOLCHAIN_VERSION_HELPER", "1")
 	restore := SetVersionCommandsForTests(map[string][]string{
-		"rg":     {"-test.run=TestToolchainVersionHelper"},
-		"ffmpeg": {"-test.run=TestToolchainSleepHelper"},
+		"ffprobe": {"-test.run=TestToolchainVersionHelper"},
+		"ffmpeg":  {"-test.run=TestToolchainSleepHelper"},
 	})
 	defer restore()
 	resetCache()
@@ -468,9 +406,9 @@ func TestVersionFetchTimesOutAndKeepsOthers(t *testing.T) {
 	results := RefreshAndWait(ctx, env)
 	elapsed := time.Since(start)
 
-	rg := byName(t, results, "rg")
-	if rg.Version != "rg 14.1.0" {
-		t.Errorf("rg 的版本应是输出第一行：%q", rg.Version)
+	fp := byName(t, results, "ffprobe")
+	if fp.Version != "ffmpeg 7.1.0" {
+		t.Errorf("ffprobe 的版本应是输出第一行：%q", fp.Version)
 	}
 	ff := byName(t, results, "ffmpeg")
 	if !ff.Found || ff.Version != "" {
@@ -490,7 +428,7 @@ func TestRefreshReturnsBeforeVersions(t *testing.T) {
 	}
 	env := Env{
 		LookPath: func(name string) (string, error) {
-			if name == "rg" || name == "ffmpeg" {
+			if name == "ffprobe" || name == "ffmpeg" {
 				return exe, nil
 			}
 			return "", exec.ErrNotFound
@@ -499,8 +437,8 @@ func TestRefreshReturnsBeforeVersions(t *testing.T) {
 	}
 	t.Setenv("TOOLCHAIN_VERSION_HELPER", "1")
 	restore := SetVersionCommandsForTests(map[string][]string{
-		"rg":     {"-test.run=TestToolchainVersionHelper"},
-		"ffmpeg": {"-test.run=TestToolchainSleepHelper"},
+		"ffprobe": {"-test.run=TestToolchainVersionHelper"},
+		"ffmpeg":  {"-test.run=TestToolchainSleepHelper"},
 	})
 	defer restore()
 	resetCache()
@@ -517,8 +455,8 @@ func TestRefreshReturnsBeforeVersions(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	waited := Wait(ctx)
-	if rg := byName(t, waited, "rg"); rg.Version != "rg 14.1.0" {
-		t.Errorf("Wait 后应拿到版本：%+v", rg)
+	if fp := byName(t, waited, "ffprobe"); fp.Version != "ffmpeg 7.1.0" {
+		t.Errorf("Wait 后应拿到版本：%+v", fp)
 	}
 	if ff := byName(t, waited, "ffmpeg"); ff.Version != "" {
 		t.Errorf("睡 10 秒的程序版本应留空：%+v", ff)
@@ -535,7 +473,7 @@ func TestToolchainVersionHelper(t *testing.T) {
 			fmt.Println(err)
 		}
 	}
-	fmt.Println("rg 14.1.0")
+	fmt.Println("ffmpeg 7.1.0")
 	fmt.Println("second line")
 }
 

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"sumika-native/internal/ecosystem"
 	"sumika-native/internal/store"
 )
 
@@ -62,7 +61,7 @@ func TestMCPStdioFlakyHelper(t *testing.T) {
 type stdioFixture struct {
 	client  *Client
 	journal store.EcosystemStore
-	access  ecosystem.Access
+	access  Access
 	cfg     ServerConfig
 	logPath string
 	once    string

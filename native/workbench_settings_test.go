@@ -10,7 +10,7 @@ import (
 	"sumika-native/internal/winshell"
 )
 
-// H：设置页在新外壳里：导航 | 分类 | 内容，不再整页跳旧界面；各个分类都在左栏，点哪个内容区标题就是哪个。
+// H：设置页在新外壳里：导航 | 双分组分类 | 内容，不再整页跳旧界面；默认落在第一页“链接解析”，点哪个内容区标题就是哪个。
 func TestShellSettingsLayoutAndCategories(t *testing.T) {
 	a := shellApp()
 	a.rail = 4
@@ -19,9 +19,14 @@ func TestShellSettingsLayoutAndCategories(t *testing.T) {
 	if !closeTo(nav.Box.W, 64) || !closeTo(cats.Box.W, 275) || main.Box.X < cats.Box.X+cats.Box.W-1 {
 		t.Fatalf("设置页分栏：导航 %+v 分类 %+v 内容 %+v，应为 64 / 275 / 其余", nav.Box, cats.Box, main.Box)
 	}
-	for _, n := range settingsTabs {
-		if !tt.HasText(n) {
-			t.Fatalf("左栏缺分类 %s：%v", n, tt.Texts())
+	for _, g := range []string{"常用", "系统与更多"} {
+		if !tt.HasText(g) {
+			t.Fatalf("左栏缺分组 %s：%v", g, tt.Texts())
+		}
+	}
+	for _, d := range wbSettingsDefs {
+		if !tt.HasText(d.label) {
+			t.Fatalf("左栏缺分类 %s：%v", d.label, tt.Texts())
 		}
 	}
 	if b := boxOf(t, tt, "search-row"); !closeTo(b.Box.H, 48) || !closeTo(b.Box.Y, 16) {
@@ -31,17 +36,18 @@ func TestShellSettingsLayoutAndCategories(t *testing.T) {
 	if b := boxOf(t, tt, "settings-header"); !closeTo(b.Box.H, 64) || !closeTo(b.Box.Y, 0) {
 		t.Fatalf("settings-header：y=%v 高=%v，应为 0 和 64", b.Box.Y, b.Box.H)
 	}
-	click(t, tt, "通知")
-	if a.realTab != tabNotify {
-		t.Fatalf("点“通知”后 realTab=%d", a.realTab)
+	if got := a.activeWorkbenchSettingsTab(); got != wbCatLinks {
+		t.Fatalf("默认应停在链接解析，实际 %q", got)
 	}
-	tt.Advance(3 * time.Second) // 读配置的占位按 loadstate 延迟出现：刚点开什么都不写，慢了才写
-	tt.Frame()
-	if !tt.HasText("正在读配置…") { // 旧组件库画的分类内容装进了外壳（没有读到配置时的样子）
-		t.Fatalf("外观以外的分类内容没出来：%v", tt.Texts())
+	click(t, tt, "QQ 与接入")
+	if a.activeWorkbenchSettingsTab() != wbCatQQ {
+		t.Fatalf("点“QQ 与接入”后 tab=%q", a.activeWorkbenchSettingsTab())
+	}
+	if !tt.HasText("启动后自动接收 QQ") || !tt.HasText("开机自动启动") {
+		t.Fatalf("QQ 与接入页缺桌面开关：%v", tt.Texts())
 	}
 	click(t, tt, "外观")
-	for _, label := range []string{"外观模式", "字号", "字体", "圆角", "疏密", "底色", "聊天背景图案", "面板材质", "等宽字连字", "预览"} {
+	for _, label := range []string{"主题与文字", "聊天宽度", "材质与预览", "外观模式", "字号", "字体", "圆角", "疏密", "底色", "聊天背景图案", "面板材质", "等宽字连字", "预览"} {
 		if !tt.HasText(label) {
 			t.Fatalf("外观页缺“%s”：%v", label, tt.Texts())
 		}
@@ -51,17 +57,22 @@ func TestShellSettingsLayoutAndCategories(t *testing.T) {
 	}
 }
 
-// H：搜索设置按分类名过滤，没结果写空态。
+// H：搜索设置做真实跨页搜索，没结果写空态。
 func TestShellSettingsSearch(t *testing.T) {
 	a := shellApp()
 	a.rail = 4
 	tt := shellTester(a, 2048, 1030)
 	click(t, tt, "搜索设置")
-	tt.Type("通")
+	tt.Type("字号")
 	tt.Frame()
-	if !hasKey(tt, categoryKey(tabNotify)) || hasKey(tt, categoryKey(tabLook)) {
-		t.Fatalf("按名字过滤：%v", tt.Texts())
+	if !hasKey(tt, "search-result-look-text") {
+		t.Fatalf("跨页搜索应命中字号：%v", tt.Texts())
 	}
+	clickKey(t, tt, "search-result-look-text")
+	if a.activeWorkbenchSettingsTab() != wbCatAppearance {
+		t.Fatalf("点搜索结果应跳到外观，实际 %q", a.activeWorkbenchSettingsTab())
+	}
+	click(t, tt, "搜索设置")
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("没有这个")
 	tt.Frame()
@@ -75,10 +86,10 @@ func TestShellSettingsNarrowLayers(t *testing.T) {
 	a := shellApp()
 	a.rail = 4
 	tt := shellTester(a, 640, 900)
-	if !hasKey(tt, "list-layer") || !tt.HasText("通知") {
+	if !hasKey(tt, "list-layer") || !tt.HasText("外观") {
 		t.Fatalf("窄窗口应先是分类层：%v", tt.Texts())
 	}
-	click(t, tt, "通知")
+	click(t, tt, "外观")
 	if hasKey(tt, "list-layer") || !tt.HasText("返回分类") {
 		t.Fatalf("点分类后应进内容层：%v", tt.Texts())
 	}
@@ -93,6 +104,7 @@ func TestShellAppearanceControlsWork(t *testing.T) {
 	st := desksettings.New(hostFixture(t).DataDir)
 	a := shellApp()
 	a.rail = 4
+	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.desktop = st
 	a.postFn = func(f func()) { f() }
 	a.initLook()
@@ -162,6 +174,7 @@ func TestShellAppearanceControlsWork(t *testing.T) {
 func TestShellAppearanceFontDropdown(t *testing.T) {
 	a := shellApp()
 	a.rail = 4
+	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.initLook()
 	tt := shellTester(a, 2048, 1030)
 	click(t, tt, "文渊圆体（默认）") // 下拉的触发钮里显示的是当前字体
@@ -170,7 +183,7 @@ func TestShellAppearanceFontDropdown(t *testing.T) {
 	}
 	click(t, tt, "系统字体")
 	tt.Frame()
-	if got := a.look.current.Typography().Font(); got != desksettings.SystemFont {
+	if got := a.lookFont(); got != desksettings.SystemFont {
 		t.Fatalf("字体没改：%q", got)
 	}
 }
@@ -195,10 +208,10 @@ func TestShellHoverBlocksStayInsideTheirColumns(t *testing.T) {
 	a.rail = 4
 	tt := shellTester(a, 2048, 1030)
 	cats := boxOf(t, tt, "sidebar")
-	for i := range settingsTabs {
-		row := boxOf(t, tt, categoryKey(i))
+	for _, d := range wbSettingsDefs {
+		row := boxOf(t, tt, "category-"+d.id)
 		if !closeTo(row.Box.X, cats.Box.X+8) || !closeTo(row.Box.W, cats.Box.W-16) {
-			t.Fatalf("分类行 %d：x=%v 宽=%v，栏 x=%v 宽=%v；应离栏边 8、宽 = 栏宽 − 16", i, row.Box.X, row.Box.W, cats.Box.X, cats.Box.W)
+			t.Fatalf("分类行 %s：x=%v 宽=%v，栏 x=%v 宽=%v；应离栏边 8、宽 = 栏宽 − 16", d.id, row.Box.X, row.Box.W, cats.Box.X, cats.Box.W)
 		}
 	}
 	nav := boxOf(t, tt, "navigation")
@@ -219,23 +232,20 @@ func TestShellHoverBlocksStayInsideTheirColumns(t *testing.T) {
 
 // 设置页分组之间用细线，不用整行宽的粗灰条（主人 2026-11-08）。
 func TestSettingsBreakIsAThinLine(t *testing.T) {
-	a := &app{}
+	kit := winshell.NewKit(chatui.DefaultSettings(), "")
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Padding(10).Children(func() {
 			ui.Text(c, "上面一行")
-			a.settingsBreak(c, "")
-			a.settingsBreak(c, "下面有说明")
+			kit.Break(c, "")
+			kit.Break(c, "下面有说明")
 			ui.Text(c, "最后一行")
 		})
 	}, 400, 300)
 	tt.Frame()
 	lines := 0
 	for _, b := range uiBoxes(tt) {
-		if b.Key == "break-line" {
+		if b.Text == "" && b.Box.W > 100 && b.Box.H > 0 && b.Box.H <= 1.01 {
 			lines++
-			if b.Box.H > 1.01 {
-				t.Fatalf("分隔线高 %v，应是 1 的细线", b.Box.H)
-			}
 		}
 	}
 	if lines != 2 || !tt.HasText("下面有说明") {
@@ -247,6 +257,7 @@ func TestSettingsBreakIsAThinLine(t *testing.T) {
 func TestShellTextSizeSlider(t *testing.T) {
 	a := shellApp()
 	a.rail = 4
+	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.initLook()
 	saves := 0
 	a.look.save = func(desksettings.Appearance, uint64) { saves++ }
@@ -312,6 +323,7 @@ func TestShellTextSizeSlider(t *testing.T) {
 func TestShellTextSliderDoesNotShiftWhileDragging(t *testing.T) {
 	a := shellApp()
 	a.rail = 4
+	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.initLook()
 	tt := shellTester(a, 2048, 1030)
 	slider := boxOf(t, tt, "look-text-slider")
@@ -322,4 +334,64 @@ func TestShellTextSliderDoesNotShiftWhileDragging(t *testing.T) {
 		tt.Frame()
 	}, 12)
 	tt.Release(slider.Box.X+slider.Box.W*0.8, y)
+}
+
+// 外观页“恢复默认”按钮重置模式、字号、字体、圆角、疏密、宽度、中性色、背景图案、连字与面板材质并落盘。
+func TestShellAppearanceResetDefaults(t *testing.T) {
+	st := desksettings.New(hostFixture(t).DataDir)
+	a := shellApp()
+	a.rail = 4
+	a.selectWorkbenchSettingsTab(wbCatAppearance)
+	a.desktop = st
+	a.postFn = func(f func()) { f() }
+	a.look.save = func(ap desksettings.Appearance, _ uint64) { _ = st.SetAppearance(ap) }
+	a.initLook()
+	a.look.settings.Mode = "night"
+	a.persistLook()
+	a.setTextSize(19)
+	a.setFontFamily("Microsoft YaHei")
+	a.workbench.shell.look = chatui.Settings{
+		Radius: 4, Density: 10, Neutral: chatui.Neutral(2),
+		Wallpaper: false, Ligatures: false,
+	}
+	a.workbench.shell.widthPct = [2]float32{80, 75}
+	a.workbench.shell.lookInit = true
+	a.setPanelMaterial(desksettings.MaterialSolid)
+	tt := shellTester(a, 2048, 2200)
+
+	clickKey(t, tt, "look-reset")
+	tt.Frame()
+	tt.Frame()
+
+	defLook := desksettings.DefaultLook()
+	defChat := lookFromDesk(defLook)
+	defApp := desksettings.DefaultAppearance()
+	if a.look.settings.Mode != defApp.Mode || a.legacyTextSize() != desksettings.DefaultTextSize || a.lookFont() != desksettings.DefaultFont {
+		t.Fatalf("桌面外观未恢复默认：mode=%q text=%v font=%q", a.look.settings.Mode, a.legacyTextSize(), a.lookFont())
+	}
+	got := a.workbench.shell.look
+	if got.Radius != defChat.Radius || got.Density != defChat.Density || got.Neutral != defChat.Neutral ||
+		got.Wallpaper != defChat.Wallpaper || got.Ligatures != defChat.Ligatures ||
+		a.workbench.shell.widthPct != [2]float32{defLook.PrivateWidth, defLook.GroupWidth} {
+		t.Fatalf("工作台外观未恢复默认：%+v width=%v，期望 %+v", got, a.workbench.shell.widthPct, defChat)
+	}
+	if a.workbench.shell.material != desksettings.MaterialLiquid {
+		t.Fatalf("面板材质未恢复默认：%q", a.workbench.shell.material)
+	}
+	deadline := time.Now().Add(time.Minute)
+	for {
+		appSaved, e1 := st.Appearance()
+		lookSaved, e2 := st.Look()
+		matSaved, e3 := st.PanelMaterial()
+		if e1 == nil && e2 == nil && e3 == nil &&
+			appSaved.Mode == defApp.Mode &&
+			lookSaved.Radius == defLook.Radius && lookSaved.PrivateWidth == defLook.PrivateWidth && lookSaved.GroupWidth == defLook.GroupWidth &&
+			matSaved == desksettings.MaterialLiquid {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("恢复默认未完整落盘：app=%+v(%v) look=%+v(%v) mat=%q(%v)", appSaved, e1, lookSaved, e2, matSaved, e3)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }

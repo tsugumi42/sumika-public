@@ -23,7 +23,6 @@ import (
 
 	"sumika-native/internal/approval"
 	"sumika-native/internal/audience"
-	"sumika-native/internal/config"
 	"sumika-native/internal/llm"
 	"sumika-native/internal/memory"
 	"sumika-native/internal/modelcall"
@@ -83,14 +82,7 @@ func newHarness(t *testing.T, fail bool, mutate func(*Config)) *harness {
 func newHarnessOpts(t *testing.T, o harnessOpts) *harness {
 	t.Helper()
 	fail, mutate := o.fail, o.mutate
-	h := &harness{t: t}
-	b, err := os.ReadFile(filepath.Join("testdata", "cases", "live-second.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(b, &h.c); err != nil {
-		t.Fatal(err)
-	}
+	h := &harness{t: t, c: defaultTestCase(t)}
 	if o.model != "" {
 		m := h.c.Characters[h.c.CharacterID]
 		m.Model = o.model
@@ -110,6 +102,7 @@ func newHarnessOpts(t *testing.T, o harnessOpts) *harness {
 		json.Unmarshal([]byte(fmt.Sprintf(`{"interject":[{"on":"delta","request":%d,"n":1,"do":"hold"}]}`, o.hold)), &h.c)
 	}
 	var p paths.Paths
+	var err error
 	if o.data != nil {
 		p = *o.data
 	} else {
@@ -189,14 +182,10 @@ func newHarnessOpts(t *testing.T, o harnessOpts) *harness {
 		h.wd = t.TempDir()
 	}
 	clock := func() time.Time { return now }
-	gate := testGate(p.Root)
-	gate.Now = clock
-	if o.mode != "" {
-		gate.Mode = o.mode
-	}
-	h.approvals = approval.NewApprovals(gate)
-	WireApprovalSteps(h.approvals, h.st)
-	cfg := Config{Root: factoryRoot(t), Data: p, Thinking: "low", RecentMessages: 30, Workdir: h.wd, Models: map[string]string{h.c.CharacterID: h.c.Characters[h.c.CharacterID].Model},
+	h.approvals = approval.NewApprovals()
+	wireTestApprovalSteps(h.approvals, h.st)
+	gate := &testToolGate{approvals: h.approvals, mode: o.mode}
+	cfg := Config{Root: factoryRoot(t), Data: p, Workdir: h.wd, Thinking: "low", RecentMessages: 30, Models: map[string]string{h.c.CharacterID: h.c.Characters[h.c.CharacterID].Model},
 		Now: clock, Gate: gate, RefScope: memory.ScopeKey,
 		Hooks: HookTimeouts{Context: 2 * time.Second, Notify: 2 * time.Second},
 		// 重试等的时间调到毫秒（假网关一律回 500 的那些测试不多等），次数照默认
@@ -438,7 +427,7 @@ func TestPluginTimeoutIsolated(t *testing.T) {
 		var logs []string
 		base, cancelBase := context.WithCancel(context.Background())
 		defer cancelBase()
-		h := NewHub(base, Config{Data: p, WorkSettings: config.DefaultWork(),
+		h := NewHub(base, Config{Data: p,
 			Logf: func(f string, a ...any) {
 				mu.Lock()
 				logs = append(logs, fmt.Sprintf(f, a...))
@@ -685,8 +674,8 @@ func TestAudienceChangeNewInstance(t *testing.T) {
 	if len(ownerTools) == 0 || len(otherTools) != 0 {
 		t.Fatal("只有主人在本地主窗口时有内置工具")
 	}
-	if p := policyAudience(b.Audience); p.Channel != "console" || p.PrivateOk {
-		t.Fatalf("工具的关看到的听众不对：%+v", p)
+	if !ownerConsoleAudience(a.Audience) || ownerConsoleAudience(b.Audience) {
+		t.Fatalf("听众判断不对：%v %v", a.Audience, b.Audience)
 	}
 }
 
@@ -734,7 +723,7 @@ func TestPluginActivitiesDrainRealExit(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				base, cancelBase := context.WithCancel(context.Background())
 				defer cancelBase()
-				h := NewHub(base, Config{Data: p, WorkSettings: config.DefaultWork(), Logf: t.Logf,
+				h := NewHub(base, Config{Data: p, Logf: t.Logf,
 					Hooks: HookTimeouts{Context: 10 * time.Millisecond, Notify: 10 * time.Millisecond, Compact: 10 * time.Millisecond}}, anyConv{st}, nil, nil)
 				const character, conversation = "made-hook-character", "console:made-hook-character"
 				entered, released, written := make(chan context.Context, 1), make(chan struct{}), make(chan error, 1)

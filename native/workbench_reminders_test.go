@@ -122,29 +122,29 @@ func remindPageApp(t *testing.T, rs ...api.ReminderInfo) (*app, *ui.Tester, *fak
 	}
 	q := &uiQueue{}
 	a.postFn = q.post
-	tt := shellTester(a, 2048, 1030)
-	click(t, tt, "提醒")
+	tt := shellTester(a, 2048, 2400)
+	click(t, tt, "记忆与提醒")
 	remindWaitOpts(t, a, tt, q)
 	return a, tt, f, key
 }
 
-// “提醒”在设置左栏里排在“通知”后面、“定期任务”前面；点了标题和内容换成它，旧分类的下标不动。
+// 提醒整合进“记忆与提醒”，定期任务整合进“工具与实验”；左栏里“记忆与提醒”排在“工具与实验”前面。
 func TestRemindersCategoryPlacedBeforeLoops(t *testing.T) {
 	a, tt, _, _ := remindPageApp(t)
-	if !a.remindUI.page || a.loopsUI.page || a.realTab != tabLook {
-		t.Fatalf("页面状态：remind=%v loops=%v realTab=%d", a.remindUI.page, a.loopsUI.page, a.realTab)
+	if a.activeWorkbenchSettingsTab() != wbCatMemory {
+		t.Fatalf("页面状态：tab=%q", a.activeWorkbenchSettingsTab())
 	}
 	y := func(key string) float32 { return boxOf(t, tt, key).Box.Y }
-	if !(y(categoryKey(tabNotify)) < y("category-reminders") && y("category-reminders") < y("category-loops") && y("category-loops") < y(categoryKey(tabData))) {
-		t.Fatalf("顺序应是 通知、提醒、定期任务、数据：%v %v %v %v", y(categoryKey(tabNotify)), y("category-reminders"), y("category-loops"), y(categoryKey(tabData)))
+	if !(y("category-"+wbCatAppearance) < y("category-"+wbCatMemory) && y("category-"+wbCatMemory) < y("category-"+wbCatData) && y("category-"+wbCatData) < y("category-"+wbCatTools)) {
+		t.Fatalf("顺序应是 外观、记忆与提醒、数据与系统、工具与实验：%v %v %v %v", y("category-"+wbCatAppearance), y("category-"+wbCatMemory), y("category-"+wbCatData), y("category-"+wbCatTools))
 	}
-	click(t, tt, "定期任务")
-	if a.remindUI.page || !a.loopsUI.page {
-		t.Fatal("点定期任务应切走提醒页")
+	click(t, tt, "工具与实验")
+	if a.activeWorkbenchSettingsTab() != wbCatTools {
+		t.Fatal("点工具与实验应切走记忆与提醒页")
 	}
-	click(t, tt, "通知")
-	if a.remindUI.page || a.loopsUI.page || a.realTab != tabNotify {
-		t.Fatalf("点回通知后 remind=%v loops=%v realTab=%d", a.remindUI.page, a.loopsUI.page, a.realTab)
+	click(t, tt, "记忆与提醒")
+	if a.activeWorkbenchSettingsTab() != wbCatMemory {
+		t.Fatalf("点回记忆与提醒后 tab=%q", a.activeWorkbenchSettingsTab())
 	}
 }
 
@@ -449,8 +449,8 @@ func TestRemindersPageDoesNotBlockOnOptions(t *testing.T) {
 	}
 	done := make(chan built, 1)
 	go func() { // 这里不调 click 这类会 t.Fatal 的辅助函数：子协程里 Fatal 会让主协程干等时限、报错也不对
-		tt := shellTester(a, 2048, 1030)
-		err := tt.Click("提醒")
+		tt := shellTester(a, 2048, 2400)
+		err := tt.Click("记忆与提醒")
 		for range 5 {
 			tt.Frame()
 		}

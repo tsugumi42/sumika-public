@@ -40,6 +40,20 @@ func (b *ctlBackend) host() (*host, error) {
 	return b.s.host, nil
 }
 
+func (b *ctlBackend) desktopReader() (*backend.DesktopReader, error) {
+	h, err := b.host()
+	if err != nil {
+		return nil, err
+	}
+	h.op.Lock()
+	defer h.op.Unlock()
+	if h.desk == nil {
+		return nil, ctlproto.Errorf(ctlproto.CodeReadOnly, "请先打开可写后台")
+	}
+	// 只在取得桌面引用时持 op；入口生命周期负责与关闭衔接，审批等待不能卡住宿主停止。
+	return &h.desk.Reader, nil
+}
+
 func (b *ctlBackend) Status(ctx context.Context) (ctlproto.Status, error) {
 	s := b.s
 	st := ctlproto.Status{Alerts: []ctlproto.Alert{}, Pid: os.Getpid(), Version: buildVersion(), Demo: s.demo,

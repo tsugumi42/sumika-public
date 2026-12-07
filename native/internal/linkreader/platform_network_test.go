@@ -157,8 +157,9 @@ func TestPlatformRouting(t *testing.T) {
 		}
 	}
 	// 直连 = 2 轮 ×（B 站/抖音/网易云/爱发电 7 条请求 + 国内媒体 5 条）
-	// 经代理的 14 次解析各同时发 A、AAAA 两个 DoH 请求，每个都先打一次 CONNECT（被假代理拒绝），所以是 28。
-	if directCalls.Load() != 24 || proxyCalls.Load() != 28 {
+	// 经代理的 14 次解析各同时发 A、AAAA 两个 DoH 请求，每个都先打一次 CONNECT（被假代理拒绝）；
+	// 代理对某个 DoH 地址回非 200 也可能只是那一家连不上，所以两家 DoH 服务都试一遍：14 × 2 × 2 = 56（2026-12-04 加备用 DoH 前是 28）。
+	if directCalls.Load() != 24 || proxyCalls.Load() != 56 {
 		t.Fatalf("direct=%d proxy=%d", directCalls.Load(), proxyCalls.Load())
 	}
 }

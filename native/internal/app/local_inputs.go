@@ -17,13 +17,10 @@ func (r *DesktopReader) localInputScope(ctx context.Context, k api.ConversationK
 	if err != nil {
 		return kernel.Scope{}, err
 	}
-	inv, err := r.desk.app.bindKernelInput(ctx, kernel.Invocation{Scope: kernel.Scope{CharacterID: character, Conversation: k.Conversation, ScopeID: turn.ConsoleScope, Platform: "local", Channel: "console", Scene: "private", ActorKind: "owner", ActorID: "owner"}, Kind: kernel.KindForeground})
+	inv, err := r.desk.app.bindLocalInput(ctx, kernel.Invocation{Scope: kernel.Scope{CharacterID: character, Conversation: k.Conversation, ScopeID: turn.ConsoleScope, Platform: "local", Channel: "console", Scene: "private", ActorKind: "owner", ActorID: "owner"}, Kind: kernel.KindForeground})
 	return inv.Scope, err
 }
 func (r *DesktopReader) SubmitLocal(ctx context.Context, k api.ConversationKey, s api.LocalInputSubmission) (api.InputReceipt, error) {
-	if err := r.bunOwned(); err != nil {
-		return api.InputReceipt{}, err
-	}
 	_, done, err := r.desk.enterChat()
 	if err != nil {
 		return api.InputReceipt{}, err
@@ -48,10 +45,6 @@ func (r *DesktopReader) SubmitLocal(ctx context.Context, k api.ConversationKey, 
 		} else {
 			s.Text = send
 		}
-	}
-	// 目录用不了就在落库前原样退回：草稿不丢，这句话也不进库
-	if err := r.desk.app.precheckWorkspace(ctx, k.Conversation); err != nil {
-		return api.InputReceipt{}, err
 	}
 	in0 := s.Parts
 	if len(in0) == 0 {
@@ -99,9 +92,6 @@ func (r *DesktopReader) SubmitLocal(ctx context.Context, k api.ConversationKey, 
 	return api.InputReceipt{InputID: rec.InputID, RunID: rec.RunID, State: string(rec.State), Sequence: rec.Sequence, Revision: rec.Revision}, err
 }
 func (r *DesktopReader) StopLocalRun(ctx context.Context, k api.ConversationKey, run string, through uint64) (api.StopReceipt, error) {
-	if err := r.bunOwned(); err != nil {
-		return api.StopReceipt{}, err
-	}
 	_, done, err := r.desk.enterChat()
 	if err != nil {
 		return api.StopReceipt{}, err
@@ -246,9 +236,6 @@ func (r *DesktopReader) HeldLocal(ctx context.Context) ([]api.HeldInput, error) 
 }
 
 func (r *DesktopReader) ReleaseHeldLocal(ctx context.Context, k api.ConversationKey, id string) (api.InputReceipt, error) {
-	if err := r.bunOwned(); err != nil {
-		return api.InputReceipt{}, err
-	}
 	_, done, err := r.desk.enterChat()
 	if err != nil {
 		return api.InputReceipt{}, err
@@ -263,9 +250,6 @@ func (r *DesktopReader) ReleaseHeldLocal(ctx context.Context, k api.Conversation
 }
 
 func (r *DesktopReader) DiscardHeldLocal(ctx context.Context, k api.ConversationKey, id string) error {
-	if err := r.bunOwned(); err != nil {
-		return err
-	}
 	_, done, err := r.desk.enterChat()
 	if err != nil {
 		return err
@@ -279,9 +263,6 @@ func (r *DesktopReader) DiscardHeldLocal(ctx context.Context, k api.Conversation
 }
 
 func (r *DesktopReader) WithdrawQueuedLocal(ctx context.Context, k api.ConversationKey, id string) error {
-	if err := r.bunOwned(); err != nil {
-		return err
-	}
 	_, done, err := r.desk.enterChat()
 	if err != nil {
 		return err

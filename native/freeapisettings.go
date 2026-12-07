@@ -3,21 +3,21 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/tsugumi42/MewTypeUI/overlay"
-	"github.com/tsugumi42/MewTypeUI/settings"
 	"sumika-native/internal/api"
 	"sumika-native/internal/config"
 	"sumika-native/internal/freeapi"
 	"sumika-native/internal/loadstate"
 	"sumika-native/internal/loadui"
+	"sumika-native/internal/winshell"
 )
 
-// 设置 → 插件 → “免费接口”分组（规格-免费接口 第七节）：每类每家的状态、成功率、今日用量，置顶、关闭、立即检测，
-// 探测开关和间隔，各工具每人每天、每群每小时的次数。状态放在 linkPageState 里，离开插件页时一起收掉。
+// 设置 → “免费接口”分组（规格-免费接口 第七节）：每类每家的状态、成功率、今日用量，置顶、关闭、立即检测，
+// 探测开关和间隔，各工具每人每天、每群每小时的次数。状态放在 linkPageState 里，离开对应分类时一起收掉。
 
 type freeAPIPageState struct {
 	writer                          api.FreeAPISettingsWriter
@@ -27,10 +27,10 @@ type freeAPIPageState struct {
 	note                            string
 	load                            loadstate.Loader
 	request                         uint64
-	editBox                         overlay.BoxState
+	editBox                         dialogState
 	edit                            api.FreeAPIAction // 正在编辑的数：Kind、Tool、Field
 	editTitle, editError            string
-	number                          settings.NumberState
+	number                          numberState
 }
 
 func (s *freeAPIPageState) leave() {
@@ -58,7 +58,7 @@ func (a *app) enterFreeAPI() {
 	a.freeJob(nil)
 }
 
-// freeJob 在后台读或改；act 为 nil 是读。结果回到界面线程
+// freeJob 在后台读或改；act 为 nil 是读。结果回到界面线程。
 func (a *app) freeJob(act *api.FreeAPIAction) {
 	s := &a.linkSettings.free
 	if s.busy || s.writer == nil {
@@ -138,22 +138,13 @@ func freeRateText(p freeapi.ProviderView) string {
 	return fmt.Sprintf("%d%%", int(p.Success24h*100+0.5))
 }
 
-func (a *app) freeEdit(c *ui.Context, title, value string, act api.FreeAPIAction) {
-	s := &a.linkSettings.free
-	a.settingsRow(c.Key(title), title, settings.ButtonOptions{Value: value, Arrow: true, Disabled: s.busy, OnActivate: func() {
-		s.edit, s.editTitle, s.editError = act, title, ""
-		s.number.Text = strconv.Itoa(act.Int)
-		s.editBox.Open = true
-	}})
-}
-
-// pageFreeAPI 画“免费接口”一组；放在内置插件列表里
+// pageFreeAPI 画“免费接口”一组。
 func (a *app) pageFreeAPI(c *ui.Context) {
 	a.enterFreeAPI()
 	s := &a.linkSettings.free
 	lv := s.load.View(c.Now())
 	loadui.Wake(c, lv)
-	a.settingsRow(c, "免费接口（天气、节假日、汇率）", settings.ButtonOptions{Value: func() string {
+	a.settingsRow(c, "免费接口（天气、节假日、汇率）", settingsRowOptions{Value: func() string {
 		if s.expanded {
 			return "收起"
 		}
@@ -179,15 +170,51 @@ func (a *app) pageFreeAPI(c *ui.Context) {
 func (a *app) freeAPIBody(c *ui.Context, lv loadstate.View) {
 	s := &a.linkSettings.free
 	v := s.view
+	k := a.kit(c)
 	a.settingsHeading(c, "检测")
 	a.settingsToggle(c, "free-probe-on", "定期检测接口", v.ProbeEnabled, s.busy, func(b bool) { a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPIProbeOn, Bool: b}) })
-	a.freeEdit(c, "检测间隔（小时，1～48）", strconv.Itoa(v.ProbeHours), api.FreeAPIAction{Kind: api.FreeAPIProbeHours, Int: v.ProbeHours})
-	a.settingsRow(c, "立即检测全部", settings.ButtonOptions{Disabled: s.busy, OnActivate: func() { a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPIProbe}) }})
-	a.settingsBreak(c, "检测只带固定参数，不带你的地点；最近有成功调用的接口会跳过。")
-	a.settingsHeading(c, "次数（0 不限，主人不计）")
+	stops := sliderStopsWith([]float64{1, 2, 3, 6, 12, 24, 48}, float64(v.ProbeHours))
+	k.SliderRowUnit(c, "free-probe-hours", "检测间隔", float64(v.ProbeHours), winshell.SliderSpec{
+		Stops:           stops,
+		Unit:            "小时",
+		Ticks:           true,
+		CommitOnRelease: true,
+		Disabled:        s.busy,
+	}, func(nv float64) {
+		n := max(config.FreeAPIMinProbeHours, min(config.FreeAPIMaxProbeHours, int(math.Round(nv))))
+		if n != v.ProbeHours && !s.busy {
+			a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPIProbeHours, Int: n})
+		}
+	})
+	a.settingsRow(c, "立即检测全部", settingsRowOptions{Disabled: s.busy, OnActivate: func() { a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPIProbe}) }})
+	k.Break(c, "固定参数探测，跳过近期可用接口")
+	a.settingsHeading(c, "调用限额（主人不计）")
 	for _, l := range v.Limits {
-		a.freeEdit(c, l.Name+"每人每天", fmt.Sprintf("%d 次 · 今天共 %d 次", l.PerActorDaily, l.UsedToday), api.FreeAPIAction{Kind: api.FreeAPILimit, Tool: l.Tool, Field: "actor", Int: l.PerActorDaily})
-		a.freeEdit(c, l.Name+"每群每小时", fmt.Sprintf("%d 次", l.PerConversationHourly), api.FreeAPIAction{Kind: api.FreeAPILimit, Tool: l.Tool, Field: "conversation", Int: l.PerConversationHourly})
+		l := l
+		dailyHint := ""
+		if l.UsedToday > 0 {
+			dailyHint = fmt.Sprintf("今日已用 %d 次", l.UsedToday)
+		}
+		k.Row(c, "free-limit-actor-"+l.Tool, l.Name+"每人每天", dailyHint, func() {
+			k.Stepper(c, "free-limit-actor-step-"+l.Tool, l.Name+"每人每天", float64(l.PerActorDaily), winshell.StepperSpec{
+				Min: 1, Max: 100000, Step: 5, AllowZero: true, ZeroLabel: "不限", Unit: "次", Disabled: s.busy,
+			}, func(nv float64) {
+				n := max(0, min(100000, int(math.Round(nv))))
+				if n != l.PerActorDaily && !s.busy {
+					a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPILimit, Tool: l.Tool, Field: "actor", Int: n})
+				}
+			})
+		})
+		k.Row(c, "free-limit-conv-"+l.Tool, l.Name+"每群每小时", "", func() {
+			k.Stepper(c, "free-limit-conv-step-"+l.Tool, l.Name+"每群每小时", float64(l.PerConversationHourly), winshell.StepperSpec{
+				Min: 1, Max: 100000, Step: 5, AllowZero: true, ZeroLabel: "不限", Unit: "次", Disabled: s.busy,
+			}, func(nv float64) {
+				n := max(0, min(100000, int(math.Round(nv))))
+				if n != l.PerConversationHourly && !s.busy {
+					a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPILimit, Tool: l.Tool, Field: "conversation", Int: n})
+				}
+			})
+		})
 	}
 	for _, cat := range v.Categories {
 		a.settingsHeading(c, cat.Name)
@@ -215,7 +242,7 @@ func (a *app) freeProvider(c *ui.Context, p freeapi.ProviderView) {
 		name += "（非公开接口）"
 	}
 	val := fmt.Sprintf("%s · %s · %d/%d", freeStateText(p), freeRateText(p), p.UsedToday, p.DailyCap)
-	a.settingsRow(c.Key("free-"+p.ID), name, settings.ButtonOptions{Value: val, Arrow: true, OnActivate: func() {
+	a.settingsRow(c.Key("free-"+p.ID), name, settingsRowOptions{Value: val, Arrow: true, OnActivate: func() {
 		if s.openID == p.ID {
 			s.openID = ""
 		} else {
@@ -227,9 +254,9 @@ func (a *app) freeProvider(c *ui.Context, p freeapi.ProviderView) {
 	}
 	a.settingsToggle(c, "free-pin", "置顶", p.Pinned, s.busy, func(b bool) { a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPIPin, ID: p.ID, Bool: b}) })
 	a.settingsToggle(c, "free-off", "关闭", p.Off, s.busy, func(b bool) { a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPIOff, ID: p.ID, Bool: b}) })
-	a.settingsRow(c, "立即检测", settings.ButtonOptions{Disabled: s.busy, OnActivate: func() { a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPIProbe, ID: p.ID}) }})
+	a.settingsRow(c, "立即检测", settingsRowOptions{Disabled: s.busy, OnActivate: func() { a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPIProbe, ID: p.ID}) }})
 	if p.State == freeapi.StateBackoff || p.State == freeapi.StatePaused {
-		a.settingsRow(c, "清除退避", settings.ButtonOptions{Disabled: s.busy, OnActivate: func() { a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPIClearBackoff, ID: p.ID}) }})
+		a.settingsRow(c, "清除退避", settingsRowOptions{Disabled: s.busy, OnActivate: func() { a.freeJob(&api.FreeAPIAction{Kind: api.FreeAPIClearBackoff, ID: p.ID}) }})
 	}
 	last := "还没检测过"
 	if !p.LastCheck.IsZero() {
@@ -280,11 +307,18 @@ func (a *app) freeAPIDialog(c *ui.Context) {
 		s.editBox.Open = false
 		a.freeJob(&act)
 	}
-	a.settingsBox(c, "free-editor", &s.editBox, s.editTitle, overlay.BoxOptions{Actions: []overlay.BoxAction{{ID: "save", Label: "保存", Default: true, KeepOpen: true, Disabled: s.busy}, {ID: "cancel", Label: "取消"}}, OnAction: func(id string) {
-		if id == "save" {
-			save()
-		}
-	}}, func() {
+	a.settingsDialog(c, "free-editor", &s.editBox.Open, settingsDialogSpec{
+		Title: s.editTitle,
+		Actions: []settingsDialogAction{
+			{ID: "save", Label: "保存", Default: true, KeepOpen: true, Disabled: s.busy},
+			{ID: "cancel", Label: "取消"},
+		},
+		OnAction: func(id string) {
+			if id == "save" {
+				save()
+			}
+		},
+	}, func() {
 		a.settingsNumber(c, "free-number-input", &s.number, "编辑免费接口数值", 100000, true, false, func(value string) { s.number.Text = value; save() })
 		a.modelNote(c, s.editError, true)
 	})

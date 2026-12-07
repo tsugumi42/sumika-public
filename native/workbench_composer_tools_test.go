@@ -1,11 +1,9 @@
 package main
 
 import (
-	"context"
 	"testing"
 	"time"
 
-	"sumika-native/internal/api"
 	"sumika-native/internal/chatui"
 	"sumika-native/internal/llm/llmtest"
 )
@@ -79,36 +77,6 @@ func TestComposerTextAlignsWithPills(t *testing.T) {
 	top, right, bottom := send.Box.Y-box.Box.Y, box.Box.X+box.Box.W-send.Box.X-send.Box.W, box.Box.Y+box.Box.H-send.Box.Y-send.Box.H
 	if !closeTo(top, right) || !closeTo(right, bottom) {
 		t.Fatalf("发送键离外框上 %v、右 %v、下 %v，应一样远", top, right, bottom)
-	}
-}
-
-// 审批药丸：真后台读这个会话的档；点开选"免审批"只改这个会话、当场生效，全局默认不变；"跟随默认"撤回。
-func TestComposerApprovalPillSwitchesThisConversation(t *testing.T) {
-	h := wbUI(t, llmtest.Script{}, nil)
-	st := &h.a.workbench.shell.tools
-	h.a.workbench.shell.st.Panes.SideOpen, h.a.workbench.shell.sideTab = true, 1 // 药丸在右栏“上下文”栏顶部（ADR-351），画出来才去读
-	h.until(t, "审批方式读到", func() bool { return st.approval != "" })
-	h.tt.Frame()
-	if st.approval != "manual" || st.approvalOverride || !st.approvalEditable {
-		t.Fatalf("起始状态：%+v", st)
-	}
-	key := api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: "console:char00"}
-	reg := h.a.reader.(api.ConversationApproval)
-	h.click(t, "这个对话的审批方式（跟随默认）")
-	h.tt.Frame()
-	h.click(t, "免审批")
-	h.until(t, "切到免审批", func() bool { return st.approval == "yolo" && !st.approvalBusy })
-	got, err := reg.ConversationApprovalMode(context.Background(), key)
-	if err != nil || got.Mode != "yolo" || got.Default != "manual" || !got.Override {
-		t.Fatalf("后台状态：%+v %v", got, err)
-	}
-	h.tt.Frame()
-	h.click(t, "这个对话的审批方式")
-	h.tt.Frame()
-	h.click(t, "跟随默认：手动批准")
-	h.until(t, "回到默认", func() bool { return st.approval == "manual" && !st.approvalOverride && !st.approvalBusy })
-	if got, _ = reg.ConversationApprovalMode(context.Background(), key); got.Override || got.Mode != "manual" {
-		t.Fatalf("撤回后：%+v", got)
 	}
 }
 

@@ -29,7 +29,7 @@ func TestWhisperHasNoSendPath(t *testing.T) {
 	}
 	banned := []string{
 		"sumika-native/internal/channel", "sumika-native/internal/channel/qq", "sumika-native/internal/channel/snowluma", "sumika-native/internal/channel/sendlock",
-		"sumika-native/internal/channel/repeat", "sumika-native/internal/localgroup", "sumika-native/internal/linkplugin", "sumika-native/internal/approvalrelay",
+		"sumika-native/internal/channel/repeat", "sumika-native/internal/localgroup", "sumika-native/internal/linkplugin",
 		"sumika-native/internal/remind", "sumika-native/internal/proactive",
 	}
 	for _, dep := range append(append([]string{}, info.Deps...), info.Imports...) {

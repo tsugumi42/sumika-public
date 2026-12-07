@@ -13,10 +13,14 @@ import (
 func TestTranslateSwitchesInPage(t *testing.T) {
 	p := newPlatformHarness(t, 2048, 1030, false)
 	p.openLinks(t)
-	for _, n := range []string{"翻译成什么语言", "翻译时限（秒，1～60）"} {
+	for _, n := range []string{"翻译目标语言", "翻译用的模型"} {
 		if _, ok := p.tt.Find(n); !ok {
 			p.click(t, n)
 		}
+	}
+	p.click(t, "进阶：发送策略、表情反馈与合并转发")
+	if _, ok := p.tt.Find("翻译时限"); !ok {
+		t.Fatalf("展开进阶后缺翻译时限：%v", p.tt.Texts())
 	}
 	if !p.expand().Translate.Enabled {
 		t.Fatal("默认应开")

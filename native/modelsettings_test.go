@@ -63,6 +63,16 @@ type modelHarness struct {
 	q    chan func()
 }
 
+func legacyModelView(a *app) func(*ui.Context) {
+	return legacySettingsBodyView(func(c *ui.Context) {
+		if a.realTab != tabModels {
+			a.models.leave()
+			return
+		}
+		a.pageModelSettings(c)
+	})
+}
+
 func newModelHarness(t *testing.T) *modelHarness {
 	t.Helper()
 	f := &modelFake{demoModelSettings: newDemoModelSettings([]character{{ID: "test-a", Name: "编造角色"}})}
@@ -70,7 +80,7 @@ func newModelHarness(t *testing.T) *modelHarness {
 	h.a = &app{realTab: tabModels, chars: []character{{ID: "test-a", Name: "编造角色"}}}
 	h.a.models.writer = f
 	h.a.postFn = func(fn func()) { h.q <- fn }
-	h.tt = testerOf(2048, 1030, h.a.realSettingsView)
+	h.tt = testerOf(2048, 1030, legacyModelView(h.a))
 	h.wait(t)
 	return h
 }
@@ -91,13 +101,23 @@ func (h *modelHarness) click(t *testing.T, label string) {
 	}
 	h.tt.Frame()
 }
+func (h *modelHarness) openPicker(t *testing.T, key string) {
+	t.Helper()
+	b := boxOf(t, h.tt, key).Box
+	h.tt.ClickAt(b.X+b.W-20, b.Y+b.H/2)
+	h.tt.Frame()
+	h.tt.Frame()
+}
+func (h *modelHarness) selectModelNamed(t *testing.T, name string) {
+	t.Helper()
+	h.openPicker(t, fmt.Sprint("model-picker-", config.CharacterModel, "-test-a"))
+	h.tt.Type(name)
+	h.tt.Frame()
+	h.click(t, name)
+}
 func (h *modelHarness) selectModel(t *testing.T) {
 	t.Helper()
-	h.click(t, "编造角色的说话模型")
-	h.tt.Type("示例模型 17")
-	h.tt.Frame()
-	h.tt.Key(0, ui.KeyEnter)
-	h.tt.Frame()
+	h.selectModelNamed(t, "示例模型 17")
 }
 func modelAssert(t *testing.T, id string, ok bool, h *modelHarness) {
 	t.Helper()
@@ -112,18 +132,17 @@ func TestModelPageOpenAndSearch(t *testing.T) {
 	h.tt.Frame()
 	modelAssert(t, "open-once", h.fake.reads == 1 && h.tt.HasText("46 个"), h)
 	modelAssert(t, "status-settled", !h.tt.FramePending(), h)
-	h.click(t, "编造角色的说话模型")
-	modelAssert(t, "open-chooser", h.tt.HasText("搜索模型") && h.tt.HasText("示例服务商 1") && h.tt.HasText("128K 上下文"), h)
+	h.openPicker(t, fmt.Sprint("model-picker-", config.CharacterModel, "-test-a"))
+	modelAssert(t, "open-chooser", h.tt.HasText("示例服务商 1") && h.tt.HasText("示例模型 01"), h)
 	h.tt.Type("示例模型 17")
 	h.tt.Frame()
 	modelAssert(t, "search", h.tt.HasText("示例模型 17") && !h.tt.HasText("示例模型 01"), h)
-	h.tt.Key(0, ui.KeyEnter)
-	h.tt.Frame()
+	h.click(t, "示例模型 17")
 	h.wait(t)
 	call := h.fake.calls[0]
 	modelAssert(t, "save-target", call.change.Field == config.CharacterModel && call.change.Character == "test-a" && call.change.String != nil && *call.change.String == "demo/model-17" && call.version != "" && h.tt.HasText("示例模型 17") && !h.tt.HasText("正在保存"), h)
 	firstVersion := call.version
-	h.selectModel(t)
+	h.selectModelNamed(t, "示例模型 18")
 	h.wait(t)
 	modelAssert(t, "save-version", h.fake.calls[1].version != firstVersion, h)
 }
@@ -171,41 +190,34 @@ func TestModelPageArchive(t *testing.T) {
 	h.a.models.view.ModelsDisabledReason = "开始接收以后才能选模型"
 	h.tt.Frame()
 	h.click(t, "编造角色的说话模型")
-	modelAssert(t, "archive-model", !h.a.models.chooser.Open && h.tt.HasText("开始接收以后才能选模型"), h)
-	h.click(t, "本地思考")
-	h.click(t, "高")
-	h.wait(t)
-	modelAssert(t, "archive-thinking", len(h.fake.calls) == 1 && h.fake.calls[0].change.Field == config.ThinkingLocal && *h.fake.calls[0].change.String == "high", h)
+	st := h.a.models.pickers[modelTarget{field: config.CharacterModel, character: "test-a"}]
+	modelAssert(t, "archive-model", (st == nil || !st.open) && h.tt.HasText("开始接收以后才能选模型"), h)
 }
 func TestModelPageNumbers(t *testing.T) {
 	for _, tc := range []struct {
-		label, text string
-		field       config.ModelField
-		valid       bool
+		text  string
+		field config.ModelField
+		valid bool
 	}{
-		{"上下文长度上限", "0", config.ContextWindow, true},
-		{"上下文长度上限", "999", config.ContextWindow, false},
-		{"留给回复和工具往返", "0", config.ContextReserve, true},
-		{"压缩后保留的原文", "999", config.ContextKeepTokens, false},
-		{"压缩后保留的原文", "20001", config.ContextKeepTokens, true},
-		{"开始压缩的比例", "0.765", config.ContextSoftRatio, true},
-		{"开始压缩的比例", "0.99", config.ContextSoftRatio, false},
-		{"强制压缩的比例", "0.91", config.ContextHardRatio, true},
-		{"强制压缩的比例", "0.1", config.ContextHardRatio, false},
+		{"0", config.ContextWindow, true},
+		{"999", config.ContextWindow, false},
+		{"0", config.ContextReserve, true},
+		{"999", config.ContextKeepTokens, false},
+		{"20001", config.ContextKeepTokens, true},
+		{"0.765", config.ContextSoftRatio, true},
+		{"0.99", config.ContextSoftRatio, false},
+		{"0.91", config.ContextHardRatio, true},
+		{"0.1", config.ContextHardRatio, false},
 	} {
 		t.Run(fmt.Sprint(tc.field, "/", tc.text), func(t *testing.T) {
 			h := newModelHarness(t)
-			h.tt.SetSize(2048, 2400)
-			h.tt.Frame()
-			h.click(t, tc.label)
-			h.click(t, "编辑数值")
-			h.tt.Key(ui.Cmd, ui.KeyA)
-			h.tt.Type(tc.text)
-			h.tt.Key(0, ui.KeyEnter)
-			h.tt.Frame()
+			errMsg := h.a.modelNumberApply(modelTarget{field: tc.field}, tc.text)
 			if !tc.valid {
-				modelAssert(t, "number-invalid", h.a.models.numberBox.Open && h.a.models.numberError != "" && len(h.fake.calls) == 0, h)
+				modelAssert(t, "number-invalid", errMsg != "" && len(h.fake.calls) == 0, h)
 				return
+			}
+			if errMsg != "" {
+				t.Fatalf("合法值被拒：%s", errMsg)
 			}
 			h.wait(t)
 			call := h.fake.calls[0].change
@@ -215,28 +227,40 @@ func TestModelPageNumbers(t *testing.T) {
 			} else if call.Float != nil {
 				value = fmt.Sprint(*call.Float)
 			}
-			modelAssert(t, "number-save", call.Field == tc.field && value == tc.text && h.tt.HasText(tc.text), h)
+			modelAssert(t, "number-save", call.Field == tc.field && value == tc.text, h)
 		})
 	}
 }
 func TestModelPageInheritanceAndToggle(t *testing.T) {
 	h := newModelHarness(t)
-	h.click(t, "编造角色的后台模型")
-	// 在弹出框里搜着选，不按文字坐标点：页面那一行右边也写着"跟全局"，按坐标会点到页面上
+	// 先把角色后台模型改成独立模型，再选回“跟全局”验证继承写入空串。
+	bgKey := fmt.Sprint("model-picker-", config.CharacterBackground, "-test-a")
+	h.openPicker(t, bgKey)
+	h.tt.Type("示例模型 17")
+	h.tt.Frame()
+	h.click(t, "示例模型 17")
+	h.wait(t)
+	h.openPicker(t, bgKey)
 	h.tt.Type("跟全局")
 	h.tt.Frame()
-	h.tt.Key(0, ui.KeyEnter)
-	h.tt.Frame()
+	h.click(t, "跟全局")
 	h.wait(t)
-	modelAssert(t, "inherit", h.fake.calls[0].change.Field == config.CharacterBackground && *h.fake.calls[0].change.String == "", h)
+	modelAssert(t, "inherit", h.fake.calls[1].change.Field == config.CharacterBackground && *h.fake.calls[1].change.String == "", h)
 	h.tt.SetSize(2048, 2400)
 	h.tt.Frame()
-	h.click(t, "本地闲聊自动压缩")
+	switches := keysLike(h.tt, "-switch")
+	if len(switches) == 0 {
+		t.Fatalf("找不到自动压缩开关：%v", h.tt.Texts())
+	}
+	clickKey(t, h.tt, switches[0])
+	h.tt.Frame()
 	h.wait(t)
-	modelAssert(t, "toggle", h.fake.calls[1].change.Field == config.ContextAutoCompact && h.fake.calls[1].change.Bool != nil && !*h.fake.calls[1].change.Bool, h)
+	modelAssert(t, "toggle", h.fake.calls[2].change.Field == config.ContextAutoCompact && h.fake.calls[2].change.Bool != nil && !*h.fake.calls[2].change.Bool, h)
 }
 func TestModelPageRefreshAndMissing(t *testing.T) {
 	h := newModelHarness(t)
+	h.tt.SetSize(2048, 2400)
+	h.tt.Frame()
 	h.fake.models = h.fake.models[1:]
 	h.click(t, "模型列表")
 	h.wait(t)
@@ -244,8 +268,8 @@ func TestModelPageRefreshAndMissing(t *testing.T) {
 	h.a.models.view.ModelsError = "编造的网关不可用"
 	h.tt.Frame()
 	modelAssert(t, "catalog-error", h.tt.HasText("编造的网关不可用") && h.tt.HasText("用的是 12:00 的缓存"), h)
-	// 上下文长度上限是 0（跟着模型）时显示"跟模型"，不露裸 0
-	modelAssert(t, "window-follows-model", h.a.models.view.Configured.Context.Window == 0 && h.tt.HasText("跟模型"), h)
+	// 上下文长度上限是 0（跟着模型）时不露裸 0（由 Stepper ZeroLabel 承接）
+	modelAssert(t, "window-follows-model", h.a.models.view.Configured.Context.Window == 0 && !hasExact(h.tt, "0"), h)
 }
 func TestModelPageRuntimeAndStale(t *testing.T) {
 	h := newModelHarness(t)
@@ -272,10 +296,9 @@ func TestModelPageReopenAndDemo(t *testing.T) {
 	h.wait(t)
 	modelAssert(t, "reopen", h.fake.reads == 2, h)
 	h.a.demoMode = true
-	h.a.set = newSettings(h.a.chars)
-	h.a.set.tab = tabModels
+	h.a.realTab = tabModels
 	h.a.models = modelPageState{}
-	h.tt = testerOf(2048, 1030, h.a.settingsView)
+	h.tt = testerOf(2048, 1030, legacyModelView(h.a))
 	h.wait(t)
 	h.selectModel(t)
 	h.wait(t)

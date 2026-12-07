@@ -24,7 +24,7 @@ import (
 	"sumika-native/internal/localmodels/engine"
 	"sumika-native/internal/localmodels/ort"
 	"sumika-native/internal/localmodels/pool"
-	"sumika-native/internal/rpcwire"
+	"sumika-native/internal/watchdog"
 )
 
 // 真进程的测试：把测试程序自己当成 sumika-models 再起一遍（TestMain 里看环境变量），所以有自己的 PID、退出码、
@@ -586,10 +586,10 @@ func TestParentKilledExits(t *testing.T) {
 		}
 	})
 	time.Sleep(800 * time.Millisecond) // 让孙进程走到 READY 并开始读 stdin
-	// 孙进程不是本测试的子进程（是辅助进程的子进程），没法 Wait；两个系统都靠 rpcwire.ProcessAlive 轮询它还在不在
+	// 孙进程不是本测试的子进程（是辅助进程的子进程），没法 Wait；两个系统都靠 watchdog.ProcessAlive 轮询它还在不在
 	childGone := make(chan struct{})
 	go func() {
-		for rpcwire.ProcessAlive(childPID) {
+		for watchdog.ProcessAlive(childPID) {
 			time.Sleep(20 * time.Millisecond)
 		}
 		close(childGone)

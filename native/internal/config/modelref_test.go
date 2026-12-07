@@ -74,8 +74,6 @@ defaults:
 		"characters.suzu.fallbackModels[1]": "characters:\n  suzu:\n    fallbackModels: [x, deepseek/]\n",
 		"defaults.backgroundModel":          "defaults:\n  backgroundModel: deepseek/\n",
 		"defaults.fallbackModels[0]":        "defaults:\n  fallbackModels: [deepseek/]\n",
-		"agent.advisor.model":               "agent:\n  advisor:\n    model: deepseek/\n",
-		"subagents.model":                   "subagents:\n  model: deepseek/\n",
 		"vision.model":                      "vision:\n  model: deepseek/\n",
 	} {
 		_, err := Parse([]byte(refYAML+doc), "sumika.yml")
@@ -103,8 +101,6 @@ characters:
       - plain
 defaults:
   backgroundModel: { provider: deepseek, model: bg }
-subagents:
-  model: { provider: deepseek, model: sub }
 `
 	c, err := Parse([]byte(doc), "sumika.yml")
 	if err != nil {
@@ -114,8 +110,8 @@ subagents:
 	if ch.Model != "deepseek/chat" || ch.Background != "magpie/group/auto-x" || len(ch.FallbackModels) != 2 || ch.FallbackModels[0] != "deepseek/backup" || ch.FallbackModels[1] != "plain" {
 		t.Fatalf("对象写法该换成字符串：%+v", ch)
 	}
-	if c.Defaults.BackgroundModel != "deepseek/bg" || c.Subagents.Model != "deepseek/sub" {
-		t.Fatalf("defaults / subagents：%q %q", c.Defaults.BackgroundModel, c.Subagents.Model)
+	if c.Defaults.BackgroundModel != "deepseek/bg" {
+		t.Fatalf("defaults：%q", c.Defaults.BackgroundModel)
 	}
 	if c.Version != ContentVersion([]byte(doc)) {
 		t.Errorf("版本该是磁盘原文的，不是换过写法的")

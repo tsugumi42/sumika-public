@@ -26,9 +26,9 @@ func bunStopped(ctx context.Context) (bool, error) {
 func listBunProcesses(ctx context.Context) ([]bunProcess, error) {
 	// CIM 能直接读命令行；只查 Bun，避免把 omp 等别的 Bun 程序当成旧后台。
 	const script = `$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "Name = 'bun.exe' OR Name = 'bun'" | Select-Object Name, CommandLine)`
-	ps, ok := toolchain.Lookup("powershell")
+	ps, ok := toolchain.Lookup("powershell51")
 	if !ok {
-		return nil, errors.New("没找到 PowerShell，查不了 Bun 进程")
+		return nil, errors.New("没找到 Windows PowerShell 5.1，查不了 Bun 进程")
 	}
 	b, err := exec.CommandContext(ctx, ps.Path, "-NoProfile", "-NonInteractive", "-Command", script).Output()
 	if err != nil {

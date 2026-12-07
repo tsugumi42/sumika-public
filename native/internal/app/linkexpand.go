@@ -21,24 +21,62 @@ import (
 const linkOrigin = "automation:link-reader"
 
 func (a *App) outletMode(character, origin string, conv types.Conversation) string {
-	if origin == remoteApprovalOrigin {
-		return a.remoteMode(character, conv)
+	if origin == linkOrigin {
+		m, _ := a.linkOutletDecision(character, conv)
+		return m
 	}
-	if origin != linkOrigin {
-		return a.modeOf(conv)
+	if origin == pokeOrigin && conv.Channel == "qq" && conv.Scene == types.SceneGroup {
+		return a.pokeGroupMode(conv)
 	}
-	// 只开本地时 a.character 是空串；链接插件给的 character 也可能是空串。空对空不能当成同一个角色
-	if a.character == "" || character != a.character || !a.currentLinks().Values.Expand.Allows(conv) {
+	return a.modeOf(conv)
+}
+
+// pokeGroupMode 是 QQ 群戳回去（automation:poke）的有效档位：
+// 按 ADR-187 第 6 条 / ADR-189 第 4 条，戳回去没有文字，豁免守卫 full 能力，
+// 但严格保留群原档位（off/dry 不发）及全部 QQ 硬前置；AI 群发言与文字复读仍走 a.modeOf(conv)。
+func (a *App) pokeGroupMode(conv types.Conversation) string {
+	if a.rawQQMode == nil || a.hardLinkQQCheck == nil {
 		return channel.ModeRecord
+	}
+	m := a.rawQQMode(conv)
+	if m != channel.ModeSpeak {
+		return m
+	}
+	mode, _ := a.hardLinkQQCheck(conv)
+	if mode != channel.ModeSpeak {
+		return channel.ModeDryRun
+	}
+	return channel.ModeSpeak
+}
+
+// linkOutletDecision 返回链接展开的有效档位与被拒时的真实原因（供 outletMode 与 checkLinkParts 共用）。
+func (a *App) linkOutletDecision(character string, conv types.Conversation) (mode, reason string) {
+	// 只开本地时 a.character 是空串；链接插件给的 character 也可能是空串。空对空不能当成同一个角色
+	if a.character == "" || character != a.character {
+		return channel.ModeRecord, "角色与当前 QQ 接收账号不匹配"
+	}
+	if !a.currentLinks().Values.Expand.Allows(conv) {
+		return channel.ModeRecord, "这个会话未开启链接自动展开"
+	}
+	if conv.Channel != "qq" {
+		return channel.ModeRecord, "不是 QQ 会话"
 	}
 	if conv.Scene == types.ScenePrivate && conv.Self != a.account {
-		return channel.ModeRecord
+		return channel.ModeRecord, "不是当前 QQ 接收账号的私聊"
 	}
-	return a.hardQQMode(conv)
+	if a.hardLinkQQCheck == nil {
+		return channel.ModeRecord, "QQ 链接发送门未装配"
+	}
+	// 链接展开发的是公开网页内容、已按 ADR-312 豁免记忆守卫，只走不含 guardFull 的 QQ 硬前置检查；
+	// AI 说话（origin != linkOrigin）仍走上方 a.modeOf(conv) -> a.hardQQMode(conv)，严格保留守卫 full 钳制。
+	return a.hardLinkQQCheck(conv)
 }
 func (a *App) checkLinkParts(character string, conv types.Conversation, parts []types.Part) error {
-	if a.outletMode(character, linkOrigin, conv) != channel.ModeSpeak {
-		return &linkplugin.Blocked{Why: "发送条件不齐（这个会话现在只记录不发，比如 qq.goSend 没开）", Err: errors.New("展开没有可用发送许可")}
+	if mode, why := a.linkOutletDecision(character, conv); mode != channel.ModeSpeak {
+		if why == "" {
+			why = "这个会话现在只记录不发"
+		}
+		return &linkplugin.Blocked{Why: "发送条件不齐（" + why + "）", Err: errors.New("展开没有可用发送许可")}
 	}
 	st, e := a.set.For("qq")
 	if e != nil {
@@ -188,6 +226,11 @@ func (a *App) recallRefusal(conv types.Conversation, planID string, idx int, pla
 	if !linkplugin.ValidPlatformID(platformID) {
 		return "平台消息号不明"
 	}
+	if a.gate != nil {
+		if why, paused := a.gate.Paused("qq"); paused {
+			return "QQ 发送已暂停（" + why + "）"
+		}
+	}
 	if a.outletMode(a.character, linkOrigin, conv) != channel.ModeSpeak {
 		// 撤回直接调适配器、不过出口：展开发出后关了 qq.goSend、关了这个会话的展开或 QQ 通道被暂停，这里也得停
 		return "这个会话现在没有发送许可"
@@ -251,6 +294,11 @@ func (a *App) recallDupRefusal(conv types.Conversation, orig, dup linkplugin.Par
 	}
 	if dup.PlatformID == orig.PlatformID {
 		return "补发的号和原段的回声是同一个"
+	}
+	if a.gate != nil {
+		if why, paused := a.gate.Paused("qq"); paused {
+			return "QQ 发送已暂停（" + why + "）"
+		}
 	}
 	if a.outletMode(a.character, linkOrigin, conv) != channel.ModeSpeak {
 		return "这个会话现在没有发送许可"

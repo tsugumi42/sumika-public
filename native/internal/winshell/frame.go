@@ -149,20 +149,11 @@ func (k *Kit) shortcuts(c *ui.Context, s *State, sp *Spec, w float32) {
 // columns 是两栏和三栏：导航 | 会话列表 | 聊天 [| 右栏]，列表和右栏的分隔条都能拖。
 // 列表分隔条是自己的抓取条（listGrip）：比 mygo 自带的宽，拖动时列表宽直接跟着指针，松手才决定收成头像列还是展开。
 func (k *Kit) columns(c *ui.Context, s *State, sp *Spec, w float32) {
-	g := k.G
-	line := k.Theme // 分隔条平时不画线（几栏靠留缝分开），悬停和拖动时才亮强调色
-	line.Border = ui.Transparent
-	// 右栏分隔条按指针的绝对位置算宽度：Split 只给增量，拖过下限再拖回来会漂移。
-	// mygo 0.8 起（egoist/mygo#1474）Split 会记住拖过它自己最小宽度的那段，但右栏的 SideMin / SideMax 是在 Split 外面夹的，
-	// Split 不知道这两个界限，拖过它们照样漂；Split 没有设上下限的选项（0.10.0 查过，已提 egoist/mygo#2041），所以这里仍按绝对位置算；上游加了上下限就改回 Split 自己的增量
-	cols := ui.Row(c.Key("columns")).Fill().AlignItems(ui.Stretch)
-	cols.Children(func() {
+	ui.Row(c.Key("columns")).Fill().AlignItems(ui.Stretch).Children(func() {
 		k.nav(c, s, sp)
 		ui.Row(c.Key("list-wrap")).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Stretch).Children(func() {
 			shown, grip := k.listGrip(c, s, sp, w)
-			c.SetTheme(&line)
 			split := ui.Split(c.Key("list-split"), &s.ListWidth, func() {
-				c.SetTheme(&k.Theme)
 				// 窄于 ListMin 时内容保持 ListMin 宽、靠左露出一部分，不跟着重排（拖动时内容不跳）；头像列按显示宽
 				inner := max(shown, ListMin)
 				if s.compactView {
@@ -170,22 +161,14 @@ func (k *Kit) columns(c *ui.Context, s *State, sp *Spec, w float32) {
 				}
 				ui.Box(c.Key("list-reveal")).Width(inner).FillHeight().Children(func() { k.Sidebar(c, s, sp.Sidebar, false) })
 			}, func() {
-				c.SetTheme(&k.Theme)
 				if k.SideMode(w) == PanelPush && s.Panes.SideOpen {
-					available := w - g.NavWidth - s.ListWidth - SplitSize
-					s.ChatWidth = available - k.SideReserve(s, w)
-					c.SetTheme(&line)
-					side := ui.Split(c.Key("side-split"), &s.ChatWidth, func() { c.SetTheme(&k.Theme); k.chatCard(c, s, sp, w) }, func() {
-						c.SetTheme(&k.Theme)
+					side := ui.Split(c.Key("side-split"), &s.SideShown, func() {
+						k.chatCard(c, s, sp, w)
+					}, func() {
 						k.side(c, s, &sp.Side, sideColumn, nil)
-					}).Fill()
-					c.SetTheme(&k.Theme)
+					}).SplitSecond().SplitGap(0).SplitLimits(ui.SplitLimits{FirstMin: ChatMin, SecondMin: SideMin, SecondMax: SideMax}).Fill()
 					if side.Changed() {
-						want := available - s.ChatWidth - SplitSize
-						if x, _, over := cols.PointerPosition(); over {
-							want = w - x - SplitSize
-						}
-						s.Panes.SideWidth = min(max(want, SideMin), SideMax, available-ChatMin-SplitSize)
+						s.Panes.SideWidth = s.SideShown
 						c.AnimationFrame()
 						if sp.OnPanes != nil {
 							sp.OnPanes()
@@ -194,8 +177,7 @@ func (k *Kit) columns(c *ui.Context, s *State, sp *Spec, w float32) {
 					return
 				}
 				k.chatCard(c, s, sp, w)
-			}).Grow(1).MinWidth(0).FillHeight()
-			c.SetTheme(&k.Theme)
+			}).SplitGap(0).Grow(1).MinWidth(0).FillHeight()
 			if split.Changed() { // 只有键盘方向键会走到这里：鼠标拖动被抓取条先拿走了
 				grip.Jump("list-w", s.ListWidth)
 				k.DragList(s, w, false)

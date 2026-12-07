@@ -1,4 +1,4 @@
-// Sumika 桌面入口（规格-界面接Go后台 1.1、第三节）：mygo 原生界面，聊天区使用 MewTypeUI，和 Go 后台在同一个进程里。
+// Sumika 桌面入口（规格-界面接Go后台 1.1、第三节）：mygo 原生界面，统一使用 winshell + chatui 工作台外壳，和 Go 后台在同一个进程里。
 // 四栏照 docs/信息架构.md「主窗口：四栏」：图标竖栏 → 会话列表 → 聊天窗口 → 右侧栏。
 // 默认只看历史（archive）：直接读 Go 的库，托盘里点"开始接收 QQ"才接收（ADR-209）；后台启动后本地私聊和群聊可发文字、停止，审批仅私聊，桌面外观可编辑。
 // -demo 显式选演示数据（mock.go，全是编的），标题写"演示数据"，单实例和数据都和正式的分开。
@@ -21,8 +21,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/tsugumi42/MewTypeUI/content"
-	"github.com/tsugumi42/MewTypeUI/dialogs"
 
 	"sumika-native/internal/api"
 	backend "sumika-native/internal/app"
@@ -83,7 +81,6 @@ type msg struct {
 	links       []segview.LinkRef
 	source      api.EventRef
 	forwardPath []string
-	markdown    map[[2]int]*content.MarkdownState // 跟消息而非虚拟行存活，流式替换继续沿用。
 	// 状态标记（bubble.go 的 notesOf）
 	unsent  string
 	aborted bool
@@ -109,17 +106,13 @@ type app struct {
 	moreConv bool // 会话还有没列出来的
 
 	rail           int       // 0 本地 1 QQ 2 记忆 3 运行 4 设置
-	pn             paneState // 会话列表和右侧栏的宽度、折叠（panes.go）
-	nav            dialogs.RailState
 	search         [2]string // 本地和 QQ 各留一份搜索词，切页不清空
-	dialogs        [2]conversationList
 	dialogRevision uint64
 	chars          []character
 	convs          []conv // QQ 群和私聊
 	local          []conv // 本地私聊（每个角色的日常）
 	homes          []conv // 本地群聊
 	keys           map[string]api.ConversationKey
-	set            *settingsState // 演示的后台设置；外观与正式窗口共用
 	real           api.Result[api.Settings]
 	realLoad       loadstate.Loader // "正在读配置…"晚点才出现（status.go）
 	subLoad        loadstate.Loader // 聊天标题栏小字里的"取数据中…"晚点才出现（scrolltop.go）
@@ -132,8 +125,8 @@ type app struct {
 	realTab        int               // 正式设置页选中的分类
 	sel            string            // 选中的会话 id（库里的 conversation，原样）
 	gen            uint64            // 代次：每次 open 自增；取页、订阅的结果带着它回来，对不上就丢
-	remoteUI       remoteApprovalUI  // 设置页“平台账号”里主人 QQ 私聊审批的开关（settings_remote_approval.go）
 	notifyUI       notifyToggleUI    // 设置页“通知”里按类的开关（settings_notify.go）
+	reg            registryBinder    // 共享设置注册表绑定器：统一维护 SettingsVersion 与各注册表控件状态（workbench_registry.go）
 	embedUI        embedModelUI      // 设置页“记忆和学习”缺嵌入模型时的入口（settings_embed.go）
 	secretsUI      secretsPageUI     // 设置页“数据 · 密钥”（settings_secrets.go）
 	srcGen         uint64            // 数据源代次：只在换数据源（attach）时自增；概览、设置的结果按它丢，打开会话不动它
@@ -145,7 +138,6 @@ type app struct {
 	speakers  map[string]bool // 在这个会话里说过话的角色 id：两个以上才在右边也写名字
 	list      ui.ListState
 	rowAt     int
-	avatarTop float32
 	downloads downloadStore
 	visFrame  uint64
 	visFirst  int
@@ -161,13 +153,11 @@ type app struct {
 	flashID   string    // 跳过去闪一下的那一行；flashAt 是它第一次构建的时刻
 	flashAt   time.Time
 
-	arr       arrivals
 	firstDone bool // 这个会话的第一份快照到了：之后的快照按"实时到"并进来
 	demoSeq   int64
 
 	input         string
 	demo          int
-	tab           int
 	localRuns     map[string]*localRun
 	stepOpen      map[string]*bool            // 过程气泡每一段的展开状态
 	composers     map[string]*chatui.Composer // 新界面每个会话一份输入区草稿
@@ -186,7 +176,6 @@ type app struct {
 	localStatus   map[string]api.LocalStatus // 会话 → 目标、定期任务、自动轮的状态（localstatus.go）
 	goalOpen      map[string]bool            // 会话 → 输入框上方的目标行是否展开（新界面，workbench_goal.go）
 	loopsUI       wbLoopsState               // 设置 → 定期任务页的界面状态（workbench_loops.go）
-	rulesUI       approvalRulesUI            // 设置 → 工具与审批的放行规则（workbench_rules.go）
 	webUI         webOrderUI                 // 设置 → 工具与审批的联网顺序（workbench_web.go）
 	remindUI      wbRemindState              // 设置 → 提醒页的界面状态（workbench_reminders.go）
 
@@ -197,7 +186,9 @@ type app struct {
 	pastePane pasteView   // 输入框里折叠的粘贴内容的查看框（workbench_paste.go）
 	away      atomic.Bool // 主窗口隐藏或最小化着：记忆页的订阅不跑（shell.go 的窗口事件设）
 
-	realDetail bool // 后台配置项：显示键名和来源路径
+	realDetail      bool           // 后台配置项：显示键名和来源路径
+	showUnsupported bool           // 开发者调试开关：显示尚未启用 / 未接上的设置项
+	deskToggles     desktopToggles // 与托盘菜单同步的桌面运行开关（启动后自动接收 QQ、开机自动启动）
 
 	// ctx 是进程寿命（退出时取消）；convCtx 是当前会话的订阅，换会话就取消。测试里可以不设
 	ctx        context.Context
@@ -206,24 +197,22 @@ type app struct {
 	viewCancel context.CancelFunc // 概览订阅（换数据源时取消）
 	viewCtx    context.Context    // 当前数据源的寿命：小黄脸、图的后台活跟着它走
 	postFn     func(func())
-	savePanes  func(desksettings.Panes) // 把分栏的选择写进桌面设置（后台线程写）；设置读出来以后由外壳放进来，没有就不存
+	setBadge   func(int) // 同步系统任务栏未读角标（mygo#2503）；未设或 App 未就绪时为空操作
+	badgeSet   bool
+	badgeCount int
 
 	faces     *faceStore
-	bodies    bodyStore
-	facesOnce sync.Once                    // boot 的后台线程和界面线程都会调 fs()，建一次
-	probe     func(name string) *ui.Handle // 只有测试设：见 row.go 的 probeOf
+	facesOnce sync.Once // boot 的后台线程和界面线程都会调 fs()，建一次
 
-	avatars        *avatarStore // 头像的存储（avatar.go），跟着数据源的寿命
-	rm             readMark     // 看了就标已读的状态（readmark.go）
-	imgs           *imageStore
-	forward        forwardViewState
-	imgFetch       func(ctx context.Context, ref api.MediaRef, tier int) ([]byte, error) // 测试里换掉取图的去处；不设走 reader
-	chatLightbox   chatLightbox                                                          // 新视图看大图；旧界面的灯箱仍挂在各自行上
-	mainView       string                                                                // legacy 或 workbench；空和 legacy 都是旧界面
-	winControls    *winshell.WindowControls                                              // 自己画的窗口按钮；Tester 没有真窗口时为 nil
-	mainViewLocked bool                                                                  // SUMIKA_MAIN_VIEW 只用于隔离演示，不写桌面设置
-	desktop        *desksettings.Store
-	workbench      workbenchState
+	avatars      *avatarStore // 头像的存储（avatar.go），跟着数据源的寿命
+	rm           readMark     // 看了就标已读的状态（readmark.go）
+	imgs         *imageStore
+	forward      forwardViewState
+	imgFetch     func(ctx context.Context, ref api.MediaRef, tier int) ([]byte, error) // 测试里换掉取图的去处；不设走 reader
+	chatLightbox chatLightbox                                                          // 窗口级看大图
+	winControls  *winshell.WindowControls                                              // 自己画的窗口按钮；Tester 没有真窗口时为 nil
+	desktop      *desksettings.Store
+	workbench    workbenchState
 }
 
 func main() {
@@ -232,39 +221,29 @@ func main() {
 
 func runMain() int {
 	var opt backend.Options
-	var demo, rpcListen, inprocRPC, watch bool
-	var remote string
+	var demo, watch bool
 	flag.StringVar(&opt.Root, "root", "", "资源根；不给依次读 exe 旁 sumika.root、往上找 sumika.example.yml、用 exe 目录")
 	flag.StringVar(&opt.DataDir, "data", "", "数据目录；不给 = 照配置")
 	flag.StringVar(&opt.Account, "account", "", "\"开始接收 QQ\"用的小号；不给 = 配置里恰好只有一个时用它")
 	flag.BoolVar(&demo, "demo", false, "只看编的演示数据，不碰任何库")
-	flag.BoolVar(&rpcListen, "rpc-listen", false, "后台开着时把只读的界面协议开到本机 WebSocket 上，地址和令牌写进 <数据目录>/run/rpc-go.json（run/rpc.json 归 Bun 后台）")
-	flag.BoolVar(&inprocRPC, "inproc-rpc", true, "主窗口经进程内协议客户端读写后台（默认）；false 退回直接用后台对象")
-	flag.StringVar(&remote, "backend-url", "", "不开本地后台，只当界面连一个协议后台：auto 读 -data 目录的 run/rpc.json；或 ws://127.0.0.1:<端口>/rpc（令牌放环境变量 SUMIKA_RPC_TOKEN）")
 	flag.BoolVar(&watch, "watch", false, "守护进程模式：不开窗口，拉起一个不带 -watch 的自己当桌面程序并盯着它，异常退出留记录、弹通知、重新拉起（开机自启用这个）")
 	flag.Parse()
 	watchedBy = os.Getenv(watchedByEnv)
 	os.Unsetenv(watchedByEnv) // 桌面程序自己再起的子进程不必带着它
 	if watch {
-		if demo || remote != "" {
-			fmt.Fprintln(os.Stderr, "-watch 不能和 -demo、-backend-url 一起用：演示和远端界面没有要守护的数据目录")
+		if demo {
+			fmt.Fprintln(os.Stderr, "-watch 不能和 -demo 一起用：演示没有要守护的数据目录")
 			return 2
 		}
 		return runWatchdog(opt, watchChildArgs(os.Args[1:]))
 	}
-	crashLogEnabled = !demo                  // 正式运行才把崩溃信息写进 logs/crash.log，见 crashlog.go
-	heartbeatEnabled = !demo && remote == "" // 正式运行才写心跳，见 watch.go
-	if demo && remote != "" {
-		fmt.Fprintln(os.Stderr, "-demo 和 -backend-url 只能选一个")
-		return 2
-	}
+	crashLogEnabled = !demo  // 正式运行才把崩溃信息写进 logs/crash.log，见 crashlog.go
+	heartbeatEnabled = !demo // 正式运行才写心跳，见 watch.go
 
 	// 单实例按应用名认（规格 3.1）：演示和正式分开，不按 QQ 账号认
 	name := "Sumika"
 	if demo {
 		name = "Sumika Demo"
-	} else if remote != "" {
-		name = "Sumika Remote" // 远端界面和正在跑的 sumika.exe 各是各的实例
 	}
 	var err error
 	name, err = automationName(name, demo)
@@ -276,13 +255,11 @@ func runMain() int {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return 0 // 已经开着的那个会把主窗口叫出来（OnSecondInstance）
 	}
+	// 在 App.Run() 前覆盖 PathLogs，阻止 mygo v0.11+ 内置 logCrashes() 在 %APPDATA%\Sumika*\logs\ 落盘（见 crashlog.go）。
+	mygo.App.SetPath(mygo.PathLogs, crashLogsDir(opt, demo))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &app{ctx: ctx, cancel: cancel, auto: os.Getenv("SUMIKA_DEMO"), started: time.Now(), demoMode: demo, recalled: map[string]bool{}, speakers: map[string]bool{}, keys: map[string]api.ConversationKey{}}
-	a.applyMainViewEnv()
-	if os.Getenv("SUMIKA_TAB") == "stats" {
-		a.tab = 2
-	}
 	// 解码原图留下的空闲内存 Go 不急着还；软上限让它早点回收，空下来时每 20 秒还一次（2026-10-23 量的）
 	debug.SetMemoryLimit(512 << 20)
 	go func() {
@@ -298,8 +275,7 @@ func runMain() int {
 		}
 	}()
 	sh := newShell(a, opt, demo)
-	sh.remote, sh.rpcListen, sh.inprocRPC = remote, rpcListen, inprocRPC
-	if !demo && remote == "" {
+	if !demo {
 		sh.useWatchedAutostart() // 开机自启启动守护进程（watch.go）
 	}
 	automationShell(sh)
@@ -308,7 +284,7 @@ func runMain() int {
 	mygo.App.OnNotificationClick(sh.notificationClicked)
 	mygo.App.OnWindowAllClosed(func() {}) // 窗口平时只隐藏；真没有窗口了也由退出流程决定
 	mygo.App.OnBeforeQuit(sh.beforeQuit)
-	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { sh.destroyTray() })
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { sh.willQuit() })
 	mygo.App.WhenReady(sh.ready)
 	// notify 工具的系统通知出口：mygo 的桌面通知（Show 会自己回到主线程）
 	tools.SetNotifier(func(title, body string) error {
@@ -351,8 +327,8 @@ func (a *app) attach(r api.Reader) {
 	a.localRuns, a.composers, a.approvals, a.approvalState, a.approvalErr, a.localStatus, a.heldBy = nil, nil, nil, nil, "", nil, nil
 	a.questions, a.questionState, a.questionErr = nil, nil, ""
 	a.sel, a.msgs, a.chars, a.convs, a.local, a.homes = "", nil, nil, nil, nil, nil
+	a.syncBadge()
 	a.dialogRevision++
-	a.dialogs = [2]conversationList{}
 	a.keys = map[string]api.ConversationKey{}
 	a.gen++
 	a.srcGen++
@@ -446,21 +422,54 @@ func (a *app) applyOverview(gen uint64, v api.Result[api.Overview]) {
 		}
 	}
 	a.dialogRevision++
+	a.syncBadge()
 	a.moreConv = o.Conversations.HasMore
 	a.caps, a.runtime = o.Capabilities, o.Runtime
-	if a.demoMode && a.set == nil {
-		a.set = newSettings(a.chars)
+	if a.demoMode {
 		if v := os.Getenv("SUMIKA_SETTINGS"); v != "" {
-			fmt.Sscan(v, &a.set.tab)
-			if a.set.tab < 0 || a.set.tab >= len(settingsTabs) { // 页数变过：越界的旧编号回到第一页，不让演示一打开就崩
-				a.set.tab = 0
+			var tab int
+			fmt.Sscan(v, &tab)
+			if tab >= 0 && tab < len(wbSettingsDefs) {
+				a.openWorkbenchSettings(wbSettingsDefs[tab].id)
+			} else {
+				a.openWorkbenchSettings(wbCatLinks)
 			}
-			a.rail = 4
 		}
 	}
 	if a.sel == "" && len(a.local) > 0 {
 		a.open(a.local[0].Key.Conversation)
 		a.autoDemo()
+	}
+}
+
+// totalUnread 汇总全部会话（本地私聊、本地群聊、QQ 会话）的未读数，负数按 0 计。
+func (a *app) totalUnread() int {
+	total := 0
+	for _, list := range [][]conv{a.local, a.homes, a.convs} {
+		for _, c := range list {
+			if c.Unread > 0 {
+				total += c.Unread
+			}
+		}
+	}
+	return total
+}
+
+// syncBadge 把当前总未读数同步到系统任务栏角标（mygo#2503）。
+func (a *app) syncBadge() {
+	a.applyBadgeCount(a.totalUnread())
+}
+
+func (a *app) applyBadgeCount(n int) {
+	if n < 0 {
+		n = 0
+	}
+	if a.badgeSet && a.badgeCount == n {
+		return
+	}
+	a.badgeCount, a.badgeSet = n, true
+	if a.setBadge != nil {
+		a.setBadge(n)
 	}
 }
 

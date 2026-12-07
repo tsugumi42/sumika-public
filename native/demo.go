@@ -30,8 +30,7 @@ func (a *app) send() {
 	text := strings.TrimSpace(a.input)
 	a.input = ""
 	now := time.Now().UnixMilli()
-	// 演示消息是在窗口开着时到的：标 live，序号接在已有的最大序号后面，入场判定（arrive.go）才认它是新到的
-	a.demoSeq = max(a.demoSeq, a.arr.seen)
+	// 演示消息是在窗口开着时到的：标 live，序号接在已有的最大序号后面。
 	for _, m := range a.msgs {
 		a.demoSeq = max(a.demoSeq, m.seq)
 	}
@@ -255,8 +254,9 @@ func (a *app) switchTest(settings bool) {
 		a.do(func() { a.rail = 4 })
 		time.Sleep(time.Second)
 		for r := 0; r < 2; r++ {
-			for i := range settingsTabs {
-				steps = append(steps, func() { a.set.tab = i })
+			for _, def := range wbSettingsDefs {
+				id := def.id
+				steps = append(steps, func() { a.selectWorkbenchSettingsTab(id) })
 			}
 		}
 	} else {

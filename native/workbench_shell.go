@@ -35,7 +35,6 @@ const (
 type wbShell struct {
 	kit          *winshell.Kit
 	tools        wbToolsState // 输入框底行的药丸
-	cwd          wbCwdState   // 输入框底行的工作目录药丸
 	railSel      [2]string    // 本地、QQ 两页各自上次看的会话
 	st           winshell.State
 	seg          [2]int // 本地、QQ 各自当前的分段：私聊或群聊
@@ -53,6 +52,11 @@ type wbShell struct {
 	lookTrack    saveTrack[desksettings.Look]
 
 	settingsSearch string     // 设置页左栏的“搜索设置”
+	settingsTab    string     // 设置页当前选中的新分类 ID（空时默认 links）
+	lastRealTab    int        // 上次同步的旧 realTab，用于兼容外部直接改 a.realTab
+	diagOpen       bool       // 数据与系统 → 诊断与开发者 折叠区
+	pluginsOpen    bool       // 数据与系统 → 诊断与开发者 → 内置插件收起列表
+	qqAdvancedOpen bool       // QQ 与接入 → 进阶折叠区
 	widthPct       [2]float32 // 聊天区宽度百分比：[0] 私聊 [1] 群聊（桌面设置的 look.privateWidth、groupWidth）
 	lookDirty      bool       // 外观改了还没写进桌面设置
 	lookAt         time.Time
@@ -198,8 +202,10 @@ func (a *app) workbenchView(c *ui.Context, dark bool) {
 		a.wbForwardSide(c, kit, &sp.Side)
 	} else if a.rail == 4 {
 		sp.Settings = a.wbSettingsSpec(c, kit)
+	} else if a.rail == 3 {
+		sp.Content = func() { a.runPageView(c) }
 	} else {
-		sp.Content = func() { a.legacyPage(c) }
+		sp.Content = func() { a.memoryView(c) }
 	}
 	sp.Overlays = func() { a.wbGroupDialog(c, kit); a.wbPasteDialog(c, kit) }
 	kit.Frame(c, &w.st, sp)
@@ -307,12 +313,21 @@ func (a *app) syncConvList() {
 		if query != "" && !strings.Contains(strings.ToLower(convName(*cv)), query) && !strings.Contains(strings.ToLower(cv.Last.Text), query) && !strings.Contains(strings.ToLower(cv.Project), query) {
 			continue
 		}
-		if _, visible := conversationItem(cv); !visible {
+		if !convVisible(cv) {
 			continue
 		}
 		out = append(out, cv)
 	}
 	w.list, w.listKey, w.listInit = out, k, true
+}
+
+// convVisible 判断会话是否应在列表中展示：本地空私聊/空群始终可见，外部平台空历史不伪造时间。
+func convVisible(cv *conv) bool {
+	at := cv.Last.CreatedAt
+	if at == 0 && cv.Kind == "home" {
+		at = cv.CreatedAt
+	}
+	return at != 0 || cv.Key.Platform == "local"
 }
 
 // wbConversation 把一个会话变成列表里的一行：预览是最后一条消息；空的本地会话写“还没有消息”，不编时间和内容。

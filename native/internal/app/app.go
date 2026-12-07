@@ -27,17 +27,13 @@ import (
 	"sumika-native/internal/channel/sendlock"
 	"sumika-native/internal/channel/snowluma"
 	"sumika-native/internal/channel/types"
-	"sumika-native/internal/checkpoint"
 	"sumika-native/internal/config"
 	"sumika-native/internal/datalock"
 	"sumika-native/internal/dbguard"
-	"sumika-native/internal/ecosystem"
 	"sumika-native/internal/embed"
 	"sumika-native/internal/forwardfetch"
 	"sumika-native/internal/goal"
-	"sumika-native/internal/kernel"
 	"sumika-native/internal/lifetools"
-	"sumika-native/internal/lineend"
 	"sumika-native/internal/linkcard"
 	"sumika-native/internal/linkexpand"
 	"sumika-native/internal/linkplugin"
@@ -54,11 +50,8 @@ import (
 	"sumika-native/internal/memwrite"
 	"sumika-native/internal/modelmeta"
 	"sumika-native/internal/paths"
-	"sumika-native/internal/pdftext"
 	"sumika-native/internal/persona"
-	"sumika-native/internal/policy"
 	"sumika-native/internal/proactive"
-	"sumika-native/internal/projectcontext"
 	"sumika-native/internal/prompts"
 	"sumika-native/internal/remind"
 	"sumika-native/internal/runstats"
@@ -67,8 +60,8 @@ import (
 	"sumika-native/internal/store"
 	"sumika-native/internal/store/memsource"
 	"sumika-native/internal/taskrun"
-	"sumika-native/internal/tools"
 	"sumika-native/internal/turn"
+	"sumika-native/internal/web"
 	"sumika-native/internal/whisper"
 )
 
@@ -98,8 +91,6 @@ type Options struct {
 	Logs *applog.Root
 	// LLM：测试换成假的（假 Magpie 也可以直接给一个指过去的 llm.Client）；nil = llm.New(llm.Magpie(cfg.Magpie.BaseURL))
 	LLM *llm.Client
-	// DetectShell：查本机命令行（拼"怎么跑命令"的说明用）；nil = turn.DetectShell。测试可换成固定结果
-	DetectShell func(context.Context) *turn.Shell
 	// Now 是时钟；nil = time.Now
 	Now func() time.Time
 	// BackfillSettle 是 QQ 连上以后等多久才开始第一轮补录（等重连抖动过去）；0 是默认 30 秒，测试才改
@@ -111,17 +102,10 @@ type Options struct {
 	LinkTranslateCall linktranslate.Caller
 	// LinkTranslateGenerate 替换已选定模型之后的那一次生成调用，测试才用（看选了哪个模型）；nil 走 memoryGenerator
 	LinkTranslateGenerate func(ctx context.Context, model, system, user string) (string, error)
-	// 只给测试替换探测用；正式运行探测 7720 和 cfg.Console.Port。
-	// ProbePorts 非 nil 时替换探测端点；给空切片要报参数错误。
-	ProbePorts  []int
+	// DialContext 只供测试替换拨号（CheckReceiveReady）
 	DialContext DialContextFunc
 	// NewEmbed 只供测试替换本地子进程；nil 用 embed.NewLocal，archive 不调用。
 	NewEmbed func(embed.LocalConfig, func(string, ...any)) LocalEmbedding
-	// SharedAnalyzer 只供测试共用一个常驻 pwsh：不设时每开一个 App 都起一个真 pwsh 并在关闭时等它退出，一条测试因此多花几秒；
-	// 设了就用它建审批门，App 关闭时不关它（调用方管）。生产不设
-	SharedAnalyzer *policy.Analyzer
-	// OnGate 只供测试：审批门建好以后马上交给它（关机测试要拿这个 App 自己那份解析器的进程号，按名字或"新出现的 pwsh"认会认到别的测试的）。生产不设
-	OnGate func(*approval.Gate)
 	// OutletPace 只供测试缩短出口的重试间隔、停顿（零值走出口默认）：真钟下一次明确失败要隔 1 秒才重试，一条测试的失败计划能因此多等好几秒；生产不设
 	OutletPace channel.Pace
 	// LinkFetcher 只供测试替换链接取数（不联网）；nil 用 linkreader.NewFetcher
@@ -142,8 +126,6 @@ type Options struct {
 	// WindowForeground 报告本地主窗口此刻是否在前台（显示着、没最小化、有键盘焦点）。主动联系的导演用来判断主人是不是正在看；nil 当"不在前台"。
 	// 会在后台线程调，要快、别等界面
 	WindowForeground func() bool
-	// RemoteApprovalTick 是主人 QQ 私聊审批的巡检间隔（remoteapproval.go）；0 用默认 5 秒。测试调小，才能在很短的时间里断言“没发”。
-	RemoteApprovalTick time.Duration
 	// QQCallTimeout 是 QQ 发送动作等协议端回包的上限；0 用适配器默认的 10 秒。测试调小，“不回包”的用例才不用等真的 10 秒。
 	QQCallTimeout time.Duration
 	// QQQueryGap 是 QQ 两次只读查询（历史翻页、核实）之间最少隔多久；0 用适配器默认的 2 秒。只供测试：假钟不前进时每次查询都真等满 2 秒；生产不设。
@@ -152,12 +134,6 @@ type Options struct {
 	ModelRetry turn.RetryPolicy
 	// CatalogRetry 是模型目录取不到时后台重试的节奏（modelcatalog.go）；零值用 30 秒、1 分、2 分、5 分。测试换成自己的等待，不真的等
 	CatalogRetry CatalogRetry
-	// ExternalPollEvery 是 backend.local 为 bun 时查 local.db data_version 的间隔；0 = 一秒（store.ExternalPollInterval）。测试才改
-	ExternalPollEvery time.Duration
-	// LocalOwner 是本地私聊交给谁（"go" 或 "bun"）：桌面宿主启动时读一次配置做的决定，之后每次 Open 都照它走，不再重读 backend.local
-	// （宿主的 Bun 子进程是按那次决定拉起的；中途改了 sumika.yml，两边各读一次会对不上）。
-	// 空 = 这次 Open 照配置文件（命令行后台、测试等一次 Open 就读一次的入口）。和配置文件现在的值不一样时照宿主的，记一行日志，重启 sumika.exe 才生效
-	LocalOwner string
 }
 
 // ChannelSpec 是往装配里多加的一个渠道：渠道名、平台（库文件名）、连的号和绑的角色、适配器、准入和分流。
@@ -211,12 +187,9 @@ type App struct {
 
 	guardRoutes guardRoutes // 各角色守卫上次走的路线，走退路时提醒（guardroute.go）
 
-	approvalGate *approval.Gate
 	approvals    *approval.Approvals
-	// 主人 QQ 私聊审批（remoteapproval.go）：默认关，投影一直建着，每个入口现读配置
-	remote    remoteState
-	remoteOut *channel.AutomationOutlet
-	asks      *askowner.Center // 她问主人、等回答的问题；回答不是批准，所以不和 approvals 共用（规格-向主人提问）
+	approvalWait time.Duration    // 确认卡与向主人提问的等待超时；0 = 默认 10 分钟（测试可调短）
+	asks         *askowner.Center // 她问主人、等回答的问题；回答不是批准，所以不和 approvals 共用（规格-向主人提问）
 
 	// modeOf 是 QQ 渠道的有效档位（链、闸门、出口、回合共用这一个），openChannel 里定好
 	modeOf func(types.Conversation) string
@@ -224,14 +197,12 @@ type App struct {
 	set             *store.Set
 	hub             *turn.Hub
 	kernel          *trackedKernel
-	ecosystem       *Ecosystem
-	mcpServers      map[string]mcpclient.ServerConfig // mcp.json 里启用的服务；解除隔离后按它补连
-	checkpoints     *checkpoint.Service
-	pdf             *pdftext.Engine
-	authority       *ecosystem.Authority
-	authorityMu     sync.Mutex
-	authorityIssued map[string]kernel.Scope
-	ecosystemCaps   []string
+	webSvc          *web.Service
+	webBalances     *web.Balances
+	webOrder        *web.Order
+	mcpClient       *mcpclient.Client
+	mcpServers      map[string]mcpclient.ServerConfig
+	mcpResults      *mcpclient.MemoryResultStore
 	groups          *localgroup.Service
 	whisper         *whisper.Service // 悄悄话（规格-群聊引用和路由）；没有本地库时是 nil
 	hubCancel       context.CancelFunc
@@ -244,10 +215,12 @@ type App struct {
 	adapter         *snowluma.Adapter // QQ 那一项的适配器：发送门要看它就绪没有
 	chain           *channel.Chain
 	outlet          *channel.Outlet
-	linkTransOnce   sync.Once            // 链接翻译的缓存第一次用到时才建（linkexpand.go）
-	linkTransCache  *linktranslate.Cache // 干净链接 + 目标语言 + 原文哈希 → 译文，内存 LRU
-	mediaBlocks     mediaBlocks          // 链接展开记下的明确失败组合，见 media_block.go（ADR-310）
-	hardQQMode      func(types.Conversation) string
+	linkTransOnce   sync.Once                                 // 链接翻译的缓存第一次用到时才建（linkexpand.go）
+	linkTransCache  *linktranslate.Cache                      // 干净链接 + 目标语言 + 原文哈希 → 译文，内存 LRU
+	mediaBlocks     mediaBlocks                               // 链接展开记下的明确失败组合，见 media_block.go（ADR-310）
+	rawQQMode       func(types.Conversation) string           // QQ 原档位（库/配置，不含硬前置钳制），供 pokeOrigin 核对群档位
+	hardQQMode      func(types.Conversation) string           // QQ 硬前置（含守卫 full），供 AI 说话与文字复读
+	hardLinkQQCheck func(types.Conversation) (string, string) // QQ 硬前置（豁免守卫 full），供链接展开（ADR-312）与群戳回去（ADR-187/189），返回 (mode, reason)
 	linkMedia       *linkexpand.MediaManager
 	linkCards       *linkcard.Renderer
 	responder       *channel.Responder
@@ -275,17 +248,13 @@ type App struct {
 	sendLock     *sendlock.Holder
 	sendResultMu sync.Mutex // 串行不同会话的明确结果，提醒与通道门按同一顺序处理
 	dataLock     *datalock.DataLock
-	localOwner   string             // 本地私聊交给谁（go / bun）：Open 时定下，之后不变（local_owner.go 的 pickLocalOwner）
-	localLock    *datalock.DataLock // go/local.lock：本地私聊的写权。backend.local 是 bun 时不拿（Bun 拿），是 nil
-	stopExt      func()             // 停 local.db 的 data_version 轮询（local_owner.go）
+	localLock    *datalock.DataLock // go/local.lock：本地私聊的写权（receive 模式持有，archive 为 nil）
 
-	projectTrust    projectcontext.Trust // 项目说明的信任；没开项目说明是 nil（客户端自知要据此核验工作目录）
-	projectTrustDyn *projectTrust        // 同一个对象的具体类型：问一次、记住
-	desktopOnce     sync.Once            // 桌面只读接口（desktop.go），用到才建
-	desktop         *Desktop
-	typingMu        sync.Mutex
-	typing          map[string]time.Time    // 对方正在输入：会话 → 显示到什么时候
-	desktopPtr      atomic.Pointer[Desktop] // 同 desktop，给别的协程安全地读（状态订阅唤醒用）
+	desktopOnce sync.Once // 桌面只读接口（desktop.go），用到才建
+	desktop     *Desktop
+	typingMu    sync.Mutex
+	typing      map[string]time.Time    // 对方正在输入：会话 → 显示到什么时候
+	desktopPtr  atomic.Pointer[Desktop] // 同 desktop，给别的协程安全地读（状态订阅唤醒用）
 
 	slashes      *slashTable // 本地私聊的斜杠命令表（slash.go）；archive 没有
 	pendingNotes pendingNotices
@@ -332,7 +301,6 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 		return nil, err
 	}
 	root := location.Dir
-	tools.UseVendorBin(root) // grep、find 要用的 rg、fd 在 <资源根>/vendor/bin
 	cfg, err := config.LoadIn(root, opt.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("读配置：%w", err)
@@ -355,11 +323,7 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 	if initialized && opt.Logs != nil {
 		opt.Logs.Logf(applog.App)("新建了数据目录 %s（写了身份证）", p.Root)
 	}
-	owner, err := pickLocalOwner(opt.LocalOwner, cfg.Backend)
-	if err != nil {
-		return nil, err
-	}
-	a := &App{opt: opt, cfg: cfg, root: root, rootLocation: location, paths: p, now: time.Now, imageWait: imageWait, localOwner: owner}
+	a := &App{opt: opt, cfg: cfg, root: root, rootLocation: location, paths: p, now: time.Now, imageWait: imageWait}
 	if opt.Now != nil {
 		a.now = opt.Now
 	}
@@ -371,9 +335,6 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 	a.warnRemovedConfigKeys()
 	a.warnConfigNotices()
 	a.selfcheck.counters = selfcheck.NewCounters() // 先于渠道建好：入库一站、适配器往里数
-	if opt.LocalOwner != "" && opt.LocalOwner != cfg.Backend.Local {
-		a.logf("本地私聊：sumika.yml 的 backend.local 现在是 %s，和启动时的决定（%s）不一样；这次照启动时的走，重启 sumika.exe 才生效", cfg.Backend.Local, opt.LocalOwner)
-	}
 
 	failed := func(err error) (*App, error) {
 		a.cleanup()
@@ -384,9 +345,9 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 	if err != nil {
 		return failed(err)
 	}
-	// 本地私聊的写锁：go 模式、能写的 receive 阶段 Go 拿（防止有人手动起了 Bun 去写本地）；bun 模式 Bun 拿，这里不拿。
+	// 本地私聊的写锁：能写的 receive 阶段拿（防止离线工具同时写本地）。
 	// archive 只读、不写本地，不拿也不建锁文件（读路径不新建文件的测试守着）；之后切到 receive 时再拿，被占就回 archive 并写明原因
-	if mode == Receive && !a.localByBun() {
+	if mode == Receive {
 		if a.localLock, err = datalock.LockLocal(p.Root); err != nil {
 			return failed(err)
 		}
@@ -394,9 +355,6 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 	// 播放副本属于桌面临时产物；archive 也清旧副本，不写聊天库。
 	if _, err := mediastore.CleanVideoTmp(p.Root, "qq", a.now().Add(-24*time.Hour)); err != nil {
 		a.logf("视频：清理旧播放副本失败：%v", err)
-	}
-	if err := a.checkLegacyListeners(ctx); err != nil {
-		return failed(err)
 	}
 	if err := ctx.Err(); err != nil {
 		return failed(err)
@@ -409,7 +367,6 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 		if len(a.set.Platforms()) == 0 {
 			return failed(storeUnavailableAllError(a.set))
 		}
-		a.watchExternalLocal()
 		a.openBackup() // archive 也能手动备份；调度只在接收模式里开
 		if err := ctx.Err(); err != nil {
 			return failed(err)
@@ -446,7 +403,7 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 			return failed(err)
 		}
 	}
-	set, err := store.OpenGoOpts(p, reg, store.OpenOptions{ReadOnly: a.localReadOnlyPlatforms(), Logf: a.logfFor(applog.Store)})
+	set, err := store.OpenGoOpts(p, reg, store.OpenOptions{Logf: a.logfFor(applog.Store)})
 	if err != nil {
 		return failed(fmt.Errorf("打开 Go 的库：%w", err))
 	}
@@ -454,7 +411,6 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 	if len(set.Platforms()) == 0 {
 		return failed(storeUnavailableAllError(set))
 	}
-	a.watchExternalLocal()
 	a.degrade = &taskrun.Degrader{Logf: a.logfFor(applog.Taskrun), Alerts: a.alerts, Sink: &store.TaskSink{S: set.TraceStore()},
 		Redact: func(s string) string { return RedactLog(s, a.tokens) }, Now: a.now}
 	// 运行页用量的汇总表按本地时区对账（偏移没变就什么都不做，第一次或时区变了才从原始行重建）。
@@ -464,13 +420,6 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 	}
 
 	// 2. 模型
-	// 查命令行要起一次 PowerShell（约一秒），和列模型同时做，不拖慢启动
-	detect := opt.DetectShell
-	if detect == nil {
-		detect = turn.DetectShell
-	}
-	shellCh := make(chan *turn.Shell, 1)
-	go func() { shellCh <- detect(ctx) }()
 	client := opt.LLM
 	if client == nil {
 		client = llm.New(llm.Magpie(cfg.MagpieBaseURL()))
@@ -509,60 +458,16 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 		a.startCatalogRetry()
 	}
 
-	// 3. 审批门：权限照配置，卡片等桌面回答；没有桌面时仍按既有期限到期。
-	if opt.SharedAnalyzer != nil {
-		a.approvalGate = approval.NewGateWith(p.Root, opt.SharedAnalyzer)
-		a.approvalGate.AnalyzeBudget = 2 * time.Minute // 测试专用：第一条命令要等共用 pwsh 冷启动，别把机器忙算成看不清
-	} else {
-		a.approvalGate = approval.NewGate(p.Root)
-	}
-	if opt.OnGate != nil {
-		opt.OnGate(a.approvalGate)
-	}
-	// 备份目录（含联接解析后的真实路径）和数据目录一样是受保护目录：里面是数据目录的完整副本，读它也每次都问（规格-数据目录与备份 10.4）。
-	// 要在审批门建好以后、项目说明的读取批准（下面）拿到受保护目录清单之前并进去
+	// 3. 确认卡队列：供设置工具和桌面操作（打开文件/链接、写剪贴板）向主人弹出确认卡。
 	a.openBackup()
-	a.protectBackupDir()
-	a.approvalGate.Mode = cfg.Tools.ApprovalMode
-	lineend.SetDefault(cfg.Tools.LineEnding) // write 新建文件的换行兜底；审批预览和真写入读同一个值
-	a.approvalGate.ParentOf = func(conversation string) string {
-		if a.ecosystem == nil || a.ecosystem.Tasks == nil {
-			return ""
-		}
-		if id, ok := strings.CutPrefix(conversation, "internal:"); ok {
-			if s, ok := a.ecosystem.Tasks.Owner(id); ok {
-				return s.Conversation
-			}
-		}
-		return ""
-	}
-	a.approvalGate.ApprovalMinutes = cfg.Tools.ApprovalMinutes
-	a.approvalGate.AutoApproveDirs = cfg.Tools.AutoApproveDirs
-	a.approvals = approval.NewApprovals(a.approvalGate)
+	a.approvals = approval.NewApprovals()
 	a.asks = askowner.NewCenter()
 	a.approvals.Logf = a.logfFor(applog.Approval)
 	a.approvals.Errorf = a.errorFor(applog.Approval)
 	a.approvals.Report = func(title, body string) {
 		a.alerts.Raise(alert.Alert{Key: "approval:" + title, Class: "approval", Title: title, Body: body})
 	}
-	a.approvalGate.SessionSaveErr = func(err error) {
-		a.logf("审批：会话审批档、“这个对话”的放行没写进文件，重启后会丢：%v", err)
-	}
-	if err := a.approvalGate.UseSessionFile(p.ApprovalSessionsFile()); err != nil {
-		a.logf("审批：%v", err)
-		a.alerts.Raise(alert.Alert{Key: "approval:sessions-load", Class: "approval", Title: "各会话的审批档读不了", Body: err.Error()})
-	}
-	if err := a.approvalGate.Grants.LoadErr; err != nil {
-		a.logf("审批：%v", err)
-		a.alerts.Raise(alert.Alert{Key: "approval:grants-load", Class: "approval", Title: "始终允许的记录读不了", Body: err.Error()})
-	}
-	if bad := a.approvalGate.Grants.BadRules; len(bad) > 0 {
-		a.logf("放行规则里有写错的，已跳过：%s", strings.Join(bad, "；"))
-		a.alerts.Raise(alert.Alert{Key: "approval:bad-rules", Class: "approval", Title: "有放行规则写错了", Body: "写错的规则不会生效（写错的拒绝规则也不会拦）。在 设置 · 工具与审批 里撤销后重写：" + strings.Join(bad, "；")})
-	}
-	turn.WireApprovalSteps(a.approvals, set.TraceStore())
-	turn.WireGateSteps(a.approvalGate, set.TraceStore(), a.logfFor(applog.Turn))
-	a.approvalGate.Egress = a.whisperEgress
+	wireApprovalSteps(a.approvals, set.TraceStore())
 
 	// 4. 内核。ctx 自己拿：关机的第三步才取消它（取消 Open 传进来的 ctx 会跳过前面的停适配器、停入库）
 	hubCtx, hubCancel := context.WithCancel(context.Background())
@@ -572,24 +477,15 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 	var responder *channel.Responder
 	tc := turn.Config{
 		Root: root, Data: p,
-		Lifecycle:    a.lifecycleConfig(),
-		WorkSettings: cfg.Agent.Work,
-		Thinking:     string(cfg.Agent.Thinking.Group), RecentMessages: cfg.Agent.RecentMessages, Workdir: a.workdir(),
-		Now: a.now, Gate: a.approvalGate, Logf: a.logfFor(applog.Turn), Warnf: a.warnFor(applog.Turn), Errorf: a.errorFor(applog.Turn), Debugf: a.debugFor(applog.Turn), Shell: <-shellCh, Retry: a.opt.ModelRetry,
+		Lifecycle: a.lifecycleConfig(),
+		Thinking:  string(cfg.Agent.Thinking.Group), RecentMessages: cfg.Agent.RecentMessages, Workdir: a.workdir(),
+		Now: a.now, Gate: desktopGate{app: a}, Logf: a.logfFor(applog.Turn), Warnf: a.warnFor(applog.Turn), Errorf: a.errorFor(applog.Turn), Debugf: a.debugFor(applog.Turn), Retry: a.opt.ModelRetry,
 		RefScope: memory.ScopeKey, // 参考信息块按听众的可见档存库（规格-提示词前缀稳定第七节）
 		OwnerPrivate: func(conv string) bool { // 开始新话题只允许主人的平台私聊（qq:private:<她的号>:<对方号>），对端是 qq.owner
 			parts := strings.Split(conv, ":")
 			owner := string(cfg.QQ.Owner)
 			return owner != "" && len(parts) == 4 && parts[0] == "qq" && parts[1] == "private" && parts[3] == owner
 		},
-		ApprovalRuleOf: func(conversation string) string {
-			cwd, err := a.workspaceFor(context.Background(), conversation) // 会话绑了目录，“在 X 里写改不问”的 X 就是它
-			if err != nil || cwd == "" {
-				cwd = a.workdir()
-			}
-			return approvalRule(a.approvalGate.ModeFor(conversation), cwd, a.approvalGate.AutoApproveDirs)
-		},
-		WorkspaceFor:  a.workspaceFor,
 		OnLocalStored: a.onLocalStored,
 		PrepareImages: a.prepareImages,
 		RestoreImages: a.restoreImages,
@@ -608,55 +504,22 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 			}
 		},
 	}
-	var project *projectcontext.Plugin
-	if cfg.ProjectContext.Enabled {
-		userRoot := ""
-		if cfg.ProjectContext.UserContext {
-			userRoot = filepath.Join(p.Root, "config", "context")
-		}
-		// 信任 = 配置里手写的信任根（可以没有）+ 打开新目录、发现 AGENTS.md 时问一次、答过记住（规格-审批分级 8.5）
-		var static projectcontext.Trust
-		if len(cfg.ProjectContext.TrustedRoots) > 0 {
-			static = projectcontext.ConfigTrust(cfg.ProjectContext.TrustedRoots, cfg.ProjectContext.RootChecks)
-		}
-		a.projectTrustDyn = newProjectTrust(static, a.approvalGate.Grants)
-		a.projectTrust = a.projectTrustDyn
-		project = projectcontext.NewPlugin(projectcontext.PluginOptions{
-			Enabled: true, Trust: a.projectTrust, UserRoot: userRoot, Ask: a.askProjectTrust,
-			Resolver: projectcontext.Options{Approve: a.projectReadApproval()},
-		})
-		tc.Instructions = project
-	}
 	ac := cfg.Agent.Context
 	tc.Context = turn.ContextLimits{Window: ac.Window, Reserve: ac.Reserve, SoftRatio: ac.SoftRatio, HardRatio: ac.HardRatio,
 		KeepTokens: ac.KeepTokens, NoAutoCompact: !ac.AutoCompactChat}
 	WireKernelBudget(&tc, set.TraceStore(), a.router, cfg.Agent.Scheduler, cfg.Agent.Budget)
 	a.hub = turn.NewHub(hubCtx, tc, set, a.router, models)
 	a.slashes = newSlashTable()
-	a.slashes.add(cdSlashCommand, a.slashCD)
-	a.slashes.add(trustSlashCommand, a.slashTrust)
-	if err := a.openKernelEcosystem(ctx); err != nil {
+	if err := a.openWeb(ctx); err != nil {
 		return failed(err)
 	}
-	if err := a.openCheckpoints(); err != nil {
+	if err := a.openMCP(ctx); err != nil {
 		return failed(err)
-	}
-	a.openPDF()
-	if err := a.configureReviews(&a.hub.Cfg); err != nil {
-		return failed(err)
-	}
-	if project != nil {
-		if err := a.hub.Use(project); err != nil {
-			a.logf("项目说明插件没启用，别的照常：%v", err)
-		}
 	}
 	a.kernel = &trackedKernel{Kernel: a.hub}
 	a.autoCtx, a.autoCancel = context.WithCancel(context.Background())
-	// 本地私聊交给 Bun 时，目标、定期任务、提醒、主动联系、本地群聊、悄悄话都只写本地：一个都不装，Go 就不会到点触发、不会开轮
-	if !a.localByBun() {
-		if err := a.openGoals(); err != nil {
-			return failed(err)
-		}
+	if err := a.openGoals(); err != nil {
+		return failed(err)
 	}
 	if err := a.hub.Use(budgetNoticePlugin{app: a}); err != nil {
 		a.logf("预算提醒插件没启用，别的照常：%v", err)
@@ -665,23 +528,19 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 	if err := a.hub.Use(&assetsvc.Plugin{}); err != nil {
 		a.logf("素材服务没启用，别的照常：%v", err)
 	}
-	if !a.localByBun() {
-		if err := a.openLoops(); err != nil {
-			return failed(err)
-		}
-		a.openProactive()
-		a.openReminders()
+	if err := a.openLoops(); err != nil {
+		return failed(err)
 	}
+	a.openProactive()
+	a.openReminders()
 
 	a.openEmbedding()
 	// 5. 记忆（只读）
 	if err := a.openMemories(ctx); err != nil {
 		return failed(err)
 	}
-	if !a.localByBun() {
-		a.openLocalGroups()
-		a.openWhispers()
-	}
+	a.openLocalGroups()
+	a.openWhispers()
 
 	// 6. 渠道中间件、7. 适配器和接收端、8. 提醒
 	if err := a.openChannel(&responder); err != nil {
@@ -690,13 +549,7 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 
 	a.openBackup() // 要在自检之前：自检的 S9 读它的状态
 	a.openSelfcheck()
-	if err := a.openRemoteApproval(); err != nil {
-		return failed(err)
-	}
 	if err := a.openClientInfo(); err != nil {
-		return failed(err)
-	}
-	if err := a.openUserHooks(); err != nil {
 		return failed(err)
 	}
 	if err := a.openLifeTools(); err != nil {
@@ -802,10 +655,6 @@ func (a *App) Run(ctx context.Context) error {
 
 // Close 释放已经打开的后台，没启动过 Run 也能关。调用方必须先停止 Run，
 // 等它退出再调 Close；关机不能和仍在使用资源的调用方并发。
-// RPCGoRunFile 是 Go 的界面协议入口（-rpc-listen）写地址和令牌的文件（规格-Bun后台第1批 第三节）。
-// run/rpc.json 归 Bun，Go 写 run/rpc-go.json（规格-本地私聊切到Bun）
-func (a *App) RPCGoRunFile() string { return a.paths.RPCGoRunFile() }
-
 func (a *App) Close() error {
 	if a.opt.Mode == Archive {
 		a.shutdownMu.Lock()
@@ -863,7 +712,6 @@ func (a *App) shutdown(ctx context.Context, stopAdapter func()) error {
 	a.closeBackfill() // 取消并等补录退出，之后才关入库队列和库
 	// 2. 先关入口，再取消内核；Close 可能正等在 StopIn，不能在取消和计时之前调。
 	d.step(a.logf, "2 关入口", func() {
-		a.closeRemoteApproval() // 它的发送走出口，要在出口关之前停
 		a.pipeline.Close()
 		a.responder.Stop()
 		a.gate.Close()
@@ -921,7 +769,6 @@ func (a *App) shutdown(ctx context.Context, stopAdapter func()) error {
 			a.ownerMemory.Close()
 		}
 		a.closeProcesses()
-		a.closePDF()
 		if err := a.closeSet(); err != nil {
 			a.logf("关库出错：%v", err)
 		}
@@ -961,7 +808,6 @@ func (a *App) cleanupWithContext(ctx context.Context) {
 	}
 	a.closeForwards()
 	a.closeMedia()
-	a.closeRemoteApproval()
 	if a.pipeline != nil {
 		a.pipeline.Close()
 	}
@@ -1014,15 +860,6 @@ func (a *App) shutdownDuration() time.Duration {
 // closeProcesses 可从正常、启动失败、整体关机超时三个出口调用；返回时进程已回收且不会再启动。
 func (a *App) closeProcesses() {
 	a.processClose.Do(func() {
-		tools.StopAllBackground() // 她起的后台命令跟着程序一起收掉
-		if a.approvalGate != nil {
-			if err := a.approvalGate.Grants.Flush(); err != nil { // 最近用过的时间平时隔一阵才落盘
-				a.logf("放行规则的最近用过时间没写下：%v", err)
-			}
-		}
-		if a.approvalGate != nil && a.approvalGate.Analyzer != nil && a.opt.SharedAnalyzer == nil {
-			a.approvalGate.Analyzer.Close()
-		}
 		if a.embedding != nil {
 			a.embedding.Stop()
 		}
@@ -1032,21 +869,12 @@ func (a *App) closeProcesses() {
 // clock 是各组件的钟：现在几点取 Options.Now，计时器用真的
 func (a *App) clock() types.Clock { return clock{now: a.now} }
 
-// workdir 是本地会话的缺省目录，每轮由内核冻结到 Workspace，再传给工具和审批。
-// 照 Bun tools.ts：相对路径按进程当前目录算，没写就是用户目录。
+// workdir 是桌面 open 工具解析相对路径时的缺省目录。
 func (a *App) workdir() string {
-	w := strings.TrimSpace(a.cfg.Tools.Workdir)
-	if w == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return a.root
-		}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		return home
 	}
-	if abs, err := filepath.Abs(w); err == nil {
-		return abs
-	}
-	return w
+	return a.root
 }
 
 // openDataDir 打开数据目录：已有的读身份证；只有 paths.ErrUninitialized（目录不存在，或只有 config/、characters/、models/）才 Init。

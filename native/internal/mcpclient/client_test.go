@@ -10,10 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"sumika-native/internal/ecosystem"
 	"sumika-native/internal/kernel"
 	"sumika-native/internal/paths"
 	"sumika-native/internal/store"
@@ -36,10 +34,23 @@ func mcpFixtureStore(t *testing.T) store.EcosystemStore {
 	})
 	return store.EcosystemStore{DB: set.TraceStore().Trace}
 }
-func mcpAccess(t *testing.T, cap string) (*ecosystem.Authority, ecosystem.Access) {
+
+type testAuthority struct {
+	revoked atomic.Bool
+}
+
+func (a *testAuthority) Revoke(string) { a.revoked.Store(true) }
+
+func mcpAccess(t *testing.T, cap string) (*testAuthority, Access) {
 	t.Helper()
-	a := ecosystem.NewAuthority()
-	grant, err := a.Issue(kernel.Scope{CharacterID: "fixture", Conversation: "fixture", ScopeID: "fixture", Platform: "local", Channel: "console", Scene: "private", AccountID: "70001", ActorKind: "owner", ActorID: "70002", AuthorityID: ecosystem.ID(), AuthorityRevision: 1}, []string{cap}, time.Now().Add(time.Hour))
+	a := &testAuthority{}
+	scope := kernel.Scope{CharacterID: "fixture", Conversation: "fixture", ScopeID: "fixture", Platform: "local", Channel: "console", Scene: "private", AccountID: "70001", ActorKind: "owner", ActorID: "70002", AuthorityID: newID(), AuthorityRevision: 1}
+	grant, err := NewAccess(scope, func(_ context.Context, need string) error {
+		if a.revoked.Load() || need != cap {
+			return ErrDenied
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,10 +171,26 @@ func TestMCPUnknownSurvivesReconnect(t *testing.T) {
 	}
 }
 func TestMCPConfigurationRejectsDuplicateAndMissingCredentials(t *testing.T) {
-	for _, data := range []string{`{"sumika":{"enabled":true,"enabled":false}}`, `{"sumika":{"enabled":true},"mcpServers":{"docs":{"command":"fixture.exe","args":["${secret:missing}"],"sumika":{"enabled":true}}}}`, `{"sumika":{"enabled":true},"mcpServers":{"docs":{"env":{"TOKEN":"${secret:missing}"},"sumika":{"enabled":false}}}}`} {
+	for _, data := range []string{
+		`{"sumika":{"enabled":true,"enabled":false}}`,
+		`{"sumika":{"enabled":true},"mcpServers":{"docs":{"command":"fixture.exe","args":["${secret:missing}"],"sumika":{"enabled":true}}}}`,
+		`{"sumika":{"enabled":true},"mcpServers":{"docs":{"command":"fixture.exe","env":{"TOKEN":"${secret:missing}"},"sumika":{"enabled":true}}}}`,
+	} {
 		if _, err := ParseConfiguration([]byte(data), filepath.Join(t.TempDir(), "mcp.json"), func(string, string) (string, error) { return "", os.ErrNotExist }); err == nil {
 			t.Fatalf("配置未拒绝 %s", data)
 		}
+	}
+	// 已禁用的占位条目缺环境变量或密钥时不拖垮整份配置（仍保持禁用状态）
+	cfg, err := ParseConfiguration(
+		[]byte(`{"sumika":{"enabled":true},"mcpServers":{"off":{"command":"fixture.exe","env":{"TOKEN":"${secret:missing}","API":"${MISSING_ENV}"},"sumika":{"enabled":false}},"ok":{"command":"node","sumika":{"enabled":true}}}}`),
+		filepath.Join(t.TempDir(), "mcp.json"),
+		func(string, string) (string, error) { return "", os.ErrNotExist },
+	)
+	if err != nil {
+		t.Fatalf("已禁用条目缺凭据不应拖垮整份配置：%v", err)
+	}
+	if cfg.MCPServers["off"].Sumika.Enabled || !cfg.MCPServers["ok"].Sumika.Enabled {
+		t.Fatalf("启用状态不对：off=%v ok=%v", cfg.MCPServers["off"].Sumika.Enabled, cfg.MCPServers["ok"].Sumika.Enabled)
 	}
 }
 

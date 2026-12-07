@@ -26,7 +26,7 @@ type Item struct {
 // Items 是提交前检查的挑选表，顺序就是输出顺序。glob 逐字照搬原 lefthook.yml 各项（规格-检查统一入口 设计第 1 节）。
 //
 // 已摘掉（2026-11-19）：Server类型检查、Server测试——server/ 是冻结的 Bun 后台（ADR-359），关卡碰到冻结代码就摘掉并登记（ADR-378，登记在规格-提交前检查）。
-// 所以 server/、desktop/ 下的文件只触发三项每次都跑的检查，加上 server/src/protocol/gen.ts 触发的协议生成检查（它是生成文件，过期要红）。
+// 已摘掉：协议生成检查（Bun 双后台与 JSON-RPC 桥已移除）。
 var Items = []Item{
 	{Name: "隐私扫描", Run: func(c *Ctx, _ []string, w io.Writer) int {
 		// 不在这里清 SUMIKA_SCAN_DATA、SUMIKA_SCAN_MAIBOT：钩子那一行 env -u 清掉；漏清时 private.Run 见到它们就拒绝扫描（红），不会读编造的名单
@@ -47,10 +47,6 @@ var Items = []Item{
 	{Name: "类型检查", Globs: []string{"{scripts,test}/**/*.{ts,tsx}"}, Run: func(c *Ctx, _ []string, w io.Writer) int {
 		// 迁完删：根目录 tsconfig 只含 scripts、test，没有 TS 脚本了就没有这一项；只改 server/ 不触发（规格-Bun后台第1批 第八节）
 		return c.spawn(w, c.Root, BunProgram, "run", "typecheck")
-	}},
-	{Name: "协议生成检查", Globs: []string{"protocol/**", "scripts/gen-rpc.ts", "native/internal/rpcwire/wire_gen.go", "server/src/protocol/gen.ts"}, Run: func(c *Ctx, _ []string, w io.Writer) int {
-		// 迁完删：gen-rpc 迁成 Go 子命令时（规格-脚本迁Go）换成直接调函数；定义、生成器或任一生成文件被暂存，生成文件过期就红
-		return c.spawn(w, c.Root, BunProgram, "scripts/gen-rpc.ts", "--check")
 	}},
 	{Name: "界面技能核对", Globs: []string{".claude/skills/mygo-ui/SKILL.md", "native/go.mod", "native/internal/winshell/**/*.go", "native/internal/devtools/uiskill/**/*.go"}, Run: func(c *Ctx, _ []string, w io.Writer) int {
 		// 读工作区的文件，不是暂存区：入口页很少和别的改动同时半改（2026-11-14，质检 X-13）

@@ -6,7 +6,6 @@ package app
 import (
 	"context"
 	"sumika-native/internal/applog"
-	"time"
 
 	"sumika-native/internal/api"
 	"sumika-native/internal/askowner"
@@ -22,7 +21,7 @@ func (a *App) openAskOwner() error {
 		Allowed:      askAllowed,
 		Unattended:   a.askUnattended,
 		SteerPending: func(c turn.ToolCall) bool { return a.hub.SteerPending(c.TurnID) },
-		WaitFor:      func() time.Duration { return time.Duration(a.approvalGate.ApprovalMinutes * float64(time.Minute)) },
+		WaitFor:      a.approvalWaitDuration,
 		Said: func(c turn.ToolCall, text string) error {
 			return a.askEvent(c, "character", c.CharacterID, text)
 		},
@@ -76,9 +75,6 @@ func (d *Desktop) localQuestions() []api.LocalQuestion {
 
 // AnswerLocal 核对会话和角色后回答；问题已结束、不属于这个会话、下标越界都是 ErrQuestionGone
 func (r *DesktopReader) AnswerLocal(ctx context.Context, k api.ConversationKey, id string, option int) error {
-	if err := r.bunOwned(); err != nil {
-		return err
-	}
 	_, done, err := r.desk.enterChat()
 	if err != nil {
 		return err

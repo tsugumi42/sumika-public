@@ -120,7 +120,7 @@ func TestContextIDChangesOnlyWithContext(t *testing.T) {
 	h := newHarnessOpts(t, harnessOpts{replies: `[` + textReply + `,` + textReply + `,` + textReply + `,` + summaryReply + `,` + textReply + `]`, mutate: smallKeep})
 	var ids []string
 	h.use(contextPlugin("identity", func(_ context.Context, in ContextIn) (*Contribution, error) {
-		if in.ContextID == "" || in.Workspace.CWD != h.wd {
+		if in.ContextID == "" {
 			t.Errorf("上下文缺少宿主绑定：%+v", in)
 		}
 		ids = append(ids, in.ContextID)
@@ -162,12 +162,11 @@ func TestTimedOutContributionIsNeverAccepted(t *testing.T) {
 	}
 }
 
-// 手动压缩沿用会话的显式绑定；失败后原上下文仍可复用，不能回到全局缺省目录。
-func TestCompactionKeepsWorkspaceBinding(t *testing.T) {
+// 手动压缩失败后原上下文仍可复用。
+func TestCompactionFailureKeepsContextID(t *testing.T) {
 	t.Parallel()
 	h := newHarnessOpts(t, harnessOpts{replies: `[` + textReply + `,{"content":["好"],` + usage + `},` + textReply + `]`, mutate: smallKeep})
 	h.seedRounds(3)
-	workspace := Workspace{ID: "chosen-project", CWD: t.TempDir()}
 	var seen []ContextIn
 	h.use(contextPlugin("binding", func(_ context.Context, in ContextIn) (*Contribution, error) {
 		seen = append(seen, in)
@@ -175,18 +174,17 @@ func TestCompactionKeepsWorkspaceBinding(t *testing.T) {
 	}))
 	send := func(text string) {
 		in := consoleInput(h.c.CharacterID, h.storeOwner(text), text)
-		in.Workspace = workspace
 		wait(t, h.hub.Respond(in))
 	}
-	send("选定目录后")
+	send("第一句")
 	before := h.hub.liveOf(h.c.CharacterID).contextID
 	c, err := h.hub.Compact(h.c.CharacterID, consoleConv(h.c.CharacterID), "manual", 0)
 	if err != nil || c.OK || !strings.Contains(c.Err, "太短") {
 		t.Fatalf("应当走到摘要自检失败：%+v %v", c, err)
 	}
 	send("继续原来的会话")
-	if !isPrefix(h.messages(0), h.messages(2)) || len(seen) != 2 || seen[1].ContextID != before || seen[1].Workspace.ID != workspace.ID || seen[1].Workspace.CWD != workspace.CWD {
-		t.Fatalf("压缩失败丢了上下文或选定目录：before=%s seen=%+v", before, seen)
+	if !isPrefix(h.messages(0), h.messages(2)) || len(seen) != 2 || seen[1].ContextID != before {
+		t.Fatalf("压缩失败丢了上下文：before=%s seen=%+v", before, seen)
 	}
 }
 

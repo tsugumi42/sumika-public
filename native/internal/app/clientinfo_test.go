@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sumika-native/internal/audience"
-	"sumika-native/internal/clientinfo"
 	"sumika-native/internal/config"
 	"sumika-native/internal/kernel"
 	"sumika-native/internal/llm/llmtest"
@@ -192,46 +191,6 @@ func TestInspectClientDeniedScenes(t *testing.T) {
 				if tool.Function.Name == "inspect_client" {
 					t.Fatal("management tool exposed")
 				}
-			}
-		})
-	}
-}
-
-// 项目说明开了但工作目录不在信任根里：说明文件一个都不会读，模型却看不出来。
-// 旧代码对这项永远报"未核验、不可用"，既不会说"已生效"，也不会说"为什么没生效"。
-func TestClientInfoProjectContextTrust(t *testing.T) {
-	t.Parallel()
-	trusted, outside := t.TempDir(), t.TempDir()
-	scope := kernel.Scope{CharacterID: testChar, Conversation: "console:" + testChar, ScopeID: "owner", Platform: "local", Channel: "console", AccountID: "desktop", Scene: "private", ActorKind: "owner", ActorID: "owner"}
-	for _, tc := range []struct {
-		name, workdir string
-		want          bool
-		reason        string
-	}{
-		{"工作目录在信任根里", filepath.Join(trusted, "work"), true, "已经信任"},
-		{"工作目录没有信任", outside, false, "还没有信任"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if err := os.MkdirAll(tc.workdir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			e := newEnv(t)
-			e.extraConfig = "tools:\n  workdir: '" + tc.workdir + "'\nprojectContext:\n  enabled: true\n  trustedRoots:\n    - '" + trusted + "'\n"
-			e.writeConfig(testToken)
-			a := e.open()
-			defer a.Close()
-			var got *clientinfo.Capability
-			for _, c := range a.clientCapabilities(scope, audience.Audience{Channel: "console", Scene: "private", Conversation: scope.Conversation, PrivateOK: true, OwnerAsked: true}, a.currentLinks()) {
-				if c.ID == "projectcontext" {
-					got = &c
-				}
-			}
-			if got == nil || !got.AvailabilityKnown || got.Available != tc.want || !strings.Contains(got.Reason, tc.reason) {
-				t.Fatalf("projectcontext 状态不对：%+v", got)
-			}
-			if ok, why := a.projectContextState(kernel.Scope{Channel: "qq", Scene: "private"}); ok || !strings.Contains(why, "本地私聊") {
-				t.Fatalf("QQ 不该报可用：%v %s", ok, why)
 			}
 		})
 	}

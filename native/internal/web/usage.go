@@ -2,27 +2,70 @@ package web
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
 	"time"
 	_ "time/tzdata"
 
-	"sumika-native/internal/ecosystem"
 	"sumika-native/internal/kernel"
 	"sumika-native/internal/store"
 )
 
+// ErrDenied 表示当前会话或调用未获联网权限。
+var ErrDenied = errors.New("不可访问或不存在")
+
 type Access struct {
-	grant ecosystem.Access
 	inv   kernel.Invocation
+	key   string
+	check func(context.Context, string) error
 }
 
-func NewAccess(grant ecosystem.Access, inv kernel.Invocation) (Access, error) {
-	if inv.Scope != grant.Scope() || inv.RootID == "" || inv.RunID == "" {
-		return Access{}, ecosystem.ErrDenied
+// NewAccess 构造经宿主认证的联网访问句柄；不接受非主人本地私聊或空运行身份。
+func NewAccess(inv kernel.Invocation, check func(context.Context, string) error) (Access, error) {
+	s := inv.Scope
+	if inv.RootID == "" || inv.RunID == "" ||
+		s.CharacterID == "" || s.Conversation == "" || s.ScopeID == "" ||
+		s.ActorKind != "owner" || s.ActorID == "" || s.ActorID == "0" || s.ActorIsAccount() ||
+		s.Platform != "local" || s.Channel != "console" || s.Scene != "private" {
+		return Access{}, ErrDenied
 	}
-	return Access{grant, inv}, nil
+	return Access{inv: inv, key: digest(s), check: check}, nil
+}
+
+func (a Access) checkCap(ctx context.Context, cap string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if a.inv.RootID == "" || a.inv.RunID == "" {
+		return ErrDenied
+	}
+	if a.check != nil {
+		return a.check(ctx, cap)
+	}
+	return nil
+}
+
+func newID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b[:])
+}
+
+func digest(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
 }
 
 type Journal interface {
@@ -71,13 +114,13 @@ func DoHTTP(ctx context.Context, client *http.Client, request *http.Request) (*h
 	if !ok {
 		return nil, fmt.Errorf("web 缺持久化派发域")
 	}
-	if err := d.a.grant.Check(ctx, "web:"+d.kind); err != nil {
+	if err := d.a.checkCap(ctx, "web:"+d.kind); err != nil {
 		return nil, err
 	}
 	now := time.Now().In(d.s.zone)
 	day := now.Format("2006-01-02")
 	month := now.Format("2006-01")
-	owner := d.a.grant.Scope()
+	owner := d.a.inv.Scope
 	credits := int64(0)
 	providerID := d.provider // 包装多家的提供方（搜索的 BalancedSearch、抓网页的 FetchChain）挑定后写入
 	if providerID == "" {
@@ -89,17 +132,17 @@ func DoHTTP(ctx context.Context, client *http.Client, request *http.Request) (*h
 	if Paid(providerID) {
 		credits = 1000000
 	}
-	id := ecosystem.ID()
+	id := newID()
 	quotas := []store.WebQuota{
 		{Dimension: "dispatch:" + d.a.inv.RootID, Window: "root", Limit: int64(d.s.opts.MaxDispatchesPerTask), Amount: 1},
-		{Dimension: "daily:" + d.kind + ":" + d.a.grant.Key(), Window: day, Limit: d.s.daily(d.kind), Amount: 1},
+		{Dimension: "daily:" + d.kind + ":" + d.a.key, Window: day, Limit: d.s.daily(d.kind), Amount: 1},
 		{Dimension: "global:" + d.kind, Window: day, Limit: d.s.daily(d.kind), Amount: 1},
 		{Dimension: "actor:" + d.kind + ":" + owner.ActorID, Window: day, Limit: d.s.daily(d.kind), Amount: 1},
 		{Dimension: "platform:" + d.kind + ":" + owner.Platform, Window: day, Limit: d.s.daily(d.kind), Amount: 1},
 		{Dimension: "credits:global", Window: month, Limit: limitOrUnbounded(d.s.opts.MonthlyMicroCredits), Amount: credits},
 		{Dimension: "credits:provider", Window: month, Limit: limitOrUnbounded(d.s.opts.MonthlyMicroCredits), Amount: credits},
 	}
-	if err := d.s.opts.Journal.WebDispatch(ctx, id, d.a.grant.Key(), d.a.inv.RootID, credits, quotas); err != nil {
+	if err := d.s.opts.Journal.WebDispatch(ctx, id, d.a.key, d.a.inv.RootID, credits, quotas); err != nil {
 		return nil, err
 	}
 	d.ids = append(d.ids, id)

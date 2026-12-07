@@ -120,7 +120,7 @@ func (a *App) recoverMCPCalls(ctx context.Context, repo store.EcosystemStore) {
 
 // MCPStatus 是 sumika-ctl mcp status：配置里的、连接过的、库里有隔离记录的服务各一行。
 func (a *App) MCPStatus(ctx context.Context) (ctlproto.MCPStatus, error) {
-	if a.ecosystem == nil || a.ecosystem.MCP == nil {
+	if a.mcpClient == nil {
 		return ctlproto.MCPStatus{}, ctlproto.Errorf(ctlproto.CodeFailed, "MCP 没有启用")
 	}
 	calls, err := a.mcpStore().MCPQuarantined(ctx)
@@ -141,7 +141,7 @@ func (a *App) MCPStatus(ctx context.Context) (ctlproto.MCPStatus, error) {
 			row(id).Transport = mcpTransport(cfg)
 		}
 	}
-	for _, h := range a.ecosystem.MCP.Health() {
+	for _, h := range a.mcpClient.Health() {
 		r := row(h.ID)
 		r.Transport, r.Connected = h.Transport, h.Connected
 		r.Reconnect, r.Note = h.Reconnect, h.Note
@@ -187,11 +187,11 @@ func (a *App) MCPRelease(ctx context.Context, server, reason string) (ctlproto.M
 	if a.opt.Mode == Archive {
 		return out, ctlproto.Errorf(ctlproto.CodeReadOnly, "只看历史模式没有 MCP 服务，请先开始接收")
 	}
-	if a.ecosystem == nil || a.ecosystem.MCP == nil {
+	if a.mcpClient == nil {
 		return out, ctlproto.Errorf(ctlproto.CodeFailed, "MCP 没有启用")
 	}
 	cfg, configured := a.mcpServers[server]
-	n, err := a.ecosystem.MCP.Release(ctx, server, mcpReleaseActor, reason)
+	n, err := a.mcpClient.Release(ctx, server, mcpReleaseActor, reason)
 	switch {
 	case errors.Is(err, mcpclient.ErrCallInFlight):
 		return out, ctlproto.Errorf(ctlproto.CodeFailed, err.Error())
@@ -223,10 +223,10 @@ func (a *App) MCPRelease(ctx context.Context, server, reason string) (ctlproto.M
 }
 
 func (a *App) mcpHealth(id string) (mcpclient.Health, bool) {
-	if a.ecosystem == nil || a.ecosystem.MCP == nil {
+	if a.mcpClient == nil {
 		return mcpclient.Health{}, false
 	}
-	for _, h := range a.ecosystem.MCP.Health() {
+	for _, h := range a.mcpClient.Health() {
 		if h.ID == id {
 			return h, true
 		}
@@ -247,7 +247,7 @@ func (a *App) MCPReconnect(ctx context.Context, server string) (ctlproto.MCPReco
 		return out, ctlproto.Errorf(ctlproto.CodeReadOnly, "只看历史模式没有 MCP 服务，请先开始接收")
 	}
 	cfg, ok := a.mcpServers[server]
-	if a.ecosystem == nil || a.ecosystem.MCP == nil || !ok {
+	if a.mcpClient == nil || !ok {
 		return out, ctlproto.Errorf(ctlproto.CodeFailed, "配置里没有启用叫 "+server+" 的 MCP 服务")
 	}
 	if err := a.connectMCPServer(ctx, server, cfg); err != nil {
@@ -268,7 +268,7 @@ func (a *App) connectMCPServer(ctx context.Context, id string, server mcpclient.
 	if err != nil {
 		return err
 	}
-	err = a.ecosystem.MCP.Connect(startup, server)
+	err = a.mcpClient.Connect(startup, server)
 	activity.End(err)
 	if err != nil {
 		return err
@@ -307,7 +307,7 @@ func (a *App) mcpInFlight(c store.MCPCall) bool {
 // 读库用自检自己的只读连接；MCP 没启用时一律空（正常）。
 func (a *App) mcpSelfcheck(ro *sql.DB) func(context.Context) ([]selfcheck.MCPIsolation, error) {
 	return func(ctx context.Context) ([]selfcheck.MCPIsolation, error) {
-		if a.ecosystem == nil || a.ecosystem.MCP == nil {
+		if a.mcpClient == nil {
 			return nil, nil
 		}
 		if ro == nil {
@@ -339,7 +339,7 @@ func (a *App) mcpSelfcheck(ro *sql.DB) func(context.Context) ([]selfcheck.MCPIso
 				m.Since = since
 			}
 		}
-		for _, h := range a.ecosystem.MCP.Health() {
+		for _, h := range a.mcpClient.Health() {
 			if h.Reconnect == "exhausted" {
 				m := byServer[h.ID]
 				if m == nil {

@@ -17,9 +17,9 @@ func TestTableSortedAndComplete(t *testing.T) {
 			t.Fatalf("重名：%s", names[i])
 		}
 	}
-	// MingCute 2.9.72 共 1662 个图标，其中 8 个含渐变、内嵌位图没收；换版本后这个数可以变，但不能少得离谱
-	if Count() < 1600 {
-		t.Fatalf("图标只有 %d 个，生成可能出了问题", Count())
+	// 按本仓实际引用白名单裁剪后的图标表（含全部界面、卡片与测试用到的图标）
+	if Count() < 80 {
+		t.Fatalf("图标只有 %d 个，裁剪或生成可能出了问题", Count())
 	}
 	if Version() == "" {
 		t.Fatal("没记来源版本")

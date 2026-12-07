@@ -80,7 +80,6 @@ func (a *App) initModelRuntimeCatalog(models []llm.Model, readAt time.Time, cata
 		version = config.ContentVersion(b)
 	}
 	s := &ModelRuntime{Values: config.ModelsOf(a.cfg), Models: a.tagProvider(models), Version: version, ReadAt: readAt, CatalogError: catalogErr, Refs: a.cfg.ModelRefs()}
-	s.ReviewModels = reviewRoutes(a.cfg.Agent.ReviewConfig)
 	s.turn = s.turnConfig()
 	s.turn.ModelVersion = version
 	a.modelRuntime.Store(s)

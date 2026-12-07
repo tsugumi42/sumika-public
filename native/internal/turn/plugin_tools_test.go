@@ -14,9 +14,7 @@ import (
 	"time"
 
 	"sumika-native/internal/audience"
-	"sumika-native/internal/jsjson"
 	"sumika-native/internal/kernel"
-	"sumika-native/internal/policy"
 	"sumika-native/internal/tools"
 )
 
@@ -91,7 +89,7 @@ func TestPluginToolRuns(t *testing.T) {
 		if !strings.Contains(h.body(1), "原话：周三看牙医") {
 			t.Fatalf("结果进下一次请求：%s", h.body(1))
 		}
-		if n := h.toolNames(0); len(n) != 14 || n[0] != "recall_raw" || n[1] != "read" {
+		if n := h.toolNames(0); len(n) != 4 || n[0] != "recall_raw" || n[1] != "clipboard" {
 			t.Fatalf("插件的在前、内置的在后：%v", n)
 		}
 	})
@@ -113,12 +111,10 @@ func TestPluginToolRuns(t *testing.T) {
 	})
 }
 
-// 给不给某个听众：policy 那一类先卡（只给主人 × 主窗口的不进群里的清单），再看 For（remember 那种只给私聊的）；
+// 给不给某个听众：Tool.Audience 先卡（只给主人 × 主窗口的不进群里的清单），再看 For（remember 那种只给私聊的）；
 // 清单里没有的，模型调了也是"没有这个工具"
 func TestPluginToolAudience(t *testing.T) {
-	// 不加 t.Parallel()：下面往全局的 policy.Specs 里登记、再删掉一条测试用的声明，并行的测试同时读这张表会竞争（-race 报过）
-	policy.Specs["test_owner_only"] = policy.Spec{Effects: []string{"self"}, Audience: "owner-console", TimeoutMs: 5_000}
-	t.Cleanup(func() { delete(policy.Specs, "test_owner_only") })
+	t.Parallel()
 	ran := atomic.Int32{}
 	exec := func(context.Context, ToolCall) (tools.Result, error) {
 		ran.Add(1)
@@ -127,13 +123,13 @@ func TestPluginToolAudience(t *testing.T) {
 	private := func(a audience.Audience) bool { return a.PrivateOK && a.Scene != "group" }
 	h := newHarnessOpts(t, harnessOpts{replies: `[` + callReply("remember", `{"kind":"fact","text":"x"}`) + `,` + textReply + `]`})
 	h.use(toolPlugin{"mem", []Tool{
-		{Decl: tools.Declaration{Name: "test_owner_only", Description: "只给主人", Parameters: `{"type":"object","properties":{}}`}, Exec: exec},
+		{Decl: tools.Declaration{Name: "test_owner_only", Description: "只给主人", Parameters: `{"type":"object","properties":{}}`}, Audience: AudienceOwnerConsole, Timeout: 5 * time.Second, Exec: exec},
 		{Decl: memDecl(t, "remember"), For: private, Exec: exec},
 	}})
 	console, _ := h.hub.plugins.toolsFor(audience.Console(consoleConv(h.c.CharacterID)))
 	group, _ := h.hub.plugins.toolsFor(groupAud)
-	if len(console) != 15 || console[0].Name != "test_owner_only" || console[1].Name != "remember" || len(group) != 0 {
-		t.Fatalf("主窗口两个都有、群里一个都没有：%d %d", len(console), len(group))
+	if len(console) != 5 || console[0].Name != "test_owner_only" || console[1].Name != "remember" || len(group) != 0 {
+		t.Fatalf("主窗口两个插件+三个桌面工具、群里一个都没有：%d %d", len(console), len(group))
 	}
 	wait(t, h.inGroup("记一下", []string{"scene-group", "platform-qq"}))
 	if ran.Load() != 0 || !strings.Contains(h.body(1), "Tool remember not found") {
@@ -154,7 +150,7 @@ func TestPluginToolAudience(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			decls, _ := h.hub.plugins.toolsFor(tc.aud)
-			for _, name := range []string{"test_owner_only", "read", "powershell", "clipboard", "open", "notify", "process_output", "process_stop"} {
+			for _, name := range []string{"test_owner_only", "clipboard", "open", "notify"} {
 				found := false
 				for _, d := range decls {
 					found = found || d.Name == name
@@ -169,29 +165,18 @@ func TestPluginToolAudience(t *testing.T) {
 			if result.IsError == tc.allowed || (ran.Load() > before) != tc.allowed {
 				t.Errorf("插件执行越界：%+v", result)
 			}
-			decision := policy.Decide("write", policy.Specs["write"], jsjson.Value{}, policy.Env{Audience: policyAudience(tc.aud)})
-			if (decision.Kind != "deny") != tc.allowed {
-				t.Errorf("审批门场合判断不一致：%+v", decision)
-			}
-			// 后台命令的取输出和停止不审批（self），场合只靠 Spec 的 owner-console 挡：QQ 和群聊不能碰
-			for _, name := range []string{"process_output", "process_stop"} {
-				d := policy.Decide(name, policy.Specs[name], jsjson.Value{}, policy.Env{Audience: policyAudience(tc.aud)})
-				if (d.Kind != "deny") != tc.allowed || (tc.allowed && d.Kind != "allow") {
-					t.Errorf("%s 的场合判断：%+v", name, d)
-				}
-			}
 		})
 	}
 }
 
-// 注册时校验：policy 没登记的、和内置重名的、两个插件重名的、没有执行的都不收，插件不启用
+// 注册时校验：和内置重名的、两个插件重名的、没有执行的都不收，插件不启用
 func TestPluginToolRegisterChecks(t *testing.T) {
 	t.Parallel()
 	ok := func(context.Context, ToolCall) (tools.Result, error) { return tools.Result{}, nil }
 	h := newHarnessOpts(t, harnessOpts{})
 	for name, tl := range map[string]Tool{
-		"没登记":   {Decl: tools.Declaration{Name: "no_such_spec"}, Exec: ok},
-		"和内置重名": {Decl: tools.Declaration{Name: "read"}, Exec: ok},
+		"没有名字":  {Decl: tools.Declaration{}, Exec: ok},
+		"和内置重名": {Decl: tools.Declaration{Name: "clipboard"}, Exec: ok},
 		"没有执行":  {Decl: tools.Declaration{Name: "recall_raw"}},
 	} {
 		if err := h.hub.Use(toolPlugin{"bad-" + name, []Tool{tl}}); err == nil {
@@ -204,7 +189,7 @@ func TestPluginToolRegisterChecks(t *testing.T) {
 	if err := h.hub.Use(toolPlugin{"second", []Tool{{Decl: memDecl(t, "recall_raw"), Exec: ok}}}); err == nil {
 		t.Fatal("两个插件注册同一个名字，后一个应该不收")
 	}
-	if n, _ := h.hub.plugins.toolsFor(audience.Console(consoleConv(h.c.CharacterID))); len(n) != 14 {
+	if n, _ := h.hub.plugins.toolsFor(audience.Console(consoleConv(h.c.CharacterID))); len(n) != 4 {
 		t.Fatalf("没启用的插件不留下工具：%d 个", len(n))
 	}
 }
@@ -244,7 +229,7 @@ func TestPluginToolFailures(t *testing.T) {
 			}
 			if how == "插件停掉" {
 				h.send("接着说")
-				if n := h.toolNames(2); len(n) != 13 || h.lastRebuild() != "fresh" {
+				if n := h.toolNames(2); len(n) != 3 || h.lastRebuild() != "fresh" {
 					t.Fatalf("插件停掉以后清单里没有它、实例重建：%v %q", n, h.lastRebuild())
 				}
 			}
@@ -316,7 +301,10 @@ func TestPluginToolScheduling(t *testing.T) {
 				return tools.Result{Text: "好"}, nil
 			}
 			h := newHarnessOpts(t, harnessOpts{replies: `[` + batch(c.calls...) + `,` + textReply + `]`})
-			h.use(toolPlugin{"mem", []Tool{{Decl: memDecl(t, "recall_raw"), Exec: exec}, {Decl: memDecl(t, "remember"), Exec: exec}}})
+			h.use(toolPlugin{"mem", []Tool{
+				{Decl: memDecl(t, "recall_raw"), Parallel: true, Timeout: 30 * time.Second, Exec: exec},
+				{Decl: memDecl(t, "remember"), Timeout: 30 * time.Second, Exec: exec},
+			}})
 			out := h.hub.Send(h.c.CharacterID, "找一下")
 			recv(t, entered, "第一个插件工具进入")
 			if c.overlap {
@@ -345,7 +333,7 @@ func TestPluginToolScheduling(t *testing.T) {
 					return d
 				}
 			}})
-		h.use(toolPlugin{"mem", []Tool{{Decl: memDecl(t, "recall_raw"), Exec: func(ctx context.Context, _ ToolCall) (tools.Result, error) {
+		h.use(toolPlugin{"mem", []Tool{{Decl: memDecl(t, "recall_raw"), Parallel: true, Timeout: 30 * time.Second, Exec: func(ctx context.Context, _ ToolCall) (tools.Result, error) {
 			<-ctx.Done()
 			return tools.Result{Text: "停了"}, nil
 		}}}})
@@ -450,28 +438,5 @@ func TestToolInputsFreezeAtModelRequest(t *testing.T) {
 				t.Fatal("model/plugin mutated source binding")
 			}
 		}
-	}
-}
-
-func TestResolverCannotRewriteBoundToolInputs(t *testing.T) {
-	t.Parallel()
-	called := false
-	h := newHarnessOpts(t, harnessOpts{replies: `[` + callReply("recall_raw", `{"keywords":"x"}`) + `,` + textReply + `]`, mutate: func(cfg *Config) {
-		cfg.Resolver = resolverFunc(func(_ context.Context, c ToolCall) (PreparedCall, error) {
-			called = true
-			if len(c.InputSeqs) > 0 {
-				c.InputSeqs[0] = 99999
-			}
-			return PreparedCall{}, nil
-		})
-	}})
-	var ids []int64
-	h.use(toolPlugin{"input-copy", []Tool{{Decl: memDecl(t, "recall_raw"), Exec: func(_ context.Context, c ToolCall) (tools.Result, error) {
-		ids = slices.Clone(c.InputSeqs)
-		return tools.Result{Text: "完成"}, nil
-	}}}})
-	h.send("原始输入")
-	if !called || len(ids) != 1 || ids[0] <= 0 || ids[0] == 99999 {
-		t.Fatalf("resolver corrupted sources: %v", ids)
 	}
 }

@@ -44,11 +44,6 @@ const usage = `用法：sumika-ctl [--json] [--demo] <命令>
   backfill gaps [-n 100] [--cursor 游标]  分页列出当前账号缺口（最多 200）
   backfill retry <缺口句柄>    接受单段补录任务；不代表已补齐
   backfill run                接受当前账号对齐任务；不打开任何关闭的开关
-  checkpoint list <本地会话>   列出当前会话检查点
-  checkpoint preview <会话> <ID> [step|turn|recovery|resume]  查看变化和版本
-  checkpoint restore <会话> <ID> <version> [模式]  等主窗口同会话单次批准后回退
-  checkpoint status <会话> <ID>   查询阶段及已恢复 N / 共 M
-  checkpoint cancel <会话> <ID>   取消并等所有 I/O 退出，返回路径结局
   chat [--character <id>] [--new] [--timeout 120s] "<文字>"
                               自检对话：以主人身份往该角色的自检话题发一句话，等这一轮结束，回她的话、
                               调用的工具、用的模型；停在审批上就回 waiting_approval（不替用户批）。
@@ -62,8 +57,6 @@ const usage = `用法：sumika-ctl [--json] [--demo] <命令>
                                 --every 30m | --daily 09:00 | --weekly 1,3,5 --at 09:00（周一是 1、周日是 7）| --self
                                 --new-chat（每次新聊天）| --same-chat   --notify content|errors|none（有内容和出错都提醒、只提醒出错、不提醒）
                               edit 只改写了的项；每天、每周的第一轮等到钟点，不是马上
-  trust [--character <id>]    项目说明（AGENTS.md 等）拒绝过的，想改主意：清掉“这次运行里不再问”，该角色自检话题的工作目录下一次发消息时重新弹卡；
-                              不会当场替你信任（只能你在卡上点）。和输入框里的 /trust 同一套逻辑
   link preview <链接> [--template <文字或@预设>] [--site <站点键>]
                               取这条链接（走缓存，不发消息、不下载媒体），按模板渲染成文字，图片类写成 [封面] 之类的方块；
                               不写 --template 用当前生效的。--sample --site <站点键> 不联网，用示例数据

@@ -57,9 +57,9 @@ func TestAttentionPerKindSwitch(t *testing.T) {
 			t.Fatalf("应只剩 %v，实际 %v", want, got)
 		}
 	}
-	set("  loop: false\n  approval: false\n  question: false\n")
-	if got := fire(all...); len(got) != 4 || got[0] != AttentionGoalDone || got[3] != AttentionProactive {
-		t.Fatalf("关了定期任务、审批、提问：%v", got)
+	set("  loop: false\n  question: false\n")
+	if got := fire(all...); len(got) != 5 || got[0] != AttentionGoalDone || got[4] != AttentionProactive {
+		t.Fatalf("关了定期任务和提问：%v", got)
 	}
 	set("  goal: false\n")
 	set("  goal: true\n") // 改回来马上又弹
@@ -77,7 +77,7 @@ func TestAttentionPerKindSwitch(t *testing.T) {
 func TestDefaultNotificationsAllOn(t *testing.T) {
 	t.Parallel()
 	n := config.DefaultNotifications()
-	if !n.Goal || !n.Loop || !n.Approval || !n.Question || !n.Reminder {
+	if !n.Goal || !n.Loop || !n.Question || !n.Reminder {
 		t.Fatalf("默认要全开：%+v", n)
 	}
 	if got := config.Defaults().Notifications; got != n {

@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"sumika-native/internal/api"
-	"sumika-native/internal/approval"
 	"sumika-native/internal/askowner"
 	"sumika-native/internal/audience"
 	"sumika-native/internal/ctlproto"
@@ -242,9 +241,6 @@ func TestWhisperReviewFixes(t *testing.T) {
 	t.Cleanup(d.Close)
 	ctx := context.Background()
 	wc := audience.WhisperConversation(testChar, "qq:group:424242")
-	if a.remoteEligible(approval.Request{Conversation: wc, CharacterID: testChar}) {
-		t.Fatal("悄悄话会话里的审批卡不该转发到主人 QQ 私聊")
-	}
 	if askowner.Visible(audience.Console(wc)) {
 		t.Fatal("悄悄话会话里不给 ask_owner：问题没有地方显示")
 	}

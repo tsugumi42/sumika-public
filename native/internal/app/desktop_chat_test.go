@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"sumika-native/internal/api"
+	"sumika-native/internal/jsjson"
 	"sumika-native/internal/llm/llmtest"
+	"sumika-native/internal/tools"
 )
 
 func localKey(id string) api.ConversationKey {
@@ -25,7 +26,7 @@ func localDesktop(t *testing.T, e *testEnv, script llmtest.Script) (*App, *Deskt
 	srv := httptest.NewServer(llmtest.Handler(script, &e.bodies, &e.mu))
 	t.Cleanup(srv.Close)
 	e.llm = srv
-	e.configure("tools:\n  workdir: '" + filepath.ToSlash(t.TempDir()) + "'\n")
+	e.configure("")
 	a := e.open()
 	d := a.Desktop()
 	t.Cleanup(func() { d.Close(); a.Close() })
@@ -172,12 +173,16 @@ func TestDesktopLocalChatApprovalDecisions(t *testing.T) {
 		t.Run(choice, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
-			target := "编的文件.txt"
-			args, _ := json.Marshal(map[string]string{"purpose": "写测试文件", "path": target, "content": "获批才写"})
-			a, d := localDesktop(t, e, llmtest.Script{Replies: []llmtest.Reply{llmtest.Call("local-write", "write", string(args)), llmtest.Text("处理结束")}})
-			target = filepath.Join(a.workdir(), target)
+			target := "https://example.test/demo"
+			args, _ := json.Marshal(map[string]string{"target": target})
+			a, d := localDesktop(t, e, llmtest.Script{Replies: []llmtest.Reply{llmtest.Call("local-open", "open", string(args)), llmtest.Text("处理结束")}})
+			var executed atomic.Int32
+			a.hub.Cfg.ExecTool = func(_ context.Context, _, name string, _ jsjson.Value) (tools.Result, error) {
+				executed.Add(1)
+				return tools.Result{Text: "已打开 " + name}, nil
+			}
 			if choice == "expire" {
-				a.approvalGate.ApprovalMinutes = 0.002
+				a.approvalWait = 120 * time.Millisecond
 			}
 			ctx := context.Background()
 			key := localKey("console:" + testChar)
@@ -191,7 +196,7 @@ func TestDesktopLocalChatApprovalDecisions(t *testing.T) {
 				defer sub.Close()
 			}
 			done := make(chan error, 1)
-			go func() { done <- d.Reader.SendLocal(ctx, key, "写编的文件", nil) }()
+			go func() { done <- d.Reader.SendLocal(ctx, key, "帮我打开链接", nil) }()
 			var card api.LocalApproval
 			if choice == "expire" {
 				// 没有界面订阅也按期限到期；允许通知合并，不能依赖短暂待批卡一定被读到。
@@ -210,18 +215,14 @@ func TestDesktopLocalChatApprovalDecisions(t *testing.T) {
 					}
 				}
 			}
-			if card.Key != key || card.CharacterID != testChar || card.Tool != "write" || !strings.Contains(card.Subject, target) {
+			if card.Key != key || card.CharacterID != testChar || card.Tool != "open" || !strings.Contains(card.Subject, target) {
 				t.Fatalf("审批身份或动作丢失：%+v", card)
 			}
-			if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("审批前已执行：%v", err)
+			if executed.Load() != 0 {
+				t.Fatalf("审批前已执行：%d", executed.Load())
 			}
 			if err := d.Reader.DecideLocal(ctx, key, "", api.ApproveOnce); !errors.Is(err, api.ErrApprovalGone) {
 				t.Fatalf("空 ID：%v", err)
-			}
-			// 工作目录里的写文件卡给"这个对话""记住"（范围档照卡上的 Options，受保护路径的见 desktop_scope_test.go）
-			if choice != "expire" && (!hasChoice(card.Options, api.ApproveConversation) || !hasChoice(card.Options, api.ApproveAlways)) {
-				t.Fatalf("写文件的本地卡该带范围档：%v", card.Options)
 			}
 			foreign := localKey(key.Conversation + ":topic:another")
 			st, _ := a.set.For("console")
@@ -251,16 +252,15 @@ func TestDesktopLocalChatApprovalDecisions(t *testing.T) {
 			if err := d.Reader.DecideLocal(ctx, key, card.ID, api.ApproveOnce); !errors.Is(err, api.ErrApprovalGone) {
 				t.Fatalf("迟到批准：%v", err)
 			}
-			b, readErr := os.ReadFile(target)
 			if choice == "approve" {
-				if readErr != nil || string(b) != "获批才写" {
-					t.Fatalf("批准没执行：%q %v", b, readErr)
+				if executed.Load() != 1 {
+					t.Fatalf("批准没执行：%d", executed.Load())
 				}
-			} else if !errors.Is(readErr, os.ErrNotExist) {
-				t.Fatalf("%s 仍执行了：%q %v", choice, b, readErr)
+			} else if executed.Load() != 0 {
+				t.Fatalf("%s 仍执行了：%d", choice, executed.Load())
 			}
 			var status string
-			if err := a.set.Trace().QueryRow(`SELECT json_extract(approval_json,'$.decision') FROM steps WHERE provider_call_id='local-write'`).Scan(&status); err != nil {
+			if err := a.set.Trace().QueryRow(`SELECT json_extract(approval_json,'$.decision') FROM steps WHERE provider_call_id='local-open'`).Scan(&status); err != nil {
 				t.Fatal(err)
 			}
 			expected := map[string]string{"approve": "approved", "deny": "denied", "expire": "expired", "stop": "cancelled"}[choice]
@@ -270,13 +270,13 @@ func TestDesktopLocalChatApprovalDecisions(t *testing.T) {
 			e.mu.Lock()
 			bodies := append([]string(nil), e.bodies...)
 			e.mu.Unlock()
-			if !strings.Contains(bodies[0], `"name":"write"`) {
-				t.Fatal("本地回合没有把写工具交给模型")
+			if !strings.Contains(bodies[0], `"name":"open"`) {
+				t.Fatal("本地回合没有把桌面工具交给模型")
 			}
-			if choice != "stop" && (len(bodies) != 2 || !strings.Contains(bodies[1], `"tool_call_id":"local-write"`)) {
+			if choice != "stop" && (len(bodies) != 2 || !strings.Contains(bodies[1], `"tool_call_id":"local-open"`)) {
 				t.Fatalf("工具结果没进入下一次模型请求：%v", bodies)
 			}
-			t.Logf("%s：审批 %s，文件写入=%t", choice, status, readErr == nil)
+			t.Logf("%s：审批 %s，执行=%d", choice, status, executed.Load())
 		})
 	}
 }

@@ -156,7 +156,7 @@ func TestOverflowKeepsToolStep(t *testing.T) {
 	t.Parallel()
 	executed := 0
 	var h *harness
-	h = newHarnessOpts(t, harnessOpts{replies: `[{"toolCalls":[{"id":"r1","name":"ls","args":["{\"path\":\".\"}"]}],` + usage + `},` + summaryReply + `,` + textReply + `]`,
+	h = newHarnessOpts(t, harnessOpts{replies: `[{"toolCalls":[{"id":"r1","name":"clipboard","args":["{\"action\":\"read\"}"]}],` + usage + `},` + summaryReply + `,` + textReply + `]`,
 		mutate: func(c *Config) {
 			smallKeep(c)
 			c.ExecTool = func(context.Context, string, string, jsjson.Value) (tools.Result, error) {

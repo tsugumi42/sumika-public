@@ -31,6 +31,8 @@ import (
 	"sumika-native/internal/store"
 )
 
+const pokeOrigin = types.OriginAutomationPrefix + qq.PokeName
+
 // openLinks 保持一份取数和队列；上下文与自动展开使用独立许可。
 func (a *App) openLinks() error {
 	f, err := linkreader.NewFetcher(linkreader.FetchOptions{Proxy: a.cfg.LinkReader.Proxy, FXTimeout: time.Duration(a.cfg.LinkReader.X.FXTimeoutSeconds) * time.Second, NoSyndication: !a.cfg.LinkReader.X.Syndication, FakeIPRanges: a.cfg.LinkReader.FakeIPRanges, Rate: linkRateOptions(a.cfg.LinkReader.Rate)})
@@ -161,10 +163,12 @@ func (a *App) openChannel(responder **channel.Responder) error {
 	// 名册的合法性由闸门、出口、入库一站的构造各查一次（Roster 的 validate 在 channel 包里不对外）
 	a.roster = roster
 
-	outCfg := channel.OutletConfig{Check: a.checkQQSend, GuardFor: a.guardFor, UnguardedOrigins: map[string]bool{linkOrigin: true, remoteApprovalOrigin: true}, Pace: a.opt.OutletPace, Degrade: a.degrade, Selfcheck: a.selfcheck.counters}
+	outCfg := channel.OutletConfig{Check: a.checkQQSend, GuardFor: a.guardFor, UnguardedOrigins: map[string]bool{linkOrigin: true}, Pace: a.opt.OutletPace, Degrade: a.degrade, Selfcheck: a.selfcheck.counters}
 	repCfg := repeat.Config{GuardFor: func(id string) repeat.Guard { return a.guardFor(id) }, Audience: repeatAudience, CanTrigger: roster.CanTrigger}
 	raw := channel.GateModes(a.set, storedMode(cfg.Group.Mode), a.logfFor(applog.Channel))
+	a.rawQQMode = raw
 	a.hardQQMode = a.qqSendMode(func(types.Conversation) string { return channel.ModeSpeak }, &outCfg)
+	a.hardLinkQQCheck = a.qqNoGuardSendCheck(&outCfg)
 	qqMode := func(c types.Conversation) string {
 		m := raw(c)
 		if m != channel.ModeSpeak {
@@ -248,7 +252,7 @@ func (a *App) openChannel(responder **channel.Responder) error {
 		level := a.memories[id].GuardLevel()
 		a.logf("角色 %s 发送前守卫能力：%s", id, level)
 		if level == "literal-pending" && (a.embedding == nil || a.embedding.Model() == "") {
-			a.alerts.Raise(alert.Alert{Key: "guard:literal-pending", Class: "guard", Title: "发送前检查只比对原文", Body: "发送前检查这一步只比对原文，相似度还没做，不是嵌入服务坏了"})
+			a.alerts.Raise(alert.Alert{Key: "guard:literal-pending", Class: "guard", Title: "发送前检查只比对原文", Body: "发送前检查这一步只比对原文，相似度还没做，不是嵌入服务坏了；QQ 群 AI 发言会因此保持只存不回（主人 QQ 私聊与链接展开不受影响）"})
 		}
 	}
 	if a.character != "" && a.guardFor(a.character) == nil {
@@ -324,7 +328,7 @@ func (a *App) openChannel(responder **channel.Responder) error {
 	}
 	pipeline, err := channel.NewPipeline(channel.PipelineConfig{
 		Stores: a.set, Roster: roster, Seen: a.hub, Chain: chain, Gate: a.dispatch, OnMessage: a.onLinkStored, Logf: a.logfFor(applog.Channel),
-		Aliases: aliases, Control: a.remoteControl,
+		Aliases: aliases,
 	})
 	if err != nil {
 		return err
@@ -736,10 +740,6 @@ func (s *sink) Status(ctx context.Context, st types.Status) error {
 		// 连上（重连成功也是）：通道门清零，闸门照常放行（规格-渠道中间件第八节）
 		s.a.gate.Resume(s.channel)
 		s.a.logf("%s 连上了", s.label())
-		// 断线期间主人说的话可能在这之后才被推来：审批回复的歧义窗口重新计时（规格-主人QQ私聊审批第四节）
-		if r := s.a.remote.relay.Load(); r != nil && s.channel == "qq" {
-			r.NoteReconnect()
-		}
 		// 首次连接和重连成功后才补扫；工人启动时协议端尚未可用。
 		if s.a.media != nil && s.channel == "qq" && s.a.backfill == nil {
 			s.a.media.Resweep()

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"sumika-native/internal/audience"
 	"sumika-native/internal/jsjson"
@@ -75,7 +76,7 @@ func (p *Plugin) Setup(r *turn.Registry) (func(), error) {
 		return nil, errors.New("客户端自知缺少宿主")
 	}
 	r.OnContext(p.context)
-	_, err := r.OnTool(turn.Tool{Decl: Decl, For: p.Host.Visible, Exec: p.inspect})
+	_, err := r.OnTool(turn.Tool{Decl: Decl, Parallel: true, Timeout: 10 * time.Second, For: p.Host.Visible, Exec: p.inspect})
 	return nil, err
 }
 func (p *Plugin) inspect(ctx context.Context, c turn.ToolCall) (tools.Result, error) {

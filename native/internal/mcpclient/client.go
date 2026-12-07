@@ -22,7 +22,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"sumika-native/internal/ecosystem"
 )
 
 // Journal 是 MCP 调用留痕（store.EcosystemStore 实现，状态含义见 store/mcp_calls.go）。
@@ -374,7 +373,7 @@ func (t headerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			p := s.pending
 			if p == nil || !p.validLocked(r.Context()) {
 				s.mu.Unlock()
-				return nil, ecosystem.ErrDenied
+				return nil, ErrDenied
 			}
 			err = t.journal.MCPDispatch(r.Context(), p.id, s.config.ID, s.binding, dispatchTransport(s.config))
 			if err == nil {
@@ -428,7 +427,7 @@ func (c *checkedConnection) Write(ctx context.Context, msg jsonrpc.Message) erro
 	defer s.mu.Unlock()
 	p := s.pending
 	if p == nil || !p.validLocked(ctx) {
-		return ecosystem.ErrDenied
+		return ErrDenied
 	}
 	// 先持久化派发意图；写入失败也保留 unknown，禁止自动再调。
 	if err := c.journal.MCPDispatch(ctx, p.id, s.config.ID, s.binding, dispatchTransport(s.config)); err != nil {
@@ -437,7 +436,7 @@ func (c *checkedConnection) Write(ctx context.Context, msg jsonrpc.Message) erro
 	p.dispatched = true
 	return c.Connection.Write(ctx, msg)
 }
-func visible(a ecosystem.Access, s *server) bool {
+func visible(a Access, s *server) bool {
 	return s.active && a.Check(context.Background(), "mcp:"+s.config.ID) == nil
 }
 func included(c ServerConfig, raw string) bool {
@@ -463,7 +462,7 @@ func publicID(server, tool string) string {
 		if len(id) > 51 {
 			id = id[:51]
 		}
-		id += "_" + ecosystem.Digest([]string{server, tool})[:12]
+		id += "_" + digest([]string{server, tool})[:12]
 	}
 	return id
 }

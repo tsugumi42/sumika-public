@@ -185,9 +185,9 @@ func (p *Plugin) Setup(r *turn.Registry) (func(), error) {
 		h.Close()
 	}
 	for _, t := range []turn.Tool{
-		{Decl: CalendarDecl, For: all, Exec: p.calendar},
-		{Decl: WeatherDecl, For: all, Exec: p.weather},
-		{Decl: ExchangeRateDecl, For: all, Exec: p.exchangeRate},
+		{Decl: CalendarDecl, Parallel: true, Timeout: 15 * time.Second, For: all, Exec: p.calendar},
+		{Decl: WeatherDecl, Parallel: true, Timeout: 15 * time.Second, For: all, Exec: p.weather},
+		{Decl: ExchangeRateDecl, Parallel: true, Timeout: 15 * time.Second, For: all, Exec: p.exchangeRate},
 	} {
 		undo, err := r.OnTool(t)
 		if err != nil {

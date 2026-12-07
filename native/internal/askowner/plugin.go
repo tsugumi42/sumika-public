@@ -89,10 +89,9 @@ func New(o Options) *Plugin {
 
 func (p *Plugin) ID() string { return ID }
 
-// Setup 实现 turn.Plugin。可见性由 Visible 和 policy.Specs 的 owner-console 一起管：线、本地群、QQ 都看不见；
-// 子任务由 authorizeInternal 挡
+// Setup 实现 turn.Plugin。可见性由 Visible 和 owner-console 一起管：线、本地群、QQ 都看不见。
 func (p *Plugin) Setup(r *turn.Registry) (func(), error) {
-	return r.OnTool(turn.Tool{Decl: Decl, For: Visible, Exec: p.exec})
+	return r.OnTool(turn.Tool{Decl: Decl, Audience: turn.AudienceOwnerConsole, Timeout: 3660 * time.Second, For: Visible, Exec: p.exec})
 }
 
 // Visible 是谁的工具清单里有 ask_owner：主人在本地私聊（含话题和自检）。policy 的 owner-console 只看渠道和 PrivateOK，

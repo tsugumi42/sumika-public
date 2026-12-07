@@ -3,8 +3,6 @@ package web
 import (
 	"context"
 	"fmt"
-
-	"sumika-native/internal/ecosystem"
 )
 
 type flight struct {
@@ -21,7 +19,7 @@ func (s *Service) shared(ctx context.Context, a Access, key string, run func(con
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return nil, ecosystem.ErrDenied
+		return nil, ErrDenied
 	}
 	if s.flights == nil {
 		s.flights = map[string]*flight{}

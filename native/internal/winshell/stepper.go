@@ -78,11 +78,11 @@ func (k *Kit) Stepper(c *ui.Context, key, label string, value float64, o Stepper
 			k.surface(c, b, key+suffix, "button", btnR, 0)
 		}
 		button("-minus", "减", chatui.Icon("minus", false), -1)
-		// 有没有单位，中间这一格总宽都一样：同一页几个加减框的左边缘对齐
+		// 有没有单位，中间这一格总宽尽量保持一致（同一页对齐）；超长单位时不把数字格挤到过窄
 		inputW := g.ValueWidth * 2
 		unitW := stepperUnitWidth(o.Unit, g.IconSmall)
 		if o.Unit != "" {
-			inputW -= unitW + g.SpaceTight
+			inputW = max(g.ValueWidth, inputW-unitW-g.SpaceTight)
 		}
 		ui.Row(c.Key(key + "-cell")).Height(inner).Gap(g.SpaceTight).AlignItems(ui.Center).Children(func() {
 			// 输入框管打字和焦点；没在编辑时它的字透明，上面叠一个只读的 Text 负责逐位滚（mygo 的 ContentTransition 只管 Text，不管输入框）。

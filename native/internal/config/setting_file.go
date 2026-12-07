@@ -28,11 +28,9 @@ var settingKinds = map[string]string{
 	"qq.qqDir": "string", "qq.qqDataDir": "string", "qq.protocolDir": "string", "qq.protocolLogDir": "string",
 	"qq.media.download": "bool", "qq.media.ffmpeg": "string", "qq.media.ffprobe": "string",
 	"qq.backfill.enabled": "bool", "qq.backfill.groups": "bool", "qq.forward.fetch": "bool",
-	"notifications.goal": "bool", "notifications.loop": "bool", "notifications.approval": "bool", "notifications.question": "bool", "notifications.reminder": "bool",
-	"qq.remoteApproval.enabled": "bool", "qq.remoteApproval.awayAfterSeconds": "number",
+	"notifications.goal": "bool", "notifications.loop": "bool", "notifications.question": "bool", "notifications.reminder": "bool",
 	"group.frequency": "number", "group.jitter": "number", "group.mode": "string",
 	"plugins.sessions": "sessions", "reply.deny": "deny", "linkReader.proxy": "string", "linkReader.expand.startEmoji": "string", "location": "location",
-	"tools.approvalMode": "string", "tools.lineEnding": "string",
 	"embed.modelsRoot": "string",
 	"web.searchOrder":  "weborder", "web.fetchOrder": "weborder",
 	"freeApi.probe.enabled": "bool", "freeApi.probe.intervalHours": "int",
@@ -72,12 +70,6 @@ func PatchSetting(raw []byte, file string, ch SettingChange) ([]byte, Config, er
 	case "string":
 		s, ok := value.(string)
 		if !ok || strings.ContainsRune(s, 0) {
-			return nil, Config{}, invalid
-		}
-		if ch.Key == "tools.approvalMode" && s != "manual" && s != "auto" && s != "yolo" {
-			return nil, Config{}, invalid
-		}
-		if ch.Key == "tools.lineEnding" && !lineEndings[s] {
 			return nil, Config{}, invalid
 		}
 		if ch.Key == "magpie.baseUrl" || ch.Key == "linkReader.proxy" {
@@ -161,6 +153,10 @@ func PatchSetting(raw []byte, file string, ch SettingChange) ([]byte, Config, er
 		}
 		value = f
 	case "id":
+		if s, ok := value.(string); ok && s == "" && ch.Key == "qq.owner" {
+			value = ""
+			break
+		}
 		id, ok := settingID(value)
 		if !ok {
 			return nil, Config{}, invalid
@@ -290,6 +286,15 @@ func PatchSetting(raw []byte, file string, ch SettingChange) ([]byte, Config, er
 		return nil, Config{}, invalid
 	}
 	return out, c, nil
+}
+
+// VisibleURL 返回脱敏后的 URL（去除用户信息、查询串和锚点），用于设置投影展示。
+func VisibleURL(s string) string {
+	v, ok := settingVisibleURL(s)
+	if !ok {
+		return ""
+	}
+	return v
 }
 
 // Keep this projection aligned with settingsreg's URL display.

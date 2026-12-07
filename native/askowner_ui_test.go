@@ -149,15 +149,3 @@ func TestAskOwnerAltEnterDoesNotAnswer(t *testing.T) {
 		t.Fatalf("排队不该发出任何请求：%d", len(h.requests()))
 	}
 }
-
-// 旧界面：同样的卡片（点选项、先不答）；旧输入框等待时只读，打字回答只在新界面。
-func TestAskOwnerCardLegacyView(t *testing.T) {
-	h := newLocalUI(t, llmtest.Script{Replies: []llmtest.Reply{llmtest.Call("ask1", "ask_owner", uiAskArgs), llmtest.Text("好的，按乙做")}}, nil, 0)
-	h.send(t, "编的任务")
-	h.askCard(t)
-	h.click(t, "方案乙")
-	h.until(t, "答完说完", func() bool { return !h.a.localRun("console:char00").busy && h.tt.HasText("好的，按乙做") })
-	if h.tt.HasText("先不答") {
-		t.Fatal("答完卡片还在")
-	}
-}

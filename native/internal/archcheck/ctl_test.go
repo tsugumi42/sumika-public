@@ -50,7 +50,7 @@ func TestOnlyDesktopLinksTheCtlServer(t *testing.T) {
 	if !has(".") {
 		t.Fatalf("桌面程序没有链接 %s：控制接口没接进去，或者服务端改名了（改名时把 server 常量一起改）", server)
 	}
-	for _, p := range []string{"./cmd/sumika-ctl", "./cmd/sumika-go"} {
+	for _, p := range []string{"./cmd/sumika-ctl"} {
 		if has(p) {
 			t.Errorf("%s 链接了控制接口的服务端 %s：服务端只属于桌面程序", p, server)
 		}

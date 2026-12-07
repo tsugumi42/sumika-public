@@ -229,15 +229,8 @@ func (a *app) drawApprovals(c *ui.Context, match func(api.LocalApproval) bool) {
 			a.decideLocal(v, a.approvalStateOf(id), choice)
 		}
 	}
-	h.OnApprove = func(id string, scope chatui.ApprovalScope) {
-		switch scope {
-		case chatui.AllowConversation:
-			decide(id, api.ApproveConversation)
-		case chatui.AllowAlways:
-			decide(id, api.ApproveAlways)
-		default:
-			decide(id, api.ApproveOnce)
-		}
+	h.OnApprove = func(id string, _ chatui.ApprovalScope) {
+		decide(id, api.ApproveOnce)
 	}
 	h.OnDeny = func(id, _ string) { decide(id, api.ApproveDeny) }
 	ui.Scroll(c.Key("local-approvals")).MaxHeight(280).FillWidth().Children(func() {
@@ -251,20 +244,8 @@ func (a *app) drawApprovals(c *ui.Context, match func(api.LocalApproval) bool) {
 				if v.Whisper != nil && len(notes) > 0 { // 悄悄话卡：来历那一行放在摘要最前面，不折起来
 					lead, notes = notes[0], notes[1:]
 				}
-				info := chatui.ApprovalInfo{ID: v.ID, Title: v.Title, Summary: strings.Join(nonEmpty(lead, v.Tool, v.Subject, v.Why, v.Purpose, workdirLine(v.Workdir)), "\n"),
+				info := chatui.ApprovalInfo{ID: v.ID, Title: v.Title, Summary: strings.Join(nonEmpty(lead, v.Tool, v.Subject, v.Why, v.Purpose), "\n"),
 					Shown: state.shown, Error: state.err, Detail: strings.Join(nonEmpty(append([]string{v.Preview}, notes...)...), "\n"), KindLabel: v.KindLabel}
-				if e := egressInfo(v.Egress); e != nil {
-					info.Egress = e
-					info.Detail = strings.Join(nonEmpty(info.Detail, egressDetail(v.Egress)), "\n")
-				}
-				for _, o := range v.Options {
-					switch o {
-					case api.ApproveConversation:
-						info.Scopes = append(info.Scopes, chatui.AllowConversation)
-					case api.ApproveAlways:
-						info.Scopes = append(info.Scopes, chatui.AllowAlways)
-					}
-				}
 				if state.busy {
 					info.State = chatui.ApprovalSubmitting
 				}
@@ -272,49 +253,6 @@ func (a *app) drawApprovals(c *ui.Context, match func(api.LocalApproval) bool) {
 			}
 		})
 	})
-}
-
-// egressInfo 把审批卡的外发地址换成卡上要画的块：危险的在前（后台已排好），危险的行后面跟原因。
-func egressInfo(e *api.ApprovalEgress) *chatui.ApprovalEgress {
-	if e == nil || (len(e.Targets) == 0 && !e.Unchecked) {
-		return nil
-	}
-	out := &chatui.ApprovalEgress{ID: e.ID, Total: len(e.Targets), Danger: e.Danger, Unchecked: e.Unchecked}
-	for _, t := range e.Targets {
-		out.Lines = append(out.Lines, chatui.EgressLine{Text: egressText(t), Danger: t.Danger})
-	}
-	return out
-}
-
-func egressText(t api.EgressTarget) string {
-	if t.Danger && t.Reason != "" {
-		return t.Value + "（" + t.Reason + "）"
-	}
-	return t.Value
-}
-
-// egressDetail 是详情里的完整地址清单（卡上只露出前几行）
-func egressDetail(e *api.ApprovalEgress) string {
-	if e == nil || len(e.Targets) == 0 {
-		return ""
-	}
-	lines := []string{"外发地址 " + e.ID + "："}
-	for _, t := range e.Targets {
-		mark := "  "
-		if t.Danger {
-			mark = "！"
-		}
-		lines = append(lines, mark+egressText(t))
-	}
-	return strings.Join(lines, "\n")
-}
-
-// workdirLine 是审批卡上“在哪个项目里”的一行；没有目录（旧数据）不写。
-func workdirLine(dir string) string {
-	if dir == "" {
-		return ""
-	}
-	return "目录：" + dir
 }
 
 func nonEmpty(items ...string) []string {

@@ -87,6 +87,7 @@ func TestShellChatWidthPicksByConversationKind(t *testing.T) {
 func TestShellChatWidthSliderLive(t *testing.T) {
 	a := shellAppFlat()
 	a.rail = 4
+	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	tt := shellTester(a, 2048, 1030)
 	slider := boxOf(t, tt, "look-width-private-slider")
 	y := slider.Box.Y + slider.Box.H/2

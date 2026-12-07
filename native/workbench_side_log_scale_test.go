@@ -156,7 +156,6 @@ func TestSideLogScaleTenCharacters(t *testing.T) {
 		reader: rd, host: hostState{Mode: "receive"}, recalled: map[string]bool{}, speakers: map[string]bool{}, started: time.Now()}
 	a.postFn = q.post
 	a.homes = []conv{{Key: key, Kind: "home", Title: "编造的十人群", Observers: ids}}
-	a.mainView = "workbench"
 	a.list = a.newList()
 	a.workbench.shell.st.Panes.SideOpen = true
 	tt := shellTester(a, 2048, 1030)

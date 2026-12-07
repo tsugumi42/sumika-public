@@ -31,9 +31,14 @@ func newToastRig(reduce bool, material Material) *toastRig {
 	return r
 }
 
-// bounds 是提示条胶囊现在的框（读屏树里的）；没有就 ok 为假。
+// access 是提示条胶囊在读屏树里的节点；没有就 ok 为假。
+func (r *toastRig) access(label string) (ui.AccessInfo, bool) {
+	return r.tt.AccessByRole(ui.RoleStatus, label)
+}
+
+// bounds 是提示条胶囊现在的可见框（读屏树里的，按窗口裁剪）；没有就 ok 为假。
 func (r *toastRig) bounds(label string) (ui.Rect, bool) {
-	a, ok := r.tt.AccessByRole(ui.RoleStatus, label)
+	a, ok := r.access(label)
 	return a.Bounds, ok
 }
 
@@ -54,8 +59,8 @@ func TestToastGrowsAndLeavesLayoutAlone(t *testing.T) {
 		var widths, ys []float32
 		for i := 0; i < 90; i++ { // 每帧 16 毫秒，走一秒半
 			step(r.tt, 16*time.Millisecond)
-			if b, ok := r.bounds("已复制"); ok {
-				widths, ys = append(widths, b.W), append(ys, b.Y)
+			if a, ok := r.access("已复制"); ok && !a.Offscreen {
+				widths, ys = append(widths, a.Bounds.W), append(ys, a.Bounds.Y)
 			}
 			if got := r.lines(); got != before {
 				t.Fatalf("材质 %v 第 %d 帧：提示条挤动了下面的元素：%v → %v", m, i, before, got)
@@ -104,20 +109,30 @@ func TestToastAutoCloses(t *testing.T) {
 	if b, ok := r.bounds("设置已保存"); ok && b.Y+b.H > 0 {
 		t.Errorf("藏着的提示条还有一截在窗口里：%v", b)
 	}
-	// 再弹一次：第二次照样从上面落下来（元素藏着时通道还在，不是一出现就在终点）
+	// 再弹一次：第二次照样从上面落下来（元素藏着时通道还在，不是一出现就在终点）。
+	// mygo v0.11 起 AccessInfo.Bounds 按窗口裁剪，完全在窗口外时 Offscreen 为真、宽高为 0。
 	r.st.Show("已允许运行命令", nil)
+	var firstOffscreen bool
 	var ys []float32
 	for i := 0; i < 40; i++ {
 		step(tt, 16*time.Millisecond)
-		if b, ok := r.bounds("已允许运行命令"); ok {
-			ys = append(ys, b.Y)
+		if a, ok := r.access("已允许运行命令"); ok {
+			if i == 0 {
+				firstOffscreen = a.Offscreen && a.Bounds.H == 0
+			}
+			if !a.Offscreen {
+				ys = append(ys, a.Bounds.Y)
+			}
 		}
 	}
-	if len(ys) == 0 || ys[0] > -20 {
-		t.Errorf("第二次应从窗口外落下来，第一帧 y=%v", ys)
+	if !firstOffscreen {
+		t.Errorf("第二次应先从窗口外开始落下，首帧未处于 Offscreen，可见帧 y=%v", ys)
 	}
-	if last := ys[len(ys)-1]; last < 50 {
-		t.Errorf("第二次没落到位：y=%v", last)
+	if len(ys) == 0 || ys[0] >= 10 {
+		t.Errorf("第二次应从窗口顶边进入，首个可见帧 y=%v", ys)
+	}
+	if len(ys) == 0 || ys[len(ys)-1] < 50 {
+		t.Errorf("第二次没落到位：y=%v", ys)
 	}
 }
 

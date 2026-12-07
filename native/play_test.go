@@ -56,7 +56,7 @@ func animationEntry(t *testing.T, a *app, hash string) *imgEntry {
 func TestStickerAnimPlaysAndLoops(t *testing.T) {
 	gif3 := gifSample(t, 300, 300, threeColors, []int{10, 10, 10}, 0) // 每帧 100 毫秒
 	a, q, n := animSetup(t, map[string][]byte{"s": gif3}, imgMsg(false, "a", animJSON("s", 300, 300, true)))
-	tt := liveTester(900, 600, func(c *ui.Context) { a.chatView(c) })
+	tt := liveTester(900, 600, func(c *ui.Context) { a.workbenchChat(c) })
 	settleImgs(a, q, tt)
 	e := animationEntry(t, a, "qq/s")
 	if e.state != imgOK || e.anim == nil || len(e.anim.frames) != 3 {
@@ -82,7 +82,7 @@ func TestStickerAnimPlaysAndLoops(t *testing.T) {
 func TestAnimPlayOnceStopsAndStopsAsking(t *testing.T) {
 	g := gifSample(t, 64, 64, []colorN{cRed, cGreen}, []int{5, 5}, -1)
 	a, q, _ := animSetup(t, map[string][]byte{"s": g}, imgMsg(false, "a", animJSON("s", 64, 64, true)))
-	tt := liveTester(900, 600, func(c *ui.Context) { a.chatView(c) })
+	tt := liveTester(900, 600, func(c *ui.Context) { a.workbenchChat(c) })
 	settleImgs(a, q, tt)
 	e := animationEntry(t, a, "qq/s")
 	tt.Advance(time.Second)
@@ -101,7 +101,7 @@ func TestAnimPlayOnceStopsAndStopsAsking(t *testing.T) {
 func TestAnimReduceMotionShowsFirstFrame(t *testing.T) {
 	g := gifSample(t, 64, 64, threeColors, []int{5, 5, 5}, 0)
 	a, q, _ := animSetup(t, map[string][]byte{"s": g}, imgMsg(false, "a", animJSON("s", 64, 64, true)))
-	tt := testerOf(900, 600, func(c *ui.Context) { a.chatView(c) }) // ReduceMotion 开着
+	tt := testerOf(900, 600, func(c *ui.Context) { a.workbenchChat(c) }) // ReduceMotion 开着
 	settleImgs(a, q, tt)
 	e := animationEntry(t, a, "qq/s")
 	if e.state != imgOK || e.anim == nil {
@@ -162,7 +162,7 @@ func TestOffscreenAnimNotFetchedNorPlayed(t *testing.T) {
 		}
 	}
 	a, q, n := animSetup(t, map[string][]byte{"top": g, "bottom": g}, msgs...)
-	tt := liveTester(900, 600, func(c *ui.Context) { a.chatView(c) })
+	tt := liveTester(900, 600, func(c *ui.Context) { a.workbenchChat(c) })
 	settleImgs(a, q, tt)
 	tt.Advance(time.Second)
 	if got := n.tiers("top"); len(got) != 0 {
@@ -184,7 +184,7 @@ func TestSameAnimTwiceOnScreenUpdatesOnce(t *testing.T) {
 	g := gifSample(t, 64, 64, threeColors, []int{10, 10, 10}, 0)
 	a, q, n := animSetup(t, map[string][]byte{"s": g},
 		imgMsg(false, "a", animJSON("s", 64, 64, true)), imgMsg(false, "b", animJSON("s", 64, 64, true)))
-	tt := liveTester(900, 900, func(c *ui.Context) { a.chatView(c) })
+	tt := liveTester(900, 900, func(c *ui.Context) { a.workbenchChat(c) })
 	settleImgs(a, q, tt)
 	if got := n.tiers("s"); len(got) != 1 {
 		t.Fatalf("同一张图取了 %d 次", len(got))
@@ -204,7 +204,7 @@ func TestSameAnimTwiceOnScreenUpdatesOnce(t *testing.T) {
 func TestAnimLightboxPlaysCurrent(t *testing.T) {
 	g := gifSample(t, 64, 64, threeColors, []int{10, 10, 10}, 0)
 	a, q, n := animSetup(t, map[string][]byte{"p": g}, imgMsg(false, "a", "看", animJSON("p", 64, 64, false)))
-	tt := liveTester(900, 900, func(c *ui.Context) { a.chatView(c) })
+	tt := liveTester(900, 900, func(c *ui.Context) { a.workbenchChat(c) })
 	settleImgs(a, q, tt)
 	e := animationEntry(t, a, "qq/p")
 	if e.anim == nil {
@@ -240,10 +240,10 @@ func TestAnimLightboxPlaysCurrent(t *testing.T) {
 func TestAnimLightboxAdvances(t *testing.T) {
 	g := gifSample(t, 64, 64, threeColors, []int{10, 10, 10}, 0)
 	a, q, _ := animSetup(t, map[string][]byte{"p": g}, imgMsg(false, "a", animJSON("p", 64, 64, false)))
-	tt := liveTester(900, 900, func(c *ui.Context) { a.chatView(c) })
+	tt := liveTester(900, 900, func(c *ui.Context) { a.workbenchChat(c) })
 	settleImgs(a, q, tt)
 	e := animationEntry(t, a, "qq/p")
-	if err := tt.Click("图片"); err != nil {
+	if err := tt.Click("查看图片"); err != nil {
 		t.Fatalf("点图：%v（%v）", err, tt.Texts())
 	}
 	tt.Frame()
@@ -258,35 +258,7 @@ func TestAnimLightboxAdvances(t *testing.T) {
 	}
 }
 
-// 普通动图悬停显示 GIF 角标；静态图和贴纸没有。
-func TestGifBadge(t *testing.T) {
-	g := gifSample(t, 64, 64, threeColors, []int{10, 10, 10}, 0)
-	n := &imgNet{files: map[string][]byte{"anim": g}, orig: map[string][2]int{"still": {64, 64}}}
-	a, q := imgApp(t, n, imgMsg(false, "a", animJSON("anim", 64, 64, false)), imgMsg(false, "b", imgJSON("still", 64, 64)))
-	tt := liveTester(900, 900, func(c *ui.Context) { a.chatView(c) })
-	settleImgs(a, q, tt)
-	image, _ := tt.Find("图片")
-	tt.Move(image.X+image.W/2, image.Y+image.H/2)
-	tt.Frame()
-	rs := 0
-	for _, s := range tt.Texts() {
-		if s == "GIF" {
-			rs++
-		}
-	}
-	if rs != 1 {
-		t.Fatalf("角标出现 %d 次，要 1 次（只有动图那条）：%q", rs, tt.Texts())
-	}
-	// 贴纸：不加角标
-	a2, q2, _ := animSetup(t, map[string][]byte{"s": g}, imgMsg(false, "a", animJSON("s", 64, 64, true)))
-	tt2 := liveTester(900, 600, func(c *ui.Context) { a2.chatView(c) })
-	settleImgs(a2, q2, tt2)
-	if _, ok := tt2.Find("GIF"); ok {
-		t.Fatal("贴纸有角标")
-	}
-}
-
-// 超预算只留首帧：位图有、没有动图；首帧位图就是 bmp（角标由调用方照 seg.Animated 画，见 TestGifBadge）
+// 超预算只留首帧：位图有、没有动图；首帧位图就是 bmp
 func TestOverBudgetEntryHasNoAnim(t *testing.T) {
 	t.Parallel()
 	big := gifSample(t, 1024, 1024, []colorN{cRed, cGreen, cBlue, cRed, cGreen, cBlue, cRed, cGreen}, []int{5, 5, 5, 5, 5, 5, 5, 5}, 0)
@@ -335,7 +307,7 @@ func TestTwentyAnimsOnScreen(t *testing.T) {
 			}
 			a, q, _ := animSetup(t, files, msgs...)
 			builds := 0
-			tt := liveTester(900, 7000, func(ctx *ui.Context) { builds++; a.chatView(ctx) })
+			tt := liveTester(900, 7000, func(ctx *ui.Context) { builds++; a.workbenchChat(ctx) })
 			settleImgs(a, q, tt)
 			st := a.is()
 			playing := 0
@@ -373,7 +345,7 @@ func TestTwentyAnimsOnScreen(t *testing.T) {
 func TestAnimNoRedecodeWhilePlaying(t *testing.T) {
 	g := gifSample(t, 64, 64, threeColors, []int{5, 5, 5}, 0)
 	a, q, n := animSetup(t, map[string][]byte{"s": g}, imgMsg(false, "a", animJSON("s", 64, 64, true)))
-	tt := liveTester(900, 600, func(c *ui.Context) { a.chatView(c) })
+	tt := liveTester(900, 600, func(c *ui.Context) { a.workbenchChat(c) })
 	settleImgs(a, q, tt)
 	tt.Advance(3 * time.Second)
 	if a.is().decoded.Load() != 1 || len(n.tiers("s")) != 1 {
@@ -385,7 +357,7 @@ func TestAnimNoRedecodeWhilePlaying(t *testing.T) {
 func TestUnflaggedGifShowsFirstFrame(t *testing.T) {
 	g := gifSample(t, 64, 64, threeColors, []int{5, 5, 5}, 0)
 	a, q, _ := animSetup(t, map[string][]byte{"o": g}, imgMsg(false, "a", imgJSON("o", 64, 64)))
-	tt := liveTester(900, 600, func(c *ui.Context) { a.chatView(c) })
+	tt := liveTester(900, 600, func(c *ui.Context) { a.workbenchChat(c) })
 	settleImgs(a, q, tt)
 	e := a.is().peek(imgKey{"qq/o", 128, false})
 	if e == nil || e.state != imgOK || e.anim != nil {

@@ -14,7 +14,6 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"sumika-native/internal/ecosystem"
 )
 
 type Entry struct {
@@ -59,7 +58,7 @@ func catalog(ctx context.Context, session *mcp.ClientSession, cfg ServerConfig, 
 			if err != nil {
 				return nil, err
 			}
-			e := Entry{PublicID: id, ServerID: cfg.ID, RawName: t.Name, Description: t.Description, SchemaDigest: ecosystem.Digest(json.RawMessage(schema)), Binding: binding, Fingerprint: fingerprint(cfg), InputSchema: schema, Status: "ready", ReadOnlyHint: t.Annotations != nil && t.Annotations.ReadOnlyHint}
+			e := Entry{PublicID: id, ServerID: cfg.ID, RawName: t.Name, Description: t.Description, SchemaDigest: digest(json.RawMessage(schema)), Binding: binding, Fingerprint: fingerprint(cfg), InputSchema: schema, Status: "ready", ReadOnlyHint: t.Annotations != nil && t.Annotations.ReadOnlyHint}
 			if len(schema) > 32768 {
 				e.Status = "schema_too_large"
 			} else {
@@ -130,7 +129,7 @@ type SearchResult struct {
 	NextCursor string
 }
 
-func (c *Client) Search(ctx context.Context, a ecosystem.Access, q SearchRequest) (SearchResult, error) {
+func (c *Client) Search(ctx context.Context, a Access, q SearchRequest) (SearchResult, error) {
 	if q.Limit == 0 {
 		q.Limit = 8
 	}
@@ -152,8 +151,8 @@ func (c *Client) Search(ctx context.Context, a ecosystem.Access, q SearchRequest
 		s.mu.Unlock()
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].PublicID < entries[j].PublicID })
-	version := ecosystem.Digest(entries)
-	key := ecosystem.Digest([]any{a.Key(), q.Query, q.Server, q.Limit, version})
+	version := digest(entries)
+	key := digest([]any{a.Key(), q.Query, q.Server, q.Limit, version})
 	offset := 0
 	if q.Cursor != "" {
 		var cursor struct {

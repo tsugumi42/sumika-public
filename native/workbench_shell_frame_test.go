@@ -56,7 +56,7 @@ func TestShellTopRowsAligned(t *testing.T) {
 	}
 }
 
-// A2：三栏宽度：导航 64、列表默认 300、右栏占 320、聊天拿剩下的；两个分隔条各占 1。
+// A2：三栏宽度：导航 64、列表默认 300、右栏占 320、聊天拿剩下的（SplitGap(0) 不占布局宽）。
 func TestShellColumnWidths(t *testing.T) {
 	a := shellAppFlat()
 	a.workbench.shell.st.Panes.SideOpen = true
@@ -66,7 +66,7 @@ func TestShellColumnWidths(t *testing.T) {
 		t.Fatalf("导航 %v 列表 %v 右栏 %v，应为 64 / 300 / 320", nav.Box.W, list.Box.W, side.Box.W)
 	}
 	chat := boxOf(t, tt, "chat-local:r1")
-	if want := float32(2048 - 64 - 300 - 320 - 2); !closeTo(chat.Box.W, want) {
+	if want := float32(2048 - 64 - 300 - 320); !closeTo(chat.Box.W, want) {
 		t.Fatalf("聊天宽 %v，应为 %v", chat.Box.W, want)
 	}
 }
@@ -316,8 +316,12 @@ func TestShellChatColumnFullWidth(t *testing.T) {
 // 新壳从自己的 shellPanes 键读栏位偏好，不读旧界面的 panes：旧键里的 compact=true、thirdOpen=true 不会让新壳一打开
 // 就是头像列或右栏（主人 2026-11-08 真窗口：默认就是“只有头像、宽度却很宽”）。默认展开，列表宽按 5/14。
 func TestShellIgnoresLegacyPanes(t *testing.T) {
+	st := desksettings.New(hostFixture(t).DataDir)
+	if err := st.SetPanes(desksettings.Panes{Compact: true, ThirdOpen: true, ListRatio: 0.1}); err != nil {
+		t.Fatal(err)
+	}
 	a := shellAppFlat()
-	a.pn.load(desksettings.Panes{Compact: true, ThirdOpen: true, ListRatio: 0.1})
+	(&shell{a: a}).loadMainView(st)
 	tt := shellTester(a, 2048, 1030)
 	if a.shellState().Panes.Compact || a.shellState().Panes.SideOpen {
 		t.Fatalf("新壳读了旧键：%+v", a.shellState().Panes)

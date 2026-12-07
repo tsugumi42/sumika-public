@@ -3,20 +3,15 @@
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readsGo } from './go-affected'
-import { hasServer } from './gen-rpc'
-
-// 协议的两个生成文件（gen-rpc.ts 写的）
-export const GEN_FILES = ['native/internal/rpcwire/wire_gen.go', 'server/src/protocol/gen.ts']
 
 export type Plan = {
   go: boolean    // 跑 Go 的 vet / test / archcheck
   bun: boolean   // 在 server/ 里跑 bun test
-  gen: boolean   // 跑 gen-rpc.ts --check
   scripts?: boolean // 挑选和队列脚本自己改了：点名跑它们的测试（根目录 bun test 只跑 test/，scripts/*.test.ts 要点名）
 }
 
-// 挑选、队列、生成器这几份脚本：它们改了，所有检查都要跑（检查本身也是高风险改动，AGENTS 第 7 条）
-const CHECK_SCRIPTS = /^scripts\/(server-verify|go-verify|go-affected|pre-push|merge-queue(-\d+)?|merge-queue\.testlib|nightly(-record)?|gen-rpc|go-shard|friction-report|slot|run-low|ci-test-report|ci-assets)(\.test)?\.ts$|^scripts\/(run-low\.ps1|go-shard\.cmd)$|^lefthook\.yml$/
+// 挑选、队列这几份脚本：它们改了，所有检查都要跑（检查本身也是高风险改动，AGENTS 第 7 条）
+const CHECK_SCRIPTS = /^scripts\/(server-verify|go-verify|go-affected|pre-push|merge-queue(-\d+)?|merge-queue\.testlib|nightly(-record)?|go-shard|friction-report|slot|run-low|ci-test-report|ci-assets)(\.test)?\.ts$|^scripts\/(run-low\.ps1|go-shard\.cmd)$|^lefthook\.yml$/
 // Bun 测试会读到、却不在 server/ 里的 Go 文件：迁移 SQL（server/test 跑同一套迁移）和它照抄的显示规则
 const BUN_READS_GO = /^native\/internal\/store\/(migrations\/|display[^/]*\.go$|local_groups\.go$|platform\.go$)|^native\/internal\/desktopread\//
 export const SCRIPT_TESTS = ['./scripts/server-verify.test.ts', './scripts/merge-queue.test.ts', './scripts/merge-queue-2.test.ts', './scripts/merge-queue-3.test.ts', './scripts/go-affected.test.ts', './scripts/pre-push.test.ts', './scripts/go-verify.test.ts', './scripts/nightly.test.ts', './scripts/go-shard.test.ts', './scripts/run-low.test.ts', './scripts/sumika-dev.test.ts', './scripts/ci-test-report.test.ts']
@@ -24,32 +19,28 @@ export const SCRIPT_TESTS = ['./scripts/server-verify.test.ts', './scripts/merge
 const isServer = (f: string) => f.startsWith('server/')
 // 主窗口（desktop/）的文件：冻结的网页，不再有它自己的检查（ADR-359、378）；只改它时不用跑 Go
 const isDesktop = (f: string) => f.startsWith('desktop/')
-const isProtocol = (f: string) => f.startsWith('protocol/') || f === 'scripts/gen-rpc.ts' || GEN_FILES.includes(f)
-// Go 的测试会读到的地方：native/、整个 testdata/（含 shared）、协议定义，加上 go-affected 的 readsGo（"改了就整套跑"的那批和示例配置）
-const isGo = (f: string) => f.startsWith('native/') || f.startsWith('testdata/') || f.startsWith('protocol/') || readsGo(f)
+// Go 的测试会读到的地方：native/、整个 testdata/（含 shared），加上 go-affected 的 readsGo（"改了就整套跑"的那批和示例配置）
+const isGo = (f: string) => f.startsWith('native/') || f.startsWith('testdata/') || readsGo(f)
 
 // 空改动：和以前一样只跑 Go。只有"改到了 server/、又没有任何 Go 会读到的文件"才跳过 Go；只改文档、脚本的照旧跑 Go
 export function plan(files: string[]): Plan {
-  if (files.some((f) => CHECK_SCRIPTS.test(f))) return { go: true, bun: true, gen: true, scripts: true }
-  // 共用场景只有 rpc/（Go 和 Bun 的通信协议）还挡合并；其余（记忆、QQ、回合、补录）是冻结的 Bun 实现对拍，
-  // Go 照 ADR-384 等有意改行为时 Bun 不跟着改，红了不该挡（ADR-378：冻结代码碰到关卡就摘掉并登记；后续路线决 12）
-  const bun = files.some((f) => isServer(f) || f.startsWith('protocol/') || f.startsWith('testdata/shared/rpc/') || GEN_FILES.includes(f) || BUN_READS_GO.test(f))
-  const gen = files.some(isProtocol)
+  if (files.some((f) => CHECK_SCRIPTS.test(f))) return { go: true, bun: true, scripts: true }
+  const bun = files.some((f) => isServer(f) || BUN_READS_GO.test(f))
   // 只改 server/ 或 desktop/、没有 Go 会读到的文件：跳过 Go
   const go = !(files.some((f) => isServer(f) || isDesktop(f)) && !files.some(isGo))
-  return { go, bun, gen }
+  return { go, bun }
 }
 
 // 要不要进 runPlanned：go-verify、pre-push 共用这一个判断，新加一类检查只改这里
 export function needsRunPlanned(p: Plan): boolean {
-  return !!(p.bun || p.gen || p.scripts)
+  return !!(p.bun || p.scripts)
 }
 
 // runPlanned 测的是工作区：这几处和要测的提交不一样时测出来的不是那份代码，调用方先查这几处干不干净
-export const PLANNED_PATHS = ['server', 'protocol', 'testdata/shared', 'desktop', 'native/internal/design']
+export const PLANNED_PATHS = ['server', 'testdata/shared', 'desktop', 'native/internal/design']
 
 // --full（每日整套）：全都跑；公开导出的仓库没有 server/、desktop/ 时由各步骤自己跳过并在结论里写明
-export const FULL_PLAN: Plan = { go: true, bun: true, gen: true, scripts: true }
+export const FULL_PLAN: Plan = { go: true, bun: true, scripts: true }
 
 export type StepResult = { name: string; ok: boolean; seconds: number; summary: string; skipped?: boolean }
 
@@ -156,12 +147,6 @@ export function runScriptTests(root: string, env: Record<string, string | undefi
   return { name: '检查脚本的测试', ok: r.code === 0, seconds: r.seconds, summary: r.code === 0 ? `检查脚本的测试：${pass ?? '?'} 通过` : `检查脚本的测试：红（退出码 ${r.code}）` }
 }
 
-export function runGenCheck(root: string, env: Record<string, string | undefined>, bun = process.execPath): StepResult {
-  const r = exec([bun, 'scripts/gen-rpc.ts', '--check'], root, env)
-  const what = hasServer(root) ? '' : '，没有 server/，只查了 Go 侧'
-  return { name: 'gen-rpc --check', ok: r.code === 0, seconds: r.seconds, summary: r.code === 0 ? `gen-rpc --check：生成文件是新的${what}` : `gen-rpc --check：红（退出码 ${r.code}，生成文件和协议定义对不上${what}）` }
-}
-
 // ───── 验过的记录（2026-11-11：合并队列在同一棵树上跑完，推送钩子又整套重跑一遍，每次推送多花一分钟左右） ─────
 // 和 go-verify 的记录同一个思路：按“整个提交的树 + 这一套 bun”认，树一个字不差、bun 没换才跳过；记录写坏或读不到就当没验过，只会多跑。
 // 只在工作区就是这棵树（没有任何没提交的改动）时才记：测的是工作区，不一样就不记。
@@ -192,9 +177,8 @@ export function cleanTree(root: string, commit = 'HEAD', env?: Record<string, st
 // 每一步实际会读到的路径：记录和比对只看这几处在这棵树里的内容（以前比整棵树，只改 desktop/ 的提交也让 server 的测试重跑，
 // 2026-11-12 推送一次跑了 20 分钟）。漏写一处会让该重跑的不跑，所以宁多勿少
 export const STEP_PATHS: Record<string, string[]> = {
-  'gen-rpc --check': ['protocol', 'server', 'desktop', 'scripts'],
   // 跑这一步的脚本也算输入：脚本改了跑法（比如换参数），旧记录不能再认（2026-11-12 研究铃音复核指出）
-  'server bun test': ['server', 'protocol', 'testdata/shared', 'scripts/server-verify.ts'],
+  'server bun test': ['server', 'testdata/shared', 'scripts/server-verify.ts'],
   '检查脚本的测试': ['scripts', 'lefthook.yml', 'package.json', 'bun.lock', 'native/go.mod'],
   // mygo vet 先跑整个模块的 go vet、结果顶替 go vet ./...（go-verify 的 verify），所以范围是整个 native/；记录里的工具版本记 go 的指纹
   'mygo vet': ['native', 'scripts/go-verify.ts'],
@@ -227,18 +211,16 @@ export function runPlanned(p: Plan, root: string, env: Record<string, string | u
     if (s.ok && key && !s.skipped) addStepRecord({ tree: key, bun: bunVer, step: name, at: new Date().toISOString(), by: opts.by ?? '?' }, opts.records)
     return add(s)
   }
-  if (p.gen && !step('gen-rpc --check', () => runGenCheck(root, env, bun))) return steps
   if (p.bun) step('server bun test', () => runServerTest(root, env, bun))
   if (p.scripts) step('检查脚本的测试', () => runScriptTests(root, env, bun))
   return steps
 }
 
-// 手动看的计划行：公开导出的仓库没有 server/ 时，直接写这两步会跳过，不写“跑”
+// 手动看的计划行：公开导出的仓库没有 server/ 时，直接写跳过，不写“跑”
 export function describePlan(p: Plan, root = process.cwd()): string {
   const server = existsSync(join(root, 'server'))
   const bun = p.bun ? (server ? '跑' : '跳过（没有 server/）') : '不跑'
-  const gen = p.gen ? '跑' + (server ? '' : '（没有 server/，只查 Go 侧）') : '不跑'
-  return `Go：${p.go ? '跑' : '没有 Go 改动，跳过'}；server bun test：${bun}；gen-rpc --check：${gen}`
+  return `Go：${p.go ? '跑' : '没有 Go 改动，跳过'}；server bun test：${bun}`
 }
 
 if (import.meta.main) {

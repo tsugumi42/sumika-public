@@ -10,8 +10,8 @@ import (
 
 	"sumika-native/internal/audience"
 	"sumika-native/internal/kernel"
-	"sumika-native/internal/policy"
 	"sumika-native/internal/store"
+	"sumika-native/internal/tools"
 )
 
 // groupSubmission 造一条 QQ 群里的输入：和本地私聊是同一个角色下的另一个会话。
@@ -448,13 +448,13 @@ func TestRetryFaultIsNotInAnyModelToolList(t *testing.T) {
 			}
 		}
 	}
-	for name := range policy.Specs {
+	for _, d := range tools.OwnerConsole() {
 		seen++
-		if deny.MatchString(name) {
-			t.Errorf("登记过的工具里有重试相关的：%s", name)
+		if deny.MatchString(d.Name) {
+			t.Errorf("内置工具里有重试相关的：%s", d.Name)
 		}
 	}
-	if seen < 10 {
+	if seen < 3 {
 		t.Fatalf("工具清单是空的，这条测试没有意义：看了 %d 个名字", seen)
 	}
 }

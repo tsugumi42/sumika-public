@@ -11,7 +11,6 @@ import (
 	"sumika-native/internal/api"
 	"sumika-native/internal/config"
 	"sumika-native/internal/desksettings"
-	"sumika-native/internal/lineend"
 	"sumika-native/internal/settingsreg"
 )
 
@@ -102,22 +101,6 @@ func (r *DesktopReader) WriteSetting(ctx context.Context, ch api.SettingChange, 
 		}
 		saved = err == nil
 	}
-	if saved && ch.Key == "tools.approvalMode" {
-		// 写进配置以后当场改运行中的默认档：不用重启接收；各会话自己切过的不受影响
-		var mode string
-		if json.Unmarshal(ch.Value, &mode) == nil {
-			if e := a.approvalGate.SetMode(mode); e != nil {
-				err = errors.Join(err, e)
-			}
-		}
-	}
-	if saved && ch.Key == "tools.lineEnding" {
-		// 写进配置以后当场改：下一次写文件就按新值，审批预览也是
-		var mode string
-		if json.Unmarshal(ch.Value, &mode) == nil {
-			lineend.SetDefault(mode)
-		}
-	}
 	if saved && (ch.Key == "web.searchOrder" || ch.Key == "web.fetchOrder") {
 		// 联网各家的先后写进配置以后当场改运行中的顺序：不用重启，下一次搜索或抓网页就按新顺序走
 		a.applyWebOrder(ch.Key, ch.Value)
@@ -134,7 +117,7 @@ func (r *DesktopReader) WriteSetting(ctx context.Context, ch api.SettingChange, 
 
 // applyWebOrder 把已落盘的联网顺序交给运行中的联网服务；联网没开（没有 Order）就只有配置变了。
 func (a *App) applyWebOrder(key string, raw json.RawMessage) {
-	if a.ecosystem == nil || a.ecosystem.WebOrder == nil {
+	if a.webOrder == nil {
 		return
 	}
 	var ids []string
@@ -142,9 +125,9 @@ func (a *App) applyWebOrder(key string, raw json.RawMessage) {
 		return
 	}
 	if key == "web.searchOrder" {
-		a.ecosystem.WebOrder.SetSearch(ids)
+		a.webOrder.SetSearch(ids)
 	} else {
-		a.ecosystem.WebOrder.SetFetch(ids)
+		a.webOrder.SetFetch(ids)
 	}
 }
 
@@ -227,6 +210,38 @@ func (a *App) registryLinkChange(ch api.SettingChange) (config.LinkChange, error
 		c.Key, target = config.LinkPanoramaOriginals, &c.Bool
 	case "linkReader.expand.tweetCard.textOnly":
 		c.Key, target = config.LinkTweetTextCard, &c.Bool
+	case "linkReader.expand.tweetCard.theme":
+		c.Key, target = config.LinkTweetCardTheme, &c.Text
+	case "linkReader.expand.tweetCard.maxHeight":
+		c.Key, target = config.LinkTweetCardMaxHeight, &c.Int
+	case "linkReader.expand.artist.mode":
+		c.Key, target = config.LinkArtistMode, &c.Text
+	case "linkReader.expand.artist.autoDetect":
+		c.Key, target = config.LinkArtistAutoDetect, &c.Bool
+	case "linkReader.expand.directImageMax":
+		c.Key, target = config.LinkDirectImageMax, &c.Int
+	case "linkReader.expand.text.stripTrailingHashtags":
+		c.Key, target = config.LinkStripTrailingHashtags, &c.Bool
+	case "linkReader.expand.send.echoWaitMS":
+		c.Key, target = config.LinkSendEchoWaitMS, &c.Int
+	case "linkReader.expand.send.historyCheck":
+		c.Key, target = config.LinkSendHistoryCheck, &c.Bool
+	case "linkReader.expand.send.forwardVideo":
+		c.Key, target = config.LinkSendForwardVideo, &c.Bool
+	case "linkReader.expand.send.forwardQuoteReply":
+		c.Key, target = config.LinkSendForwardQuoteReply, &c.Bool
+	case "linkReader.expand.senders.mode":
+		c.Key, target = config.LinkSendersMode, &c.Text
+	case "linkReader.expand.senders.users":
+		c.Key, target = config.LinkSendersUsers, &c.Users
+	case "linkReader.rate.perMinute":
+		c.Key, target = config.LinkRatePerMinute, &c.Int
+	case "linkReader.rate.maxWaitSeconds":
+		c.Key, target = config.LinkRateMaxWait, &c.Int
+	case "linkReader.x.fxTimeoutSeconds":
+		c.Key, target = config.LinkXFXTimeout, &c.Int
+	case "linkReader.x.syndication":
+		c.Key, target = config.LinkXSyndication, &c.Bool
 	case "linkReader.expand.privateStatus":
 		c.Key, target = config.LinkPrivateStatus, &c.Text
 	case "linkReader.expand.translate.enabled":

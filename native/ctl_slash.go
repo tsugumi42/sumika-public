@@ -17,12 +17,9 @@ import (
 var _ ctlserver.SlashBackend = (*ctlBackend)(nil)
 
 func (b *ctlBackend) Slash(ctx context.Context, req ctlserver.SlashRequest) (ctlproto.SlashResult, error) {
-	r, err := b.checkpointReader() // 取可写桌面的读写入口：没有可写后台（只看历史）回 readonly，演示模式回 demo
+	r, err := b.desktopReader() // 取可写桌面的读写入口：没有可写后台（只看历史）回 readonly，演示模式回 demo
 	if err != nil {
 		return ctlproto.SlashResult{}, err
-	}
-	if link, archive, on := b.bunMode(); on { // 本地私聊交给了 Bun：同 chat，绝不调 Go 的 SlashCommand
-		return b.slashViaBun(ctx, r, link, archive, req)
 	}
 	return slashReply(r.SlashCommand(ctx, backend.SlashCommandRequest{Command: req.Command, Sub: req.Sub, Character: req.Character, Text: req.Text, ID: req.ID, Loop: req.Loop}))
 }

@@ -18,7 +18,6 @@
 //	                                  定期任务（和输入框 /loop 同一套逻辑）；add、edit 还认
 //	                                  --every 30m | --daily 09:00 | --weekly 1,3,5 --at 09:00 | --self、
 //	                                  --new-chat | --same-chat、--notify content|errors|none
-//	sumika-ctl trust                  项目说明拒绝后想改主意：下一次重新问（和输入框 /trust 同一套逻辑）
 //	sumika-ctl artist list|import|confirm|remove
 //	                                  画师表（X 画师，按账号数字 ID；规格-画师原图）：list 只读，默认列待确认的；import <文件> 导入确认页
 //	                                  导出的 artists-confirmed.json（可重复、import --undo <批次> 撤回）；confirm、remove 改状态

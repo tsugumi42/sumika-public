@@ -2,8 +2,6 @@ package turn
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"strconv"
 	"time"
 
@@ -17,9 +15,6 @@ type InputPort interface {
 	StopRun(context.Context, kernel.StopRequest) (kernel.StopReceipt, error)
 	Seal()
 	Drain(context.Context) error
-}
-type InternalRunPort interface {
-	StartInternal(context.Context, InternalRun) (RunHandle, error)
 }
 
 type RunSnapshot struct {
@@ -207,50 +202,6 @@ func (h *Hub) InvocationContext(ctx context.Context, in kernel.Invocation) (cont
 		return nil, store.ErrInputConflict
 	}
 	return r.ctx, nil
-}
-
-func (h *Hub) InvocationWorkspace(ctx context.Context, in kernel.Invocation) (Workspace, error) {
-	if err := h.CheckInvocation(ctx, in); err != nil {
-		return Workspace{}, err
-	}
-	l := h.activeOf(in.Scope.CharacterID, in.Scope.Conversation)
-	if l == nil {
-		return Workspace{}, store.ErrInputConflict
-	}
-	return l.in.Workspace, nil
-}
-
-func (h *Hub) AcceptReview(ctx context.Context, in kernel.Invocation, id string, findings []kernel.Finding) (bool, error) {
-	lc := h.lifecycle
-	lc.mu.Lock()
-	defer lc.mu.Unlock()
-	if _, err := h.invocationLocked(in); err != nil {
-		return false, err
-	}
-	return h.trace().AcceptReview(ctx, id, func(tx *sql.Tx) error {
-		for _, finding := range findings {
-			raw, err := json.Marshal(finding)
-			if err != nil {
-				return err
-			}
-			if err := store.InsertKernelMaterial(ctx, tx, in, store.KernelMaterial{ID: "advisor:" + finding.ID, Kind: "advisor", Text: string(raw)}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-// NotifyMaterials 只唤醒原域快照；不创建回合或向渠道发送。
-func (h *Hub) NotifyMaterials(scope kernel.Scope) {
-	lc := h.lifecycle
-	lc.mu.Lock()
-	defer lc.mu.Unlock()
-	for _, r := range lc.runs {
-		if r.input.Identity.Scope == scope {
-			h.wakeRunLocked(r, true)
-		}
-	}
 }
 
 var _ InputPort = (*Hub)(nil)

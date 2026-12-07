@@ -10,7 +10,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"sumika-native/internal/ecosystem"
 	"sumika-native/internal/kernel"
 	"sumika-native/internal/store"
 )
@@ -96,9 +95,9 @@ func New(o Options, search SearchProvider, fetch FetchProvider) (*Service, error
 }
 func (s *Service) begin(ctx context.Context, a Access, kind string, n int) (context.Context, func(), error) {
 	if !s.opts.Enabled {
-		return nil, nil, ecosystem.ErrDenied
+		return nil, nil, ErrDenied
 	}
-	if err := a.grant.Check(ctx, "web:"+kind); err != nil {
+	if err := a.checkCap(ctx, "web:"+kind); err != nil {
 		return nil, nil, err
 	}
 	logicalLimit := int64(s.opts.MaxFetchesPerTask)
@@ -179,7 +178,7 @@ func (s *Service) Search(ctx context.Context, a Access, q SearchRequest) (Search
 		return SearchResult{}, err
 	}
 	defer done()
-	key := ecosystem.Digest([]any{a.grant.Key(), s.search.ID(), q})
+	key := digest([]any{a.key, s.search.ID(), q})
 	if v, ok := s.get(key); ok {
 		out := v.(SearchResult)
 		out.Cached = true
@@ -266,7 +265,7 @@ func (s *Service) searchOnce(ctx context.Context, a Access, q SearchRequest, key
 	if !usageComplete {
 		out.Usage.MicroCredits = nil
 	}
-	if err := a.grant.Check(ctx, "web:search"); err != nil {
+	if err := a.checkCap(ctx, "web:search"); err != nil {
 		return SearchResult{}, err
 	}
 	if cacheable {
@@ -289,7 +288,7 @@ func (s *Service) Fetch(ctx context.Context, a Access, q FetchRequest) (FetchRes
 	if _, err := s.opts.Policy.Check(ctx, q.URL); err != nil {
 		return FetchResult{}, err
 	}
-	key := ecosystem.Digest([]any{a.grant.Key(), s.fetch.ID(), q})
+	key := digest([]any{a.key, s.fetch.ID(), q})
 	if v, ok := s.get(key); ok {
 		out := v.(FetchResult)
 		out.Cached = true
@@ -312,7 +311,7 @@ func (s *Service) fetchOnce(ctx context.Context, a Access, q FetchRequest, key s
 	if err != nil {
 		return res.Result, err
 	}
-	if err := a.grant.Check(ctx, "web:fetch"); err != nil {
+	if err := a.checkCap(ctx, "web:fetch"); err != nil {
 		return FetchResult{}, err
 	}
 	res.Result.FetchedAt = time.Now()

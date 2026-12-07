@@ -3,8 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { FULL_PLAN, bunParallel, bunSummary, describePlan, needsRunPlanned, parseBunCounts, PLANNED_PATHS, plan, runGenCheck, runPlanned, runServerTest, serverTestFiles, stepScope } from './server-verify'
-import { genGo, load } from './gen-rpc'
+import { FULL_PLAN, bunParallel, bunSummary, describePlan, needsRunPlanned, parseBunCounts, PLANNED_PATHS, plan, runPlanned, runServerTest, serverTestFiles, stepScope } from './server-verify'
 
 // 这几条真的起 bun install、bun test、git 子进程（低优先级），机器忙时一条要好几秒；默认 5 秒的上限会误红。这是干活的上限，不是等待
 const SPAWN_TIMEOUT = 60_000
@@ -17,37 +16,26 @@ const winOnly = test.skipIf(process.platform !== 'win32')
 // 当作已经拿着名额，run-low 就不再抢（scripts/run-low.ps1 的 SUMIKA_SLOT_HELD）
 process.env.SUMIKA_SLOT_HELD = [process.env.SUMIKA_SLOT_HELD, 'verify'].filter(Boolean).join(',')
 
-// 挑选：改了什么 → 跑什么（规格-Bun后台第1批 第八节）
-const GO = { go: true, bun: false, gen: false }
+// 挑选：改了什么 → 跑什么
+const GO = { go: true, bun: false }
 
 test('只改 server/：只跑 Bun，不跑 Go', () => {
-  expect(plan(['server/src/main.ts', 'server/test/a.test.ts'])).toEqual({ go: false, bun: true, gen: false })
-  expect(plan(['server/test/a.test.ts'])).toEqual({ go: false, bun: true, gen: false })
-  expect(plan(['server/package.json', 'server/bun.lock'])).toEqual({ go: false, bun: true, gen: false })
+  expect(plan(['server/src/main.ts', 'server/test/a.test.ts'])).toEqual({ go: false, bun: true })
+  expect(plan(['server/test/a.test.ts'])).toEqual({ go: false, bun: true })
+  expect(plan(['server/package.json', 'server/bun.lock'])).toEqual({ go: false, bun: true })
 })
 
 test('server/ 加文档、脚本：还是不跑 Go（这些不是 Go 会读到的）', () => {
-  expect(plan(['server/src/a.ts', 'docs/待办.md', 'scripts/dsh-ask.ts'])).toEqual({ go: false, bun: true, gen: false })
+  expect(plan(['server/src/a.ts', 'docs/待办.md', 'scripts/dsh-ask.ts'])).toEqual({ go: false, bun: true })
 })
 
-test('只改 native/：只跑 Go，不跑 Bun，也不跑生成检查', () => {
+test('只改 native/：只跑 Go，不跑 Bun', () => {
   expect(plan(['native/internal/app/app.go', 'native/go.mod'])).toEqual(GO)
-  expect(plan(['native/internal/rpcserve/server.go'])).toEqual(GO)
 })
 
-test('改 protocol/：生成检查 + Bun + Go', () => {
-  expect(plan(['protocol/sumika-rpc.json'])).toEqual({ go: true, bun: true, gen: true })
-})
-
-test('只改某个生成文件：也要生成检查和 Bun（native 那个还有 Go）', () => {
-  expect(plan(['native/internal/rpcwire/wire_gen.go'])).toEqual({ go: true, bun: true, gen: true })
-  // 只有 TS 生成文件在 server/ 里：没有别的 Go 文件，Go 跳过，但生成检查必须跑
-  expect(plan(['server/src/protocol/gen.ts'])).toEqual({ go: false, bun: true, gen: true })
-})
-
-test('改检查脚本自己（生成器、挑选、队列、钩子配置）：全都跑，外加脚本测试', () => {
-  const all = { go: true, bun: true, gen: true, scripts: true }
-  for (const f of ['scripts/gen-rpc.ts', 'scripts/server-verify.ts', 'scripts/merge-queue.ts', 'scripts/go-verify.ts', 'scripts/go-affected.ts', 'scripts/pre-push.ts', 'scripts/nightly.ts', 'scripts/nightly-record.ts', 'scripts/pre-push.test.ts', 'scripts/server-verify.test.ts', 'lefthook.yml']) {
+test('改检查脚本自己（挑选、队列、钩子配置）：全都跑，外加脚本测试', () => {
+  const all = { go: true, bun: true, scripts: true }
+  for (const f of ['scripts/server-verify.ts', 'scripts/merge-queue.ts', 'scripts/go-verify.ts', 'scripts/go-affected.ts', 'scripts/pre-push.ts', 'scripts/nightly.ts', 'scripts/nightly-record.ts', 'scripts/pre-push.test.ts', 'scripts/server-verify.test.ts', 'lefthook.yml']) {
     expect(plan([f])).toEqual(all)
     expect(plan([f, 'server/src/a.ts'])).toEqual(all)
   }
@@ -55,19 +43,14 @@ test('改检查脚本自己（生成器、挑选、队列、钩子配置）：�
 
 test('Bun 照抄的 Go 规则和迁移改了：Bun 也跑', () => {
   for (const f of ['native/internal/store/migrations/chat/0016_x.sql', 'native/internal/store/display.go', 'native/internal/store/display_conversations.go', 'native/internal/store/local_groups.go', 'native/internal/desktopread/service.go']) {
-    expect(plan([f])).toEqual({ go: true, bun: true, gen: false })
+    expect(plan([f])).toEqual({ go: true, bun: true })
   }
-  expect(plan(['native/internal/store/store.go'])).toEqual({ go: true, bun: false, gen: false })
+  expect(plan(['native/internal/store/store.go'])).toEqual({ go: true, bun: false })
 })
 
-test('改 testdata/shared/rpc/：Bun 和 Go 都跑，不跑生成检查', () => {
-  expect(plan(['testdata/shared/rpc/basic.json'])).toEqual({ go: true, bun: true, gen: false })
-})
-
-test('改 testdata/shared/ 下 rpc 以外的场景：只跑 Go，冻结的 Bun 不挡合并（ADR-378）', () => {
+test('改 testdata/shared/ 下的场景：只跑 Go，冻结的 Bun 不挡合并（ADR-378）', () => {
   for (const f of ['testdata/shared/memory-write/06-replace-protected.json', 'testdata/shared/turn/x.json', 'testdata/shared/qq-send/y.json', 'testdata/shared/README.md'])
-    expect(plan([f])).toEqual({ go: true, bun: false, gen: false })
-  expect(plan(['testdata/shared/memory-write/a.json', 'testdata/shared/rpc/b.json']).bun).toBe(true)
+    expect(plan([f])).toEqual({ go: true, bun: false })
 })
 
 test('别的 testdata（Go 自己的）：只跑 Go', () => {
@@ -75,7 +58,7 @@ test('别的 testdata（Go 自己的）：只跑 Go', () => {
 })
 
 test('混合改动：server/ + native/ 两边都跑', () => {
-  expect(plan(['server/src/a.ts', 'native/internal/app/app.go'])).toEqual({ go: true, bun: true, gen: false })
+  expect(plan(['server/src/a.ts', 'native/internal/app/app.go'])).toEqual({ go: true, bun: true })
 })
 
 // 主窗口（ADR-353）
@@ -100,9 +83,9 @@ test('路径只是长得像：serverless/、native-x/、protocols/ 不算', () =
 test('计划行：没有 server/ 时写跳过，不写跑', () => {
   const root = mkdtempSync(join(tmpdir(), 'plan-line-noserver-'))
   try {
-    expect(describePlan({ go: true, bun: true, gen: true }, root))
-      .toBe('Go：跑；server bun test：跳过（没有 server/）；gen-rpc --check：跑（没有 server/，只查 Go 侧）')
-    expect(describePlan({ go: true, bun: false, gen: false }, process.cwd())).toBe('Go：跑；server bun test：不跑；gen-rpc --check：不跑')
+    expect(describePlan({ go: true, bun: true }, root))
+      .toBe('Go：跑；server bun test：跳过（没有 server/）')
+    expect(describePlan({ go: true, bun: false }, process.cwd())).toBe('Go：跑；server bun test：不跑')
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
@@ -187,32 +170,15 @@ winOnly('有 .only、跳过、待办：退出码 0 也算红', () => {
 
 winOnly('runPlanned 按 plan 跑：Bun 红就红，没挑上的不跑', () => {
   const root = fakeRoot('expect(1).toBe(2)')
-  expect(runPlanned({ go: false, bun: true, gen: false }, root, process.env).map((s) => s.ok)).toEqual([false])
-  expect(runPlanned({ go: true, bun: false, gen: false }, root, process.env)).toEqual([])
-}, SPAWN_TIMEOUT)
-
-test('生成检查：仓库里的生成文件是新的，退出码 0', () => {
-  expect(runGenCheck(process.cwd(), process.env).ok).toBe(true)
-}, SPAWN_TIMEOUT)
-
-test('runGenCheck：没有 server/ 时只查 Go 侧，结论写明原因', () => {
-  const root = mkdtempSync(join(tmpdir(), 'gen-check-noserver-'))
-  dirs.push(root)
-  mkdirSync(join(root, 'scripts')); mkdirSync(join(root, 'protocol')); mkdirSync(join(root, 'native', 'internal', 'rpcwire'), { recursive: true })
-  const source = join(import.meta.dir, '..', 'protocol', 'sumika-rpc.json')
-  writeFileSync(join(root, 'scripts', 'gen-rpc.ts'), readFileSync(join(import.meta.dir, 'gen-rpc.ts')))
-  writeFileSync(join(root, 'protocol', 'sumika-rpc.json'), readFileSync(source))
-  writeFileSync(join(root, 'native', 'internal', 'rpcwire', 'wire_gen.go'), genGo(load(source)))
-  const r = runGenCheck(root, process.env)
-  expect(r.ok).toBe(true)
-  expect(r.summary).toContain('没有 server/，只查了 Go 侧')
+  expect(runPlanned({ go: false, bun: true }, root, process.env).map((s) => s.ok)).toEqual([false])
+  expect(runPlanned({ go: true, bun: false }, root, process.env)).toEqual([])
 }, SPAWN_TIMEOUT)
 
 test('没有 server/：步骤跳过、结论写明原因，不起子进程', () => {
   const root = mkdtempSync(join(tmpdir(), 'steps-noserver-'))
   dirs.push(root)
   expect(runServerTest(root, process.env)).toEqual({ name: 'server bun test', ok: true, seconds: 0, summary: 'server bun test：没有 server/，跳过', skipped: true })
-  const steps = runPlanned({ go: false, bun: true, gen: false }, root, process.env)
+  const steps = runPlanned({ go: false, bun: true }, root, process.env)
   expect(steps.map((s) => [s.ok, s.skipped, s.summary])).toEqual([
     [true, true, 'server bun test：没有 server/，跳过'],
   ])
@@ -220,13 +186,13 @@ test('没有 server/：步骤跳过、结论写明原因，不起子进程', () 
 
 // ADR-359、378：desktop/ 是冻结的网页，没有自己的检查了；只改它什么都不挑
 test('只改 desktop/ 或令牌：什么检查都不跑', () => {
-  expect(plan(['desktop/src/web/App.tsx', 'desktop/bun.lock'])).toEqual({ go: false, bun: false, gen: false })
+  expect(plan(['desktop/src/web/App.tsx', 'desktop/bun.lock'])).toEqual({ go: false, bun: false })
   expect(plan(['native/internal/design/tokens/semantic.tokens.json'])).toEqual(GO)
   for (const f of ['desktop/src/web/App.tsx', 'desktop/bun.lock', 'native/internal/design/tokens/semantic.tokens.json']) {
     expect(needsRunPlanned(plan([f]))).toBe(false)
   }
   expect(needsRunPlanned(plan(['native/internal/app/app.go']))).toBe(false)
-  expect(FULL_PLAN).toEqual({ go: true, bun: true, gen: true, scripts: true })
+  expect(FULL_PLAN).toEqual({ go: true, bun: true, scripts: true })
 })
 
 test('go-verify、pre-push 都用共用的判断和路径，不自己写条件', () => {
@@ -257,7 +223,7 @@ test('同一棵树、同一套 bun 验过的步骤不再跑；红的不记；换
     let calls = 0
     const ok = (name: string) => (): SR => { calls++; return { name, ok: true, seconds: 1, summary: `${name}：过` } }
     const bad = (name: string) => (): SR => { calls++; return { name, ok: false, seconds: 1, summary: `${name}：红` } }
-    const p = { go: false, bun: true, gen: false, scripts: true }
+    const p = { go: false, bun: true, scripts: true }
     runPlannedR(p, dir, {}, undefined, { tree: 'T1', by: '队列', records: rec, runners: { 'server bun test': ok('server bun test'), '检查脚本的测试': bad('检查脚本的测试') } })
     expect(calls).toBe(2)
     expect(loadStepRecords(rec).map((r) => r.step)).toEqual(['server bun test'])
@@ -298,7 +264,7 @@ test('换了一套 bun：以前的记录不认', () => {
     const rec = jn(dir, 'rec.json')
     wf(rec, JSON.stringify([{ tree: 'T3', bun: '0.0.1', step: 'server bun test', at: '2026-11-11T00:00:00Z', by: '旧' }]))
     let calls = 0
-    runPlannedR({ go: false, bun: true, gen: false }, dir, {}, undefined, { tree: 'T3', records: rec, runners: { 'server bun test': () => { calls++; return { name: 'server bun test', ok: true, seconds: 1, summary: '过' } } } })
+    runPlannedR({ go: false, bun: true }, dir, {}, undefined, { tree: 'T3', records: rec, runners: { 'server bun test': () => { calls++; return { name: 'server bun test', ok: true, seconds: 1, summary: '过' } } } })
     expect(calls).toBe(1)
   } finally { rmd(dir, { recursive: true, force: true }) }
 }, SPAWN_TIMEOUT)

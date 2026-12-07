@@ -215,7 +215,7 @@ func (a *app) storageTable(c *ui.Context, rep ctlproto.StorageReport, rows map[s
 			switch col {
 			case 0:
 				ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, r.label).SingleLine().Tooltip(r.label)
+					cellText(c, r.label)
 					if r.note != "" {
 						ui.Text(c, r.note).TextColor(t.TextMuted).FontSize(t.Rem(0.85)).SingleLine()
 					}
@@ -250,7 +250,7 @@ func (a *app) storageTable(c *ui.Context, rep ctlproto.StorageReport, rows map[s
 				if r.rule == "" {
 					return
 				}
-				e := ui.Text(c, r.rule).SingleLine().Tooltip(r.rule)
+				e := cellText(c, r.rule)
 				if !r.auto {
 					e.TextColor(t.TextMuted)
 				}

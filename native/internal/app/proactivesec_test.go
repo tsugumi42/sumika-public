@@ -118,8 +118,8 @@ func TestThreadToolVisibilityByAudience(t *testing.T) {
 			t.Errorf("线里的工具 %s 不该出现在普通本地私聊里：%v", n, normal)
 		}
 	}
-	if !has(normal, "powershell") {
-		t.Errorf("普通本地私聊仍有执行工具：%v", normal)
+	if !has(normal, "open") {
+		t.Errorf("普通本地私聊仍有本机工具：%v", normal)
 	}
 	te.wake()
 	thread := te.requestTools(2)

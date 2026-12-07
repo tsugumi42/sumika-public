@@ -6,17 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"sumika-native/internal/approval"
 	"sumika-native/internal/audience"
-	"sumika-native/internal/ecosystem"
 	"sumika-native/internal/jsjson"
 	"sumika-native/internal/kernel"
 	"sumika-native/internal/mcpclient"
-	"sumika-native/internal/policy"
 	"sumika-native/internal/tools"
 	"sumika-native/internal/turn"
 )
@@ -28,11 +27,18 @@ var Declarations = []tools.Declaration{
 	{Name: "mcp_cancel", Description: "取消自己转到后台、还在运行的 MCP 调用（传 call 号），会断开那一次请求；已结束的只报告最终状态。取消后这次调用的结果未知：远端服务会暂停，直到所有者在本地确认；本机服务会关掉进程再自动重连。", Parameters: `{"type":"object","properties":{"call":{"type":"string"}},"required":["call"],"additionalProperties":false}`},
 }
 
+// Host 是 MCP 插件依赖的最小可信宿主端口。
+type Host struct {
+	Visible   func(audience.Audience) bool
+	Authorize func(ctx context.Context, call turn.ToolCall) (mcpclient.Access, kernel.Invocation, error)
+}
+
 type Plugin struct {
 	Client  *mcpclient.Client
-	Host    ecosystem.ToolHost
+	Host    Host
 	Results kernel.ResultStore
-	Approve func(context.Context, *mcpclient.ResolvedCall) approval.Clearance
+	// Approve 在解析并冻结目标后要求所有者确认；返回 nil 表示允许执行，返回错误则作为拒绝原因交回模型。
+	Approve func(ctx context.Context, call turn.ToolCall, target *mcpclient.ResolvedCall) error
 	// ParentContext、Lifetime 两个都给才开后台：调用等超过 DetachAfter（默认 10 秒）就转后台，模型才有机会取消。
 	// 缺任一个则保持原来的同步等待。
 	ParentContext func(context.Context, kernel.Invocation) (context.Context, error)
@@ -41,26 +47,55 @@ type Plugin struct {
 }
 
 func (*Plugin) ID() string { return "mcp" }
+
 func (p *Plugin) Setup(r *turn.Registry) (func(), error) {
-	if p.Client == nil || p.Host.Access == nil || p.Host.Invocation == nil || p.Host.Visible == nil || p.Results == nil || p.Approve == nil {
+	if p.Client == nil || p.Host.Authorize == nil || p.Host.Visible == nil || p.Results == nil || p.Approve == nil {
 		return nil, fmt.Errorf("MCP 缺少可信宿主端口")
+	}
+	var undos []func()
+	stop := func() {
+		for i := len(undos) - 1; i >= 0; i-- {
+			undos[i]()
+		}
 	}
 	for _, d := range Declarations {
 		decl := d
-		_, err := r.OnTool(turn.Tool{Decl: decl, For: func(a audience.Audience) bool { return p.Host.Visible(a, "mcp") }, Exec: func(ctx context.Context, c turn.ToolCall) (tools.Result, error) { return p.execute(ctx, c, decl.Name) }})
+		tool := turn.Tool{
+			Decl:     decl,
+			Audience: turn.AudienceOwnerConsole,
+			For:      p.Host.Visible,
+			Exec:     func(ctx context.Context, c turn.ToolCall) (tools.Result, error) { return p.execute(ctx, c, decl.Name) },
+		}
+		switch decl.Name {
+		case "mcp_search":
+			tool.Parallel = true
+			tool.Timeout = 30 * time.Second
+		case "mcp_call":
+			tool.Mutating = true
+			tool.Timeout = 11 * time.Minute // 覆盖确认卡等待（默认 10 分钟）+ 执行/转后台窗口；远端执行时限由 mcpclient 单独控制
+		case "mcp_cancel":
+			tool.Timeout = 10 * time.Second
+		case "mcp_result_read":
+			tool.Parallel = true
+			tool.Timeout = 10 * time.Second
+		}
+		undo, err := r.OnTool(tool)
 		if err != nil {
+			stop()
 			return nil, err
 		}
+		undos = append(undos, undo)
 	}
-	return nil, nil
+	return stop, nil
 }
+
 func (p *Plugin) execute(ctx context.Context, c turn.ToolCall, name string) (tools.Result, error) {
-	a, err := p.Host.Access(c)
-	if err != nil {
+	// 用声明校验 unknown/null/type，不能把错误类型补成默认参数。
+	if err := validateArgs(Declarations, name, c.Args); err != nil {
 		return tools.Result{}, err
 	}
-	// 用声明校验 unknown/null/type，不能把错误类型补成默认参数。
-	if err := ecosystem.ValidateArgs(Declarations, name, c.Args); err != nil {
+	a, inv, err := p.Host.Authorize(ctx, c)
+	if err != nil {
 		return tools.Result{}, err
 	}
 	str := func(k string) string { return c.Args.Obj[k].Str }
@@ -69,12 +104,7 @@ func (p *Plugin) execute(ctx context.Context, c turn.ToolCall, name string) (too
 	case "mcp_search":
 		value, err = p.Client.Search(ctx, a, mcpclient.SearchRequest{Query: str("query"), Server: str("server"), Cursor: str("cursor"), Limit: int(c.Args.Obj["limit"].Num)})
 	case "mcp_call":
-		c.Name = name
-		prepared, e := p.Prepare(ctx, c)
-		if e != nil {
-			return tools.Result{}, e
-		}
-		return prepared.Execute(ctx)
+		return p.executeCall(ctx, c, a, inv)
 	case "mcp_cancel":
 		state, e := p.Client.CancelJob(a.Scope(), str("call"), 5*time.Second)
 		if e != nil {
@@ -94,101 +124,104 @@ func (p *Plugin) execute(ctx context.Context, c turn.ToolCall, name string) (too
 	return tools.Result{Text: string(raw)}, err
 }
 
-// refusalOf 把准入阶段的失败变成这一步的结局交回模型：调错参数、schema 变了、主人没批准，都不该让整轮回复出错。
-func refusalOf(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return err
-	}
-	return turn.Refusal{Text: err.Error()}
-}
-
-// Prepare 在 K3 顺序准入阶段冻结并审批目标；调度器随后只取执行槽并调用 Execute。
-func (p *Plugin) Prepare(ctx context.Context, c turn.ToolCall) (turn.PreparedCall, error) {
-	if c.Name != "mcp_call" {
-		return turn.PreparedCall{}, fmt.Errorf("MCP resolver 不处理这个工具")
-	}
-	if err := ecosystem.ValidateArgs(Declarations, c.Name, c.Args); err != nil {
-		return turn.PreparedCall{}, refusalOf(ctx, err)
-	}
-	a, err := p.Host.Access(c)
-	if err != nil {
-		return turn.PreparedCall{}, refusalOf(ctx, err)
-	}
-	inv, err := p.Host.Invocation(c)
-	if err != nil {
-		return turn.PreparedCall{}, refusalOf(ctx, err)
-	}
+func (p *Plugin) executeCall(ctx context.Context, c turn.ToolCall, a mcpclient.Access, inv kernel.Invocation) (tools.Result, error) {
 	call, err := p.Client.Resolve(ctx, a, c.Args.Obj["tool"].Str, c.Args.Obj["schemaDigest"].Str, json.RawMessage(jsjson.Stringify(c.Args.Obj["arguments"])))
 	if err != nil {
-		return turn.PreparedCall{}, refusalOf(ctx, err)
-	}
-	var cl approval.Clearance
-	err = call.Approve(ctx, func(ctx context.Context, target *mcpclient.ResolvedCall) error {
-		cl = p.Approve(ctx, target)
-		if cl.Blocked {
-			return turn.Refusal{Text: cl.Reason}
+		if ctx.Err() != nil {
+			return tools.Result{}, ctx.Err()
 		}
-		return nil
+		return tools.Result{Text: err.Error(), IsError: true}, nil
+	}
+	err = call.Approve(ctx, func(ctx context.Context, target *mcpclient.ResolvedCall) error {
+		return p.Approve(ctx, c, target)
 	})
 	if err != nil {
-		var refused turn.Refusal
-		if errors.As(err, &refused) {
-			return turn.PreparedCall{}, err
+		if ctx.Err() != nil {
+			return tools.Result{}, ctx.Err()
 		}
-		return turn.PreparedCall{}, refusalOf(ctx, fmt.Errorf("MCP 目标已经变了，这次没有执行；重新 mcp_search 再调用。"))
+		if errors.Is(err, mcpclient.ErrDenied) {
+			return tools.Result{Text: "MCP 目标已经变了，这次没有执行；重新 mcp_search 再调用。", IsError: true}, nil
+		}
+		return tools.Result{Text: err.Error(), IsError: true}, nil
 	}
-	prepared := turn.PreparedCall{Invocation: inv, Name: c.Name, Args: c.Args, Spec: policy.Specs[c.Name], Binding: call.Binding(), Valid: call.Valid, Note: cl.Note(), Recheck: cl.Recheck}
-	if cl.Traced {
-		prepared.Rule = approval.RuleText(cl.By, cl.Label, cl.Reason)
-	}
-	prepared.Execute = func(ctx context.Context) (tools.Result, error) {
-		if p.ParentContext == nil || p.Lifetime == nil {
-			result, err := call.Execute(ctx)
-			if err != nil {
-				return unknownOutcome(ctx, err)
-			}
-			return p.finish(ctx, inv, result)
-		}
-		parent, err := p.ParentContext(ctx, inv)
-		if err != nil {
-			return tools.Result{}, err
-		}
-		job, err := p.Client.Start(call, inv, parent, p.Lifetime, func(result *mcp.CallToolResult, err error) any {
-			if err != nil {
-				return nil
-			}
-			// 后台完成时调用方可能早已离开，结果存进 K2，之后按 call 号读。
-			saveCtx, stop := context.WithTimeout(context.WithoutCancel(parent), 10*time.Second)
-			defer stop()
-			res, err := p.finish(saveCtx, inv, result)
-			return jobOut{res, err}
-		})
+	if p.ParentContext == nil || p.Lifetime == nil {
+		result, err := call.Execute(ctx)
 		if err != nil {
 			return unknownOutcome(ctx, err)
 		}
-		detach := p.DetachAfter
-		if detach <= 0 {
-			detach = 10 * time.Second
+		return p.finish(ctx, inv, result)
+	}
+	parent, err := p.ParentContext(ctx, inv)
+	if err != nil {
+		return tools.Result{}, err
+	}
+	job, err := p.Client.Start(call, inv, parent, p.Lifetime, func(result *mcp.CallToolResult, err error) any {
+		if err != nil {
+			return nil
 		}
-		timer := time.NewTimer(detach)
-		defer timer.Stop()
-		select {
-		case <-job.Done():
-			res, err := p.jobResult(job)
-			if err != nil {
-				return unknownOutcome(ctx, err)
-			}
-			return res, nil
-		case <-timer.C:
-			raw, _ := json.Marshal(map[string]string{"call": job.ID, "status": "running", "note": "调用还没返回，已转到后台继续；用 mcp_result_read 的 result 传 call 号查结果，卡住了用 mcp_cancel 取消"})
-			return tools.Result{Text: string(raw)}, nil
-		case <-ctx.Done():
-			// 工具调用自己被停下或超时：和原来一样，这一次请求跟着断开。
-			p.Client.CancelJob(inv.Scope, job.ID, 5*time.Second)
-			return tools.Result{}, ctx.Err()
+		// 后台完成时调用方可能早已离开，结果存进结果仓，之后按 call 号读。
+		saveCtx, stop := context.WithTimeout(context.WithoutCancel(parent), 10*time.Second)
+		defer stop()
+		res, err := p.finish(saveCtx, inv, result)
+		return jobOut{res, err}
+	})
+	if err != nil {
+		return unknownOutcome(ctx, err)
+	}
+	detach := p.DetachAfter
+	if detach <= 0 {
+		detach = 10 * time.Second
+	}
+	timer := time.NewTimer(detach)
+	defer timer.Stop()
+	select {
+	case <-job.Done():
+		res, err := p.jobResult(job)
+		if err != nil {
+			return unknownOutcome(ctx, err)
+		}
+		return res, nil
+	case <-timer.C:
+		raw, _ := json.Marshal(map[string]string{"call": job.ID, "status": "running", "note": "调用还没返回，已转到后台继续；用 mcp_result_read 的 result 传 call 号查结果，卡住了用 mcp_cancel 取消"})
+		return tools.Result{Text: string(raw)}, nil
+	case <-ctx.Done():
+		// 工具调用自己被停下或超时：和原来一样，这一次请求跟着断开。
+		p.Client.CancelJob(inv.Scope, job.ID, 5*time.Second)
+		return tools.Result{}, ctx.Err()
+	}
+}
+
+var compiledSchemas sync.Map
+
+func validateArgs(declarations []tools.Declaration, name string, args jsjson.Value) error {
+	var raw string
+	for _, d := range declarations {
+		if d.Name == name {
+			raw = d.Parameters
+			break
 		}
 	}
-	return prepared, nil
+	if raw == "" {
+		return fmt.Errorf("未知工具")
+	}
+	key := name + raw
+	v, ok := compiledSchemas.Load(key)
+	if !ok {
+		var schema jsonschema.Schema
+		if err := json.Unmarshal([]byte(raw), &schema); err != nil {
+			return err
+		}
+		compiled, err := schema.Resolve(nil)
+		if err != nil {
+			return err
+		}
+		v, _ = compiledSchemas.LoadOrStore(key, compiled)
+	}
+	var instance any
+	if err := json.Unmarshal([]byte(jsjson.Stringify(args)), &instance); err != nil {
+		return err
+	}
+	return v.(*jsonschema.Resolved).Validate(instance)
 }
 
 // unknownOutcome：MCP 调用没有拿到结果。目标失效的是没发出去；别的可能已经在对方那边生效了，明确告诉模型别盲目重试。
@@ -197,7 +230,7 @@ func unknownOutcome(ctx context.Context, err error) (tools.Result, error) {
 	if ctx.Err() != nil {
 		return tools.Result{}, err
 	}
-	if errors.Is(err, ecosystem.ErrDenied) {
+	if errors.Is(err, mcpclient.ErrDenied) {
 		return tools.Result{Text: "MCP 目标已经失效，这次没有执行；重新 mcp_search 再调用，会重新问所有者。", IsError: true}, nil
 	}
 	return tools.Result{Text: "MCP 调用出错或结果不明（" + err.Error() + "）：可能已经在对方那边生效了。先用只读的方式确认现状，不要盲目重试。", IsError: true}, nil

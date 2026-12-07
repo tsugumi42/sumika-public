@@ -18,11 +18,11 @@ const ARCH = `${MODULE}/internal/archcheck`
 // 改了这些就整套跑：Go 的测试会读它们（对拍现读提示词和示例卡、bench 读任务），或者是挑包的逻辑本身。
 // web/ 原来也在（2026-10-31），查下来 Go 的测试不读它；2026-11-01 分仓以后它在 sumika-bun 仓库，去掉了
 // sumika.example.yml 原来也在：每加一个配置键都要同步改它，每次都整套 179 个包十来分钟（2026-11-13 主人嫌慢），改成下面 EXAMPLE_READERS 只测读它的包
-export const FULL = [/^native\/go\.(mod|sum)$/, /^prompts\//, /^characters\//, /^scripts\/bench-t2\//, /^scripts\/(pre-push|go-affected|go-verify|server-verify|merge-queue|gen-rpc|go-shard|nightly)\.ts$/, /^scripts\/(go-shard\.cmd|run-low\.ps1)$/]
+export const FULL = [/^native\/go\.(mod|sum)$/, /^prompts\//, /^characters\//, /^scripts\/(pre-push|go-affected|go-verify|server-verify|merge-queue|go-shard|nightly)\.ts$/, /^scripts\/(go-shard\.cmd|run-low\.ps1)$/]
 
-// 示例配置由哪些 Go 包的测试读（'' 是根包）：config、desktopread 读内容，app、根包、cmd/sumika-go 认它在不在来找项目根。
+// 示例配置由哪些 Go 包的测试读（'' 是根包）：config、desktopread 读内容，app、根包认它在不在来找项目根。
 // 2026-11-13 grep 全部 _test.go 得出；go-affected.test.ts 的守卫测试每次重扫，有包的测试提到它却不在这里就红，免得新读者漏测
-export const EXAMPLE_READERS = ['internal/config', 'internal/desktopread', 'internal/app', '', 'cmd/sumika-go']
+export const EXAMPLE_READERS = ['internal/config', 'internal/desktopread', 'internal/app', '']
 export const EXAMPLE = 'sumika.example.yml'
 
 // native/ 以外、由某几个包的测试按路径读的单个文件 → 读它的包（连带读到，不往外带导入方）：
@@ -40,14 +40,10 @@ export const SHARED_READERS: Record<string, string[]> = {
   'qq-frames': ['internal/channel/snowluma'],
   'qq-intake': ['internal/channel'],
   'qq-send': ['internal/channel'],
-  rpc: ['internal/rpcserve'],
   // 记忆召回考题、写入场景（README 的 Go 读者：internal/memory 的 shared_recall_test.go、shared_write_test.go；issue #36，2026-11-13）
   'memory-recall': ['internal/memory'],
   'memory-write': ['internal/memory'],
 }
-
-// 这些包改了，界面协议的共用场景（rpcserve 的 TestSharedRPC）可能跟着变：带上 rpcserve
-const RPC_INPUTS = ['internal/store', 'internal/desktopread', 'internal/rpcconv', 'internal/rpcwire', 'internal/rpcclient']
 
 // pkgs：要测的包（含 archcheck）；changed：其中“改到的”（含连带读到的）；importers：其中因为导入关系带上的（直接导入方和没有测试文件的包的导入方），不含 archcheck
 export type Pick = { full: true } | { full: false; pkgs: string[]; changed: string[]; importers: string[] }
@@ -77,10 +73,6 @@ export function pick(files: string[], g: Graph): Pick {
       for (const r of readers) if (all.has(`${MODULE}/${r}`)) changed.add(`${MODULE}/${r}`)
       continue
     }
-    if (f.startsWith('protocol/')) {
-      for (const r of ['internal/rpcwire', 'internal/rpcserve']) if (all.has(`${MODULE}/${r}`)) changed.add(`${MODULE}/${r}`)
-      continue
-    }
     if (Object.hasOwn(FILE_READERS, f)) {   // 连带读到的包，不往外带导入方（同共用场景）
       for (const r of FILE_READERS[f]!) { const p = r ? `${MODULE}/${r}` : MODULE; if (all.has(p)) changed.add(p) }
       continue
@@ -96,7 +88,6 @@ export function pick(files: string[], g: Graph): Pick {
       dir = dir.slice(0, -1)
     }
   }
-  if (RPC_INPUTS.some((r) => changed.has(`${MODULE}/${r}`)) && all.has(`${MODULE}/internal/rpcserve`)) changed.add(`${MODULE}/internal/rpcserve`)
   const bare = [...changed].filter((p) => g.bare.has(p))
   // 直接导入方：只对源码改了的包求，一层；根包不带。没有测试文件的导入方没有测试可跑，改成穿过它选导入它的包，直到碰到有测试的包为止
   const direct = new Set<string>()

@@ -66,7 +66,6 @@ func TestScaleFrames(t *testing.T) {
 	}
 	views := map[string]func(*app, *ui.Context){
 		"workbench": func(a *app, c *ui.Context) { a.applyLook(c); a.workbenchChat(c) },
-		"legacy":    func(a *app, c *ui.Context) { a.applyLook(c); a.chatView(c) },
 		// 整个新界面外壳（导航、会话列表、标题栏、右栏、聊天）：十个角色各一个本地私聊，三栏并排
 		"shell": func(a *app, c *ui.Context) { a.applyLook(c); a.workbenchView(c, a.look.dark) },
 	}

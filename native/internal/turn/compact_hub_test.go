@@ -128,7 +128,7 @@ func sharedPrefix(a, b []string) int {
 func TestCompactSourceSkipsContextAndTools(t *testing.T) {
 	t.Parallel()
 	h := newHarnessOpts(t, harnessOpts{
-		replies: `[{"content":["我看看"],"toolCalls":[{"id":"r1","name":"ls","args":["{\"path\":\".\"}"]}],` + usage + `},{"content":["看完了"],` + usage + `},` + textReply + `,` + summaryReply + `]`,
+		replies: `[{"content":["我看看"],"toolCalls":[{"id":"r1","name":"clipboard","args":["{\"action\":\"read\"}"]}],` + usage + `},{"content":["看完了"],` + usage + `},` + textReply + `,` + summaryReply + `]`,
 		mutate: func(c *Config) {
 			c.Context.KeepTokens = 1 // 这几句都短：只留最近一轮
 			c.ExecTool = func(context.Context, string, string, jsjson.Value) (tools.Result, error) {

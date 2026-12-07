@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"sumika-native/internal/ecosystem"
 	"sumika-native/internal/store"
 )
 
@@ -19,7 +18,7 @@ import (
 type quarantineFixture struct {
 	client  *Client
 	journal store.EcosystemStore
-	access  ecosystem.Access
+	access  Access
 	calls   atomic.Int32
 	waiting chan struct{} // 每次 hang 开始时收一个
 	changes chan string

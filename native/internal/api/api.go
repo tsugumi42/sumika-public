@@ -215,8 +215,6 @@ type ConversationView struct {
 	Last      *MessageView
 	Unread    int  // 读到 read_at 之后的真实条数，不封顶（主人 2026-11-02）；界面照实显示
 	HasUnread bool // false for local conversations without read tracking
-	// WorkspaceCWD、WorkspaceRoot 只有绑定了工作目录的本地私聊才有；QQ、本地群永远是空的，不带路径
-	WorkspaceCWD, WorkspaceRoot string
 }
 
 type Capability struct {

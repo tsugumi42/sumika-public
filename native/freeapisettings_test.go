@@ -28,7 +28,7 @@ func newFreeHarness(t *testing.T, width, height int) *freeHarness {
 	h.a.linkSettings.writer = h.fake
 	h.a.linkSettings.free.writer = demo
 	h.a.postFn = func(fn func()) { h.q <- fn }
-	h.tt = ui.NewTester(h.a.realSettingsView, width, height)
+	h.tt = ui.NewTester(legacySettingsBodyView(h.a.pageLinkSettings), width, height)
 	h.tt.SetScale(1.25)
 	h.tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	h.tt.Frame()
@@ -119,12 +119,14 @@ func TestFreeAPIPageProviderActions(t *testing.T) {
 	h.click(t, "免费接口（天气、节假日、汇率）")
 	h.scrollTo(t, "Open-Meteo")
 	h.click(t, "Open-Meteo")
-	h.click(t, "置顶")
+	clickKey(t, h.tt, "setting-free-pin-switch")
+	h.tt.Frame()
 	h.wait(t)
 	if !h.state("open-meteo").Pinned {
 		t.Fatal("置顶没有生效")
 	}
-	h.click(t, "关闭")
+	clickKey(t, h.tt, "setting-free-off-switch")
+	h.tt.Frame()
 	h.wait(t)
 	if p := h.state("open-meteo"); !p.Off || p.State != freeapi.StateOff {
 		t.Fatalf("关闭没有生效：%+v", p)
@@ -149,49 +151,33 @@ func TestFreeAPIPageProviderActions(t *testing.T) {
 	}
 }
 
+func (h *freeHarness) typeStepper(t *testing.T, key, text string) {
+	t.Helper()
+	b := boxOf(t, h.tt, key+"-input").Box
+	h.tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	h.tt.Frame()
+	h.tt.Key(ui.Cmd, ui.KeyA)
+	h.tt.Type(text)
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+}
+
 func TestFreeAPIPageEditsLimitsAndProbe(t *testing.T) {
 	h := newFreeHarness(t, 2048, 1030)
 	h.click(t, "免费接口（天气、节假日、汇率）")
-	h.click(t, "天气每人每天")
-	h.click(t, "编辑免费接口数值")
-	h.tt.Key(ui.Cmd, ui.KeyA)
-	h.tt.Type("30")
-	h.tt.Key(0, ui.KeyEnter)
-	h.tt.Frame()
+	h.typeStepper(t, "free-limit-actor-step-weather", "30")
 	h.wait(t)
 	if got := h.demo.view.Limits[0].PerActorDaily; got != 30 {
 		t.Fatalf("每人每天没保存：%d", got)
 	}
 	// 0 是合法值（不限）
-	h.click(t, "天气每群每小时")
-	h.click(t, "编辑免费接口数值")
-	h.tt.Key(ui.Cmd, ui.KeyA)
-	h.tt.Type("0")
-	h.tt.Key(0, ui.KeyEnter)
-	h.tt.Frame()
+	h.typeStepper(t, "free-limit-conv-step-weather", "0")
 	h.wait(t)
 	if h.demo.view.Limits[0].PerConversationHourly != 0 {
 		t.Fatal("0 应当能存")
 	}
-	// 探测间隔越界：不提交，对话框里提示
-	h.click(t, "检测间隔（小时，1～48）")
-	h.click(t, "编辑免费接口数值")
-	h.tt.Key(ui.Cmd, ui.KeyA)
-	h.tt.Type("99")
-	h.tt.Key(0, ui.KeyEnter)
+	clickKey(t, h.tt, "setting-free-probe-on-switch")
 	h.tt.Frame()
-	if h.demo.view.ProbeHours != 12 || !h.tt.HasText("请输入范围内的整数") {
-		t.Fatalf("越界不该提交：%d %v", h.demo.view.ProbeHours, h.tt.Texts())
-	}
-	h.tt.Key(ui.Cmd, ui.KeyA)
-	h.tt.Type("24")
-	h.tt.Key(0, ui.KeyEnter)
-	h.tt.Frame()
-	h.wait(t)
-	if h.demo.view.ProbeHours != 24 {
-		t.Fatalf("间隔没保存：%d", h.demo.view.ProbeHours)
-	}
-	h.click(t, "定期检测接口")
 	h.wait(t)
 	if h.demo.view.ProbeEnabled {
 		t.Fatal("探测开关没关上")
@@ -206,12 +192,7 @@ func TestFreeAPIPageVersionConflict(t *testing.T) {
 	h.demo.mu.Lock()
 	h.demo.view.Version = "demo-2"
 	h.demo.mu.Unlock()
-	h.click(t, "天气每人每天")
-	h.click(t, "编辑免费接口数值")
-	h.tt.Key(ui.Cmd, ui.KeyA)
-	h.tt.Type("5")
-	h.tt.Key(0, ui.KeyEnter)
-	h.tt.Frame()
+	h.typeStepper(t, "free-limit-actor-step-weather", "5")
 	h.wait(t)
 	if h.demo.view.Limits[0].PerActorDaily == 5 || !h.hasPart("配置刚被别处改过") {
 		t.Fatalf("版本冲突不该写：%v", h.tt.Texts())

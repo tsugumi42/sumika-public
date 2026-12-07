@@ -11,7 +11,6 @@ import (
 // 状态和建群动作沿用 a.gc、a.createGroup；外框、勾选、按钮用 winshell 的组件，不用旧组件库。
 func (a *app) wbGroupDialog(c *ui.Context, kit *winshell.Kit) {
 	g := &a.gc
-	was := g.open
 	kit.Dialog(c, &g.open, "新建群聊", "关闭建群", func() {
 		gm, p := kit.G, kit.P
 		kit.TextField(c, "group-name", &g.name, "群聊名称").Placeholder("群聊名称").Disabled(g.busy).FillWidth()
@@ -44,7 +43,7 @@ func (a *app) wbGroupDialog(c *ui.Context, kit *winshell.Kit) {
 			kit.Button(c, "group-create", label, true, g.busy || strings.TrimSpace(g.name) == "" || count < 2 || count > 10, a.createGroup)
 		})
 	})
-	if was && !g.open {
+	if !g.open && (g.cancel != nil || g.busy) {
 		if g.cancel != nil {
 			g.cancel()
 			g.cancel = nil

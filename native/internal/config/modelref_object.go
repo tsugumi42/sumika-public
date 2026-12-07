@@ -83,22 +83,13 @@ func normalizeModelRefObjects(b []byte) ([]byte, error) {
 	for _, p := range []struct {
 		section, key string
 		list         bool
-	}{{"defaults", "backgroundModel", false}, {"defaults", "fallbackModels", true}, {"subagents", "model", false}, {"vision", "model", false}} {
+	}{{"defaults", "backgroundModel", false}, {"defaults", "fallbackModels", true}, {"vision", "model", false}} {
 		if s := sub(raw, p.section); s != nil {
 			if v, ok := s[p.key]; ok {
 				if p.list {
 					s[p.key] = fixList(p.section+"."+p.key, v)
 				} else {
 					s[p.key] = fix(p.section+"."+p.key, v)
-				}
-			}
-		}
-	}
-	if agent := sub(raw, "agent"); agent != nil {
-		for _, name := range []string{"advisor", "verify"} {
-			if s := sub(agent, name); s != nil {
-				if v, ok := s["model"]; ok {
-					s["model"] = fix("agent."+name+".model", v)
 				}
 			}
 		}

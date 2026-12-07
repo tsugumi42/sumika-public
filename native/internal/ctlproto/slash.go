@@ -10,9 +10,6 @@ package ctlproto
 const (
 	CmdGoal = "goal"
 	CmdLoop = "loop"
-	// CmdTrust 是 /trust：项目说明（AGENTS.md 等）拒绝过的，想改主意就让她下一次重新问（不带子命令，只认 --character）。
-	// 不当场替主人信任：信任只能是主人在审批卡上点的。
-	CmdTrust = "trust"
 )
 
 // GoalSubs、LoopSubs 是两条命令认的子命令（服务端校验用，别处不要另写一份）

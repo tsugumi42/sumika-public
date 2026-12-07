@@ -14,18 +14,19 @@ import (
 	"sumika-native/internal/config"
 	"sumika-native/internal/jsjson"
 	"sumika-native/internal/kernel"
-	"sumika-native/internal/llm"
-	"sumika-native/internal/llm/chat"
 	"sumika-native/internal/tools"
 	"sumika-native/internal/turnbudget"
 )
 
 func batchCall(id, name, path string) Call {
-	return Call{ID: id, Name: name, Args: jsjson.Value{Kind: jsjson.Object, Obj: map[string]jsjson.Value{"path": {Kind: jsjson.String, Str: path}, "purpose": {Kind: jsjson.String, Str: "fixture"}, "content": {Kind: jsjson.String, Str: "fiction"}}}}
+	if name == "clipboard" {
+		return Call{ID: id, Name: name, Args: jsjson.Value{Kind: jsjson.Object, Obj: map[string]jsjson.Value{"action": {Kind: jsjson.String, Str: "read"}, "path": {Kind: jsjson.String, Str: path}}}}
+	}
+	return Call{ID: id, Name: name, Args: jsjson.Value{Kind: jsjson.Object, Obj: map[string]jsjson.Value{"target": {Kind: jsjson.String, Str: path}, "path": {Kind: jsjson.String, Str: path}}}}
 }
 func batchRun(ctx context.Context, h *harness, cfg Config, calls ...Call) ([]Msg, error) {
-	decls := []tools.Declaration{{Name: "read"}, {Name: "write"}, {Name: "ls"}, {Name: "external_write"}}
-	return runTools(ctx, cfg, Workspace{CWD: h.wd}, "fixture-context", h.st, h.hub.plugins, Msg{Calls: calls}, "toolUse", h.c.CharacterID, "console:"+h.c.CharacterID, audience.Console("console:"+h.c.CharacterID), decls, nil, "fixture-run", &repeatGuard{}, nil)
+	decls := []tools.Declaration{{Name: "clipboard"}, {Name: "open"}, {Name: "notify"}, {Name: "external_write"}}
+	return runTools(ctx, cfg, "fixture-context", h.st, h.hub.plugins, Msg{Calls: calls}, "toolUse", h.c.CharacterID, "console:"+h.c.CharacterID, audience.Console("console:"+h.c.CharacterID), decls, nil, "fixture-run", &repeatGuard{}, nil)
 }
 
 // barrierLimit 是等屏障、等回合收尾的兜底时限，只防真卡住：卡住的怎么等都到不了，改坏了照样红，只是红得慢。
@@ -69,7 +70,7 @@ func TestBoundedMixedToolBatch(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		msgs, err := batchRun(context.Background(), h, cfg, batchCall("a", "read", "a"), batchCall("b", "read", "b"), batchCall("c", "read", "c"), batchCall("w", "write", "w"), batchCall("d", "read", "d"))
+		msgs, err := batchRun(context.Background(), h, cfg, batchCall("a", "clipboard", "a"), batchCall("b", "clipboard", "b"), batchCall("c", "clipboard", "c"), batchCall("w", "open", "w"), batchCall("d", "clipboard", "d"))
 		done <- result{msgs, err}
 	}()
 	first, second := receive(t, started), receive(t, started)
@@ -146,7 +147,7 @@ func TestToolBusinessErrorPreservesBatch(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		msgs, err := batchRun(context.Background(), h, cfg, batchCall("bad", "read", "bad"), batchCall("peer", "read", "peer"), batchCall("next", "read", "next"))
+		msgs, err := batchRun(context.Background(), h, cfg, batchCall("bad", "clipboard", "bad"), batchCall("peer", "clipboard", "peer"), batchCall("next", "clipboard", "next"))
 		done <- result{msgs, err}
 	}()
 	got := receive(t, done)
@@ -165,9 +166,9 @@ func TestTimedOutToolKeepsSlot(t *testing.T) {
 	var writes atomic.Int32
 	cfg.ToolTimeout = func(string, time.Duration) time.Duration { return 20 * time.Millisecond }
 	cfg.ExecTool = func(_ context.Context, _, name string, _ jsjson.Value) (tools.Result, error) {
-		if name == "write" {
+		if name == "open" {
 			writes.Add(1)
-			return tools.Result{Text: "wrote"}, nil
+			return tools.Result{Text: "opened"}, nil
 		}
 		close(entered)
 		<-release
@@ -181,7 +182,7 @@ func TestTimedOutToolKeepsSlot(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := batchRun(context.Background(), h, cfg, batchCall("slow", "read", "a"), batchCall("write", "write", "b"))
+		_, err := batchRun(context.Background(), h, cfg, batchCall("slow", "clipboard", "a"), batchCall("write", "open", "b"))
 		done <- err
 	}()
 	receive(t, entered)
@@ -204,56 +205,40 @@ func TestTimedOutToolKeepsSlot(t *testing.T) {
 	t.Log("timeout_visible_before_exit=true slot_held=1 writes_after_timeout=0 drained_after_release=true")
 }
 
-func TestApprovalCancelAndBindingChange(t *testing.T) {
+func TestApprovalCancelAndSceneGate(t *testing.T) {
 	t.Parallel()
-	for _, change := range []string{"cancel", "binding"} {
-		t.Run(change, func(t *testing.T) {
-			h := newHarnessOpts(t, harnessOpts{mode: "manual"})
-			cfg := h.hub.Cfg
-			cfg.Budget = nil
-			var writes atomic.Int32
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			cfg.ExecTool = func(_ context.Context, _, name string, _ jsjson.Value) (tools.Result, error) {
-				if name == "write" {
-					writes.Add(1)
-				}
-				return tools.Result{Text: "read evidence"}, nil
+	t.Run("cancel", func(t *testing.T) {
+		h := newHarnessOpts(t, harnessOpts{mode: "manual"})
+		cfg := h.hub.Cfg
+		cfg.Budget = nil
+		var writes atomic.Int32
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		cfg.ExecTool = func(_ context.Context, _, name string, _ jsjson.Value) (tools.Result, error) {
+			if name == "open" {
+				writes.Add(1)
 			}
-			readerDone := make(chan struct{}, 1)
-			cfg.OnToolFinalized = func(_ context.Context, in kernel.Invocation, _ tools.Result) error {
-				if in.ProviderCallID == "read" {
-					readerDone <- struct{}{}
-				}
-				return nil
+			return tools.Result{Text: "read evidence"}, nil
+		}
+		readerDone := make(chan struct{}, 1)
+		cfg.OnToolFinalized = func(_ context.Context, in kernel.Invocation, _ tools.Result) error {
+			if in.ProviderCallID == "read" {
+				readerDone <- struct{}{}
 			}
-			var valid atomic.Bool
-			valid.Store(true)
-			secondTool := "write"
-			if change == "binding" {
-				secondTool = "external_write"
-				cfg.Resolver = resolverFunc(func(ctx context.Context, c ToolCall) (PreparedCall, error) {
-					return PreparedCall{Name: c.Name, Args: c.Args, Valid: valid.Load, Execute: func(ctx context.Context) (tools.Result, error) { return cfg.ExecTool(ctx, h.wd, "write", c.Args) }}, nil
-				})
-			}
-			h.approvals.OnRequest = append(h.approvals.OnRequest, func(req approval.Request) {
-				receive(t, readerDone)
-				if change == "cancel" {
-					cancel()
-				} else {
-					valid.Store(false)
-					h.approvals.Decide(req.ID, "once", "")
-				}
-			})
-			msgs, err := batchRun(ctx, h, cfg, batchCall("read", "read", "a"), batchCall("write", secondTool, "b"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if writes.Load() != 0 || msgs[0].Text != "read evidence" || msgs[1].Text == "" {
-				t.Fatalf("approval race writes=%d msgs=%+v", writes.Load(), msgs)
-			}
+			return nil
+		}
+		h.approvals.OnRequest = append(h.approvals.OnRequest, func(req approval.Request) {
+			receive(t, readerDone)
+			cancel()
 		})
-	}
+		msgs, err := batchRun(ctx, h, cfg, batchCall("read", "clipboard", "a"), batchCall("write", "open", "b"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if writes.Load() != 0 || msgs[0].Text != "read evidence" || msgs[1].Text == "" {
+			t.Fatalf("approval race writes=%d msgs=%+v", writes.Load(), msgs)
+		}
+	})
 	for _, scene := range []struct {
 		channel, scene, conv string
 		allow                bool
@@ -267,7 +252,7 @@ func TestApprovalCancelAndBindingChange(t *testing.T) {
 				return tools.Result{}, nil
 			}
 			full := audience.Audience{Channel: scene.channel, Scene: scene.scene, Conversation: scene.conv, PrivateOK: true}
-			_, imm, err := prepareCall(context.Background(), cfg, Workspace{CWD: h.wd}, "ctx", h.hub.plugins, batchCall("fake-owner", "write", "b"), "", h.c.CharacterID, scene.conv, "run", full, []tools.Declaration{{Name: "write"}}, nil, kernel.Invocation{ToolID: "host-id"}, nil)
+			_, imm, err := prepareCall(context.Background(), cfg, "ctx", h.hub.plugins, batchCall("fake-owner", "open", "b"), "", h.c.CharacterID, scene.conv, "run", full, []tools.Declaration{{Name: "open"}}, nil, kernel.Invocation{ToolID: "host-id"}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -278,21 +263,15 @@ func TestApprovalCancelAndBindingChange(t *testing.T) {
 	}
 }
 
-type resolverFunc func(context.Context, ToolCall) (PreparedCall, error)
-
-func (f resolverFunc) Prepare(ctx context.Context, c ToolCall) (PreparedCall, error) {
-	return f(ctx, c)
-}
-
 func TestBudgetExhaustionSettlesPartial(t *testing.T) {
 	t.Parallel()
 	for _, dimension := range []string{"requests", "tools", "tokens", "output", "deadline"} {
 		t.Run(dimension, func(t *testing.T) {
 			t.Parallel()
 			var expired atomic.Bool
-			calls := `{"toolCalls":[{"id":"first","name":"write","args":["{\"path\":\"a\",\"content\":\"fixture\",\"purpose\":\"fixture\"}"]}],` + usage + `}`
+			calls := `{"toolCalls":[{"id":"first","name":"open","args":["{\"target\":\"a\"}"]}],` + usage + `}`
 			if dimension == "tools" {
-				calls = `{"toolCalls":[{"id":"first","name":"write","args":["{\"path\":\"a\",\"content\":\"fixture\",\"purpose\":\"fixture\"}"]},{"id":"second","name":"write","args":["{\"path\":\"b\",\"content\":\"fixture\",\"purpose\":\"fixture\"}"]}],` + usage + `}`
+				calls = `{"toolCalls":[{"id":"first","name":"open","args":["{\"target\":\"a\"}"]},{"id":"second","name":"open","args":["{\"target\":\"b\"}"]}],` + usage + `}`
 			}
 			h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + calls + `,` + textReply + `]`, mutate: func(c *Config) {
 				b := config.DefaultBudget()
@@ -400,7 +379,7 @@ func TestToolGlobalCapacity(t *testing.T) {
 			return tools.Result{Text: "fixture"}, nil
 		}
 		go func() {
-			_, err := batchRun(context.Background(), h, cfg, batchCall("a", "read", "a"), batchCall("b", "read", "b"), batchCall("c", "read", "c"), batchCall("d", "read", "d"), batchCall("e", "read", "e"))
+			_, err := batchRun(context.Background(), h, cfg, batchCall("a", "clipboard", "a"), batchCall("b", "clipboard", "b"), batchCall("c", "clipboard", "c"), batchCall("d", "clipboard", "d"), batchCall("e", "clipboard", "e"))
 			done <- err
 		}()
 	}
@@ -427,45 +406,4 @@ func TestToolGlobalCapacity(t *testing.T) {
 		t.Fatalf("global exceeded/leaked: %d/%d", peak.Load(), len(scheduler.global))
 	}
 	t.Log("global_peak=8 per_run_limit=4 admitted_tools=15 leaked_slots=0")
-}
-
-func TestInternalModelRevocation(t *testing.T) {
-	t.Parallel()
-	denied := errors.New("made-delegation-revoked")
-	authorized := true
-	h := newHarnessOpts(t, harnessOpts{replies: `[` + textReply + `,` + textReply + `]`, mutate: func(c *Config) {
-		c.InternalAuthorize = func(context.Context, kernel.Invocation, string) error {
-			if !authorized {
-				return denied
-			}
-			return nil
-		}
-	}})
-	cfg := h.hub.Cfg
-	in := kernel.Invocation{Scope: kernel.Scope{CharacterID: h.c.CharacterID, Conversation: "internal:revocation-fixture"}, RootID: "revocation-root", RunID: "child-run", ParentRunID: "parent-run", StepID: "step-before", AttemptID: "attempt-before", Kind: kernel.KindChild}
-	limits := cfg.BudgetConfig.Limits(time.Now())
-	if err := AdmitBudgetRoot(t.Context(), cfg.Budget, in, limits); err != nil {
-		t.Fatal(err)
-	}
-	child := &internalLimits{limits: limits}
-	req := chat.Request{Model: cfg.Models[h.c.CharacterID], Style: chat.StyleBackground,
-		Messages: []chat.Message{{Role: chat.RoleUser, Blocks: []chat.Block{chat.Text("编造的独立任务")}}}}
-	if _, err := child.stream(t.Context(), cfg, in, req, func(llm.Event) {}); err != nil {
-		t.Fatal(err)
-	}
-	authorized = false
-	in.StepID, in.AttemptID = "step-after", "attempt-after"
-	if _, err := child.stream(t.Context(), cfg, in, req, func(llm.Event) {}); !errors.Is(err, denied) {
-		t.Fatalf("撤权后子模型未拒绝：%v", err)
-	}
-	snapshot, err := cfg.Budget.Snapshot(t.Context(), in.RootID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.mu.Lock()
-	requests := len(h.bodies)
-	h.mu.Unlock()
-	if requests != 1 || snapshot.Requests != 1 {
-		t.Fatalf("撤权后仍出网或新增预算占用 requests=%d budget=%+v", requests, snapshot)
-	}
 }

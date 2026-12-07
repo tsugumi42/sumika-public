@@ -218,7 +218,7 @@ func (h settingHost) Ask(ctx context.Context, in kernel.Invocation, who settingt
 		Why: "只改这一项，写入前会再核一次版本", Notes: c.Notes, Options: []string{"once", "deny"},
 		CreatedAt: now.UnixMilli(), ExpiresAt: c.ExpiresAt.UnixMilli(),
 	}
-	d := a.approvals.Ask(ctx, req, nil)
+	d := a.approvals.Ask(ctx, req)
 	return settingtool.Decision{Approved: d.Kind == "approved", Kind: d.Kind, Reason: d.Reason}, nil
 }
 

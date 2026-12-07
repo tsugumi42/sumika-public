@@ -1,5 +1,5 @@
 # Sumika 配置。复制成 sumika.yml 再改；没有 sumika.yml 时全部用这里的默认值。
-# 默认值以 native/internal/config 为准（check:docs 不再对账，见待办"示例配置和 Go 的默认值对账"）；Go 专用的 projectContext 照 native/internal/config/。
+# 默认值以 native/internal/config 为准（check:docs 不再对账，见待办"示例配置和 Go 的默认值对账"）。
 
 console:
   host: 127.0.0.1   # 只能是本机地址（127.0.0.0/8、::1、localhost）；改成别的地址后台会拒绝启动（ADR-106，没有令牌前不开放到局域网 / 公网）
@@ -22,7 +22,7 @@ magpie:
 #     compat: { cacheKey: false }      # 兼容开关，按服务商单独开
 # defaultProvider: magpie              # 裸模型引用归哪个服务商；不写 = magpie
 # 模型引用（下面各处的 model / background / topic / fallbackModels、defaults.backgroundModel、defaults.fallbackModels、
-# agent.advisor.model、agent.verify.model、subagents.model、vision.model 都一样）：写 服务商ID/模型ID，按第一个斜杠切；
+# vision.model 都一样）：写 服务商ID/模型ID，按第一个斜杠切；
 # 不带已声明服务商前缀的裸字符串整串当模型 ID、归 defaultProvider（Magpie 自己的 group/auto-xxx 就是这样）；
 # 也可以写对象 { provider: 服务商ID, model: 模型ID }，读进来等价于字符串；老配置不用改，也不会被自动改写。
 # 现在只有 magpie 接了连接和模型列表，别的服务商的引用会在发请求时明确报"还没有可用的连接"，不会落到 magpie
@@ -38,7 +38,6 @@ characters: {}
 #    topic: <Magpie 里的模型名>
 #    background: <Magpie 里的后台模型名>  # 不写用 defaults.backgroundModel；发送前守卫确认也用它
 #    fallbackModels: []    # 省略或 null 继承 defaults；明确写 [] 禁用；角色对话与后台共用
-#    groupReminder: true   # 群聊每一轮这一批消息后面追加一条提醒（prompts/reminder-group.md，ADR-121）；不写就是关。开着 / 关着要和群聊注入测试考的时候一致，改了要重考
 #    aliases: []           # 主人填写的叫名表；空 = 不启用叫名。至少两字，短英文数字（如 DS）按词边界匹配
 
 defaults:
@@ -268,7 +267,6 @@ proactive:
 notifications:
   goal: true               # 目标达成，或暂停了要你看一眼
   loop: true               # 定期任务有内容要看或出错（每个任务自己的通知档仍有效）
-  approval: true           # 有操作等你批准
   question: true           # 她有问题想问你
   reminder: true           # 提醒到点
 
@@ -288,48 +286,9 @@ plugins:
   # sessions:
   #   "qq:group:12345": {repeater: true, poke: true}
   #   "qq:private:23456:34567": {poke: false}
-  # 每个插件一节 plugins.<id>（规格-插件两层）。Go 内置插件读两样：enabled（开关，没写就用插件自己的默认，清单里的默认开关）
-  # 和清单 Settings 声明的设置字段（plugins.<id>.<字段>，设置页的表单画法还没接，先改这个文件）；开关由宿主 Reconcile 接收，不用重启整个后台。插件 id 不能叫 sessions。
-  # 下面 example-echo、life-tools、link-reader 这几段是 Bun 后台（server/plugins/<id>/）的写法；ADR-359 起 Bun 后台冻结，Go 不认这些键里 Bun 专有的部分，只留作参考。
+  # 每个插件一节 plugins.<id>。Go 内置插件读两样：enabled（开关，没写就用插件自己的默认，清单里的默认开关）
+  # 和清单 Settings 声明的设置字段（plugins.<id>.<字段>）；开关由宿主 Reconcile 接收，不用重启整个后台。插件 id 不能叫 sessions。
   # 数据目录里 plugins/ 下她自己写的插件不会被装载。
-  # example-echo:                  # 示例插件，默认关
-  #   enabled: true
-  #   settings: {note: "每轮往参考信息末尾加的一行备注"}
-  # life-tools:                    # 生活工具（日历 calendar、天气 weather、汇率 exchange_rate），默认开；设置键名照 Go 的 location、calendar、freeApi
-  #   settings:
-  #     location:                  # 主人的所在地（不写 = 没设，不传地点时 weather 回"不知道在哪"）；Bun 后台读不到顶层的 location，要在这里再写一遍
-  #       name: 某区，某市，中国    #   规范显示名
-  #       city: 某市               #   群场合只说到这一级
-  #       region: 某省
-  #       country: 中国
-  #       countryCode: CN          #   两位大写；省略时国家写中国或时区是 Asia/Shanghai 按 CN
-  #       latitude: 31.26
-  #       longitude: 121.48
-  #       cityLatitude: 31.23      #   城市本身的坐标；没有就当群里不知道所在地
-  #       cityLongitude: 121.47
-  #       timezone: Asia/Shanghai
-  #     calendar: {holidayUrl: "https://example.com/{year}.json"}   # 法定假日数据地址（{year} 换成年份）；不写走注册表（jsDelivr → raw → timor.tech）
-  #     freeApi:                   # 免费接口注册表（同 Go 的 freeApi）；统计和次数只放内存，重启和热换后清零
-  #       networkRegion: cn        #   cn / global：节假日、汇率这类看网络线路的类别用
-  #       probe: {enabled: true, intervalHours: 12}
-  #       limits:                  #   每人每天 / 每群每小时（0 = 不限）；主人本人不计
-  #         weather: {perActorDaily: 20, perConversationHourly: 15}
-  #         exchangeRate: {perActorDaily: 20, perConversationHourly: 15}
-  #         calendar: {perActorDaily: 0, perConversationHourly: 0}
-  #       providers: {open-meteo: {dailyCap: 5000, perMinute: 300}}   # 覆盖注册表里某家的上限
-  #     endpoints: {open-meteo: "https://my-mirror.example/v1/forecast"}   # 把某个提供方换成自建镜像（Bun 新增；联网仍走出网检查）
-  # link-reader:                   # 链接读取（规格-Bun后台第5批 5.2），默认开：主人在本地私聊发的链接，她后台取来，下一轮参考信息里附 40 字摘要，细看用 read_link_detail。
-  #   settings:                    #   需要 Go 后台建好链接表（平台库迁移 chat/0004、0005，trace 库 0006），缺表时这个插件装不上；取数走宿主的出网检查和代理环境变量
-  #     context: {enabled: true}   #   总开关（同 Go 的 linkReader.context.enabled）；关了不取数、不拼参考信息、read_link_detail 回"没开"
-  #     maxLinks: 3                #   每条消息最多处理几个链接（1～10）
-  #     workers: 2                 #   同时取几条消息（1～4；改了要热换或重启）
-  #     queue: 256                 #   排着等的消息数上限，满了丢并记日志（1～4096；改了要热换或重启）
-  #     jobTimeoutSeconds: 45      #   一条消息的所有链接最多取多久（1～300）
-  #     waitSeconds: 2             #   拼参考信息时最多等还在取的多久（0～2.5；宿主给参考信息钩子 3 秒）
-  #     ttlHours: 24               #   共享缓存有效小时数（1～87600；改了要热换或重启）
-  #     requestTimeoutSeconds: 10  #   单个请求超时（1～30；改了要热换或重启）
-  #     recentNotes: 20            #   拼参考信息时看最近多少条带链接的消息（1～100）
-  #     noteAgeHours: 24           #   多久以前的消息不再补（0.1～8760）
 
 # 不接话名单（ADR-116）：主人确认后自己填，默认空；按平台号认，不按昵称。原文仍可作上下文
 reply:
@@ -358,44 +317,6 @@ expression:
   sweepSeconds: 60
   reviewHours: 3      # 每隔几小时把候选交给 AI 审一批，过了的进"等审核"（ADR-097）；0 = 不自动审
   reviewBatches: 10   # 自动审一次最多几批（一批 10 条）
-
-tools:
-  # workdir: D:\Work   # 读写文件、跑命令的默认工作目录；不写就是用户目录
-  approvalMinutes: 10
-  approvalMode: manual   # manual 每次问 / auto 低风险自动放行 / yolo 全部放行（极危险的仍然问，ADR-021）；设置里改了当场生效，输入框能按会话单独切
-  autoApproveDirs: []    # 自动模式下写文件也能直接放行的目录（工作目录本身总是算在内）
-  lineEnding: auto      # write 新建文件的换行兜底：auto 跟系统（Windows CRLF、别处 LF）/ lf / crlf；已有文件、.editorconfig、Git 检出规则排在它前面，设置里改了当场生效
-  checkpoints:
-    enabled: true  # write/edit/PowerShell 执行前留本地检查点；仅主人主窗口私聊能单次审批回退
-  # find 在范围大（驱动器根、用户目录，或工作目录之外又不在 git 仓库里）时用 Everything 的命令行 es.exe 加速，用不了就静默退回 fd（规格-Bun本地工具补齐）。
-  # 只有 Bun 后台读这一段，Go 后台不认；起点照旧过审批，结果里受保护目录和起点之外的会被丢掉。
-  everything:
-    enabled: true     # false = find 一律用 fd
-    path: ""          # es.exe 的路径；不写就自动找（PATH，再看 Program Files\Everything、D:\Programs\Everything）。写了但文件不存在 = 不用，不悄悄换成别的 es
-    timeoutMs: 3000   # es 最多等多久（100～60000），到点杀掉、退回 fd
-
-# 本地私聊由哪个后台管（规格-本地私聊切到Bun）。只在启动时读，改了要重启 sumika.exe。QQ 始终由 Go 管。
-backend:
-  local: go    # go（默认）：Go 管本地私聊、本地群聊、悄悄话、提醒；bun：sumika.exe 拉起 Bun 子进程管这些，Go 只读 local.db。退回就改回 go 再重启，数据不迁移
-  bun: ""      # Bun 的路径；不写就自动找（PATH 里的 bun，再看 %USERPROFILE%\.bun\bin\bun.exe）。只在 local: bun 时用
-  server: ""   # server/ 目录；不写就用资源根下的 server/。只在 local: bun 时用
-
-# 用户钩子（规格-用户钩子）：工具改完文件后跑 gofmt、回合要结束时跑 go vet 之类，把结果告诉她。
-# 钩子本身写在数据目录的 config/hooks.json（全局）和工作区的 .sumika/hooks.json（项目级，工作区要在下面 projectContext 的可信目录里才跑），
-# 格式和 Claude Code 的 hooks 一样，只认 PostToolUse、Stop；没写文件时什么也不跑。只在本地私聊、本地群聊生效，QQ 不跑。这里只放参数。
-hooks:
-  enabled: true
-  timeoutSeconds: 60     # 命令没写 timeout 时的时限，1～600
-  maxOutputBytes: 8192   # 每条命令的输出最多给她多少字节
-  maxParallel: 4         # 同时跑几条
-  stopMaxContinues: 3    # 结束前钩子没通过时，一轮最多让她接着修几次；0 只跑不续
-
-# Go 后台的项目说明（AGENTS.md 等）；默认开着，但不信任的目录一个都不读：本地聊天里发现说明文件时问一次，答“记住”就不再问（设置 · 工具与审批里能撤）。
-# trustedRoots 是手写预先信任的目录，须为本机存在的绝对真实路径，可以不写。
-projectContext:
-  enabled: true
-  trustedRoots: []
-  userContext: false  # 用户说明根单独启用；受保护路径目前仍按审批未通过处理
 
 # 备份（ADR-069，规格-数据目录与备份第十节）：库、角色卡、配置、草稿、回放样本；放在 dir 下，一份一个文件夹（带 manifest.json）。
 # 每天自动备份启动 2 分钟后、之后每小时看一次：最近 20 小时没有校验通过的每天备份、并且没有角色在回复，就做一份；
@@ -445,23 +366,6 @@ agent:
     stopGraceMs: 5000             # 已派发工具的宽限期；0 为立即取消，须小于 drainTimeoutMs
     snapshotIntervalMs: 50        # 累计草稿唤醒间隔，终态立即通知
     recoverInputs: hold          # 重启不自动续跑或补发
-  # 独立审阅只用于显式工作；关闭时普通聊天不增加模型请求。开启须先接齐 K1/K2/K3 端口。
-  advisor:
-    enabled: false
-    model: ""              # 开启时必填当前模型列表里的路由，不自动换贵模型
-    mode: checkpoint
-    maxActive: 2            # 全局最多 2，同根同时 1；另合并一份未开始检查点
-    timeoutMs: 30000        # 包括等槽，仍受原根 deadline 限制
-    maxInputTokens: 12000   # 包含固定提示；UTF-8 字节保守计数，整组装入
-    maxOutputTokens: 1024
-    maxFindings: 4          # blocker 也计入
-    maxReviewsPerRoot: 3
-  verify:
-    enabled: false
-    model: ""
-    timeoutMs: 30000
-    maxOutputTokens: 2048
-    maxContinuations: 1     # 停止/失权/预算不足不续；证据未变不重复核验
   maxLive: 8          # 同时保留的对话实例上限
   idleMinutes: 45     # 闲置多久释放（ADR-109：跟缓存寿命对齐，释放后缓存从头算）
   recentMessages: 30  # 重建上下文时至少带最近多少条聊天消息、最多不到两倍：起点锚定在这个数的整数倍上，攒够才整体往后跳，重建前后缓存前缀接得上（通知、她没说出口的不算数，也不进历史）。本地私聊和主人 QQ 私聊不看这个值，从上下文起点读（新话题分隔或会话第一条）
@@ -535,24 +439,12 @@ qq:
     ffprobe: ""             # 视频时长和宽高：先找配置路径，再找 PATH
   forward:
     fetch: true              # 收到的合并转发自动取回（含陌生人），只读查询；她的上下文仍只写占位
-  remoteApproval:            # 主人 QQ 私聊审批（规格-主人QQ私聊审批）；QQ 账号被盗就能执行，默认关；群里不开放
-    enabled: false           # 打开后：本地审批主人离开时发到私聊、回复“同意”就批；主人私聊发起的这一轮能申请执行和写文件
-    awayAfterSeconds: 60     # 本地审批等多少秒、主人又不在才发 QQ（0～600，0 是一出单就发）
   # qqDir、qqDataDir、protocolDir、protocolLogDir：Go 版不读这四项（尚未生效），不用写；旧版“启动时自己找、找到了写回”的做法已经没有
   backfill:
     enabled: true            # 重连后补录空档，只存历史、不触发回复
     groups: true             # 白名单群和私聊一起补（ADR-239）；起点取 qq_sync 水位减 60 秒
 
-# 内核生态来源（均默认关；启用还须宿主身份、来源授权和审批端口）
-skills:
-  enabled: false
-  indexBytes: 8192
-  pageItems: 20
-  readBytes: 32768
-  fileMaxBytes: 1048576
-  contextMaxBytes: 131072
-  scanTimeoutMs: 5000
-  roots: []                  # 宿主绑定稳定 id、path、scope；不自动加载候选产物
+# 联网搜索与百科（默认关；仅所有者本地私聊可用）
 web:
   enabled: false
   search_provider: auto      # auto：按下面的 searchOrder 选第一个可用的（有 key 且没用完；searxng 要配地址；duckduckgo 免 key）；也可直接写其中一家
@@ -581,16 +473,4 @@ web:
     url: ""                  # 自己的 SearXNG 实例地址（实例要启用 json 格式）；不填就不用 searxng
   timezone: Asia/Shanghai
   # dailySearch、dailyFetch、monthlyMicroCredits：本地额度，可选；不写就不限（搜索服务能查到余额时按服务商的真实余额），写了照办，0 表示禁止
-subagents:
-  enabled: false
-  model: ""                  # 必须显式选模型，不隐式使用更贵的模型
-  maxDepth: 1
-  maxActivePerRoot: 4
-  maxActiveGlobal: 8
-  maxActivePerRequester: 2
-  researchTimeoutMs: 120000
-  localTimeoutMs: 900000
-  softRequestBudget: 200      # 一个子代理请求到这个次数时给它一句收尾提示，到 1.5 倍强停（照 omp 的 task.softRequestBudget）；0 = 不设
-  createTimeoutMs: 5000
-  resultTimeoutMs: 5000
 # MCP 另读 config/mcp.json：可以直接贴 Claude Desktop、Claude Code 的 mcpServers 片段（总开关、服务开关、include 不写就是开、全部工具；写了 false 或名单照旧生效）。

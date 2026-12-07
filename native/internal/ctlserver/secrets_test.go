@@ -109,7 +109,7 @@ func TestSecretsRejectsBadShapes(t *testing.T) {
 		"unlock 没有输入":           {Cmd: "secrets", Args: []string{"unlock"}},
 		"unlock 输入是空的":          {Cmd: "secrets", Args: []string{"unlock"}, Secrets: &ctlproto.SecretsArgs{Secret: ""}},
 		"别的命令带值字段":              {Cmd: "backup", Args: []string{"list"}, Secrets: value},
-		"别的命令带恢复码标记":            {Cmd: "mcp", Args: []string{"status"}, Secrets: &ctlproto.SecretsArgs{Recovery: true}},
+		"别的命令带恢复码标记":            {Cmd: "backup", Args: []string{"list"}, Secrets: &ctlproto.SecretsArgs{Recovery: true}},
 		"顶层字段形状不认识（多余参数进 Args）": {Cmd: "secrets", Args: []string{"unlock", "--recovery"}},
 	} {
 		f := &secretsFake{}

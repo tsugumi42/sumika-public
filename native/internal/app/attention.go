@@ -11,7 +11,6 @@ import (
 	"sumika-native/internal/approval"
 	"sumika-native/internal/audience"
 	"sumika-native/internal/config"
-	"sumika-native/internal/kernel"
 )
 
 // Attention 的种类
@@ -73,25 +72,7 @@ func (a *App) attendApproval(r approval.Request) {
 	a.attend(AttentionApproval, conv, "有一项操作等你批准", title)
 }
 
-// cardConversation 是这张审批卡该显示在哪个会话。子任务跑在自己的内部会话里，主人没有那个窗口：
-// 卡片放回派它的会话，不然它的每一步都没人看得到，只能等到过期。身份和授权照旧按子任务自己的算。
 func (a *App) cardConversation(r approval.Request) string {
-	if a.ecosystem == nil || a.ecosystem.Tasks == nil {
-		return r.Conversation
-	}
-	return cardConversationOf(a.ecosystem.Tasks.Owner, r)
-}
-
-// cardConversationOf 是上面的判断本身：只认 internal: 开头、而且确实有这个正在跑的子任务的；
-// 找不到派它的会话就原样不动（卡片留在内部会话里，主人看不到，等过期，不会跑到别的窗口去）。
-func cardConversationOf(owner func(taskID string) (kernel.Scope, bool), r approval.Request) string {
-	id, ok := strings.CutPrefix(r.Conversation, "internal:")
-	if !ok {
-		return r.Conversation
-	}
-	if s, ok := owner(id); ok && s.Conversation != "" {
-		return s.Conversation
-	}
 	return r.Conversation
 }
 
@@ -114,7 +95,7 @@ func attentionKindOn(n config.Notifications, kind string) bool {
 	case kind == AttentionLoop:
 		return n.Loop
 	case kind == AttentionApproval:
-		return n.Approval
+		return true
 	case kind == AttentionQuestion:
 		return n.Question
 	case kind == AttentionReminder, strings.HasPrefix(kind, AttentionReminder+":"):

@@ -53,13 +53,13 @@ func newLifeHarness(t *testing.T, dark bool) *lifeHarness {
 	t.Helper()
 	a := shellApp()
 	a.rail = 4
-	a.realTab = tabPlugins
+	a.realTab = tabMemory
 	f := &lifeFakeWriter{demoLocation: newDemoLocation()}
 	a.lifeSettings.writer = f
 	a.linkSettings.writer = &linkPageFake{demoLinkSettings: newDemoLinkSettings()}
 	h := &lifeHarness{a: a, q: make(chan func(), 64), f: f}
 	a.postFn = func(fn func()) { h.q <- fn }
-	h.tt = shellTester(a, 2048, 1030)
+	h.tt = shellTester(a, 2048, 2400)
 	if dark {
 		a.look.settings.Mode = "night"
 		h.tt.Frame()
@@ -92,9 +92,9 @@ func (h *lifeHarness) shot(t *testing.T, name string) {
 	if dir == "" {
 		return
 	}
-	head, ok := h.tt.Find("日历和天气")
+	head, ok := h.tt.Find("日历与天气")
 	if !ok {
-		t.Fatal("截图找不到“日历和天气”")
+		t.Fatal("截图找不到“日历与天气”")
 	}
 	img := h.tt.Image()
 	const scale = 1.25 // 屏幕 2560×1440、125%，逻辑 2048×1030
@@ -125,7 +125,7 @@ func (h *lifeHarness) search(t *testing.T, text string) {
 
 func TestLifeSettingsPickAndClear(t *testing.T) {
 	h := newLifeHarness(t, false)
-	for _, want := range []string{"日历和天气", "所在地", "没有设置"} {
+	for _, want := range []string{"日历与天气", "所在地", "没有设置"} {
 		if !h.tt.HasText(want) {
 			t.Fatalf("页面缺 %q：%q", want, h.tt.Texts())
 		}

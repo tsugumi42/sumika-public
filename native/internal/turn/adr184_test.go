@@ -289,7 +289,7 @@ func TestJunkStepOnlyDropsItself(t *testing.T) {
 	t.Run("说了一句又调工具最后乱码", func(t *testing.T) {
 		t.Parallel()
 		h := newHarnessOpts(t, harnessOpts{
-			replies: `[{"content":["我看看"],"toolCalls":[{"id":"r1","name":"ls","args":["{\"path\":\".\"}"]}],` + usage + `},{"content":["】【"],` + usage + `}]`,
+			replies: `[{"content":["我看看"],"toolCalls":[{"id":"r1","name":"clipboard","args":["{\"action\":\"read\"}"]}],` + usage + `},{"content":["】【"],` + usage + `}]`,
 			mutate: func(c *Config) {
 				c.ExecTool = func(context.Context, string, string, jsjson.Value) (tools.Result, error) {
 					return tools.Result{Text: "列好了"}, nil
@@ -566,7 +566,7 @@ func TestErroredChannelTurnDropped(t *testing.T) {
 func TestSaidSkipsSilentSteps(t *testing.T) {
 	t.Parallel()
 	h := newHarnessOpts(t, harnessOpts{
-		replies: `[{"toolCalls":[{"id":"r1","name":"ls","args":["{\"path\":\".\"}"]}],` + usage + `},{"content":["看完了"],` + usage + `}]`,
+		replies: `[{"toolCalls":[{"id":"r1","name":"clipboard","args":["{\"action\":\"read\"}"]}],` + usage + `},{"content":["看完了"],` + usage + `}]`,
 		mutate: func(c *Config) {
 			c.ExecTool = func(context.Context, string, string, jsjson.Value) (tools.Result, error) {
 				return tools.Result{Text: "列好了"}, nil

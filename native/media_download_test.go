@@ -134,7 +134,7 @@ func TestMediaDownloadCancelWhileRequestPending(t *testing.T) {
 	v := view("download-event", "human", "编造发送者", "", t0)
 	v.Ref.Conversation = api.ConversationKey{Platform: "qq", Scene: "group", Conversation: "qq:group:90002"}
 	ref := &api.VideoDownloadRef{Source: v.Ref, Index: 1}
-	segment := api.DisplaySegment{Kind: "video", Name: "编造附件.bin", Download: ref, Width: 240, Height: 120}
+	segment := api.DisplaySegment{Kind: "video", Name: "编造附件.bin", Download: ref, Size: 8192, Width: 240, Height: 120}
 	v.Segments = []api.DisplaySegment{{Kind: "text", Text: "编造说明"}, segment}
 	hold := make(chan struct{})
 	r := &transferTestReader{message: v, progress: api.VideoDownloadProgress{State: api.VideoAwaitingManual}, requestHold: hold}
@@ -142,12 +142,12 @@ func TestMediaDownloadCancelWhileRequestPending(t *testing.T) {
 	a.reader = r
 	t.Cleanup(a.downloads.reset)
 	a.msgs = []*msg{msgFromView(v.Ref.Conversation, v, charOf)}
-	tt := testerOf(900, 800, a.chatView)
-	pumpTransfer(t, a, q, tt, func() bool { return tt.HasText("点一下下载") })
+	tt := testerOf(900, 800, a.workbenchChat)
+	pumpTransfer(t, a, q, tt, func() bool { _, ok := tt.Find("下载视频"); return ok })
 	click(t, tt, "下载视频")
-	pumpTransfer(t, a, q, tt, func() bool { return tt.HasText("已下载 4.0 KB / 8.0 KB") })
-	click(t, tt, "取消视频下载")
-	pumpTransfer(t, a, q, tt, func() bool { return tt.HasText("已取消，点一下重新下载") })
+	pumpTransfer(t, a, q, tt, func() bool { return tt.HasText("4.0 KB / 8.0 KB") })
+	click(t, tt, "取消下载视频")
+	pumpTransfer(t, a, q, tt, func() bool { _, ok := tt.Find("下载视频"); return ok })
 	close(hold)
 	pumpTransfer(t, a, q, tt, func() bool {
 		for _, d := range a.downloads.items {
@@ -155,7 +155,7 @@ func TestMediaDownloadCancelWhileRequestPending(t *testing.T) {
 		}
 		return false
 	})
-	if !tt.HasText("已取消，点一下重新下载") {
+	if _, ok := tt.Find("下载视频"); !ok {
 		t.Fatalf("晚回来的下载请求把已取消盖掉了：%q", tt.Texts())
 	}
 	r.mu.Lock()
@@ -181,7 +181,7 @@ func TestMediaDownloadControlsAndCompletedFile(t *testing.T) {
 					ref.Forward = []string{"outer", "inner"}
 					ref.Node = 3
 				}
-				segment := api.DisplaySegment{Kind: kind, Name: "编造附件.bin", Download: ref, Width: 240, Height: 120}
+				segment := api.DisplaySegment{Kind: kind, Name: "编造附件.bin", Download: ref, Size: 8192, Width: 240, Height: 120}
 				v.Segments = []api.DisplaySegment{{Kind: "text", Text: "编造说明"}, segment}
 				r := &transferTestReader{message: v, progress: api.VideoDownloadProgress{State: api.VideoAwaitingManual}, cancelDelay: 50 * time.Millisecond}
 				a, q := imgApp(t, &imgNet{orig: map[string][2]int{"downloaded": {240, 120}}})
@@ -190,26 +190,28 @@ func TestMediaDownloadControlsAndCompletedFile(t *testing.T) {
 				t.Cleanup(a.stopForward)
 				m := msgFromView(v.Ref.Conversation, v, charOf)
 				a.msgs = []*msg{m}
-				draw := a.chatView
+				draw := a.workbenchChat
 				if nested {
 					nodes := make([]api.ForwardNode, 4)
 					nodes[3] = api.ForwardNode{UID: "invented", Name: "编造节点", Segments: v.Segments}
 					req := api.ForwardRequest{Source: v.Ref, ID: "inner", Via: []string{"outer"}}
 					r.forward = api.ForwardView{ID: "inner", State: "ready", Nodes: nodes}
 					node := forwardNodeMsg(req, nodes[3], 3)
-					layer := &forwardLayer{request: req, view: r.forward, msgs: []*msg{node}, rows: forwardRows([]*msg{node})}
+					layer := &forwardLayer{request: req, view: r.forward, msgs: []*msg{node}}
 					a.forward = forwardViewState{open: true, stack: []*forwardLayer{layer}}
-					draw = a.forwardWindow
+					draw = func(c *ui.Context) {
+						a.applyLook(c)
+						a.wbForwardBody(c, a.kit(c), layer)
+					}
 				}
 				tt := testerOf(900, 800, draw)
-				labelKind := "视频"
-				suffix := ""
-				if kind == "file" {
-					labelKind = "文件"
-					suffix = "：编造附件.bin"
+				download, cancelLabel, retryLabel := "下载", "取消下载", "重试下载"
+				progressWant, failWant := "50%", "编造失败原因"
+				if kind == "video" {
+					download, cancelLabel, retryLabel = "下载视频", "取消下载视频", "重试下载视频"
+					progressWant, failWant = "4.0 KB / 8.0 KB", "下载失败"
 				}
-				download := "下载" + labelKind + suffix
-				pumpTransfer(t, a, q, tt, func() bool { return tt.HasText("点一下下载") })
+				pumpTransfer(t, a, q, tt, func() bool { _, ok := tt.Find(download); return ok })
 				if kind == "file" {
 					name, ok := tt.Find("编造附件.bin")
 					if !ok || name.W < 100 {
@@ -217,15 +219,15 @@ func TestMediaDownloadControlsAndCompletedFile(t *testing.T) {
 					}
 				}
 				click(t, tt, download)
-				pumpTransfer(t, a, q, tt, func() bool { return tt.HasText("已下载 4.0 KB / 8.0 KB") && downloadsIdle(a) })
-				click(t, tt, "取消"+labelKind+"下载"+suffix)
-				pumpTransfer(t, a, q, tt, func() bool { return tt.HasText("已取消，点一下重新下载") && downloadsIdle(a) })
+				pumpTransfer(t, a, q, tt, func() bool { return tt.HasText(progressWant) && downloadsIdle(a) })
+				click(t, tt, cancelLabel)
+				pumpTransfer(t, a, q, tt, func() bool { _, ok := tt.Find(download); return ok && downloadsIdle(a) })
 				r.publish(api.VideoDownloadProgress{State: api.VideoDownloadFailed, Error: "编造失败原因"})
-				pumpTransfer(t, a, q, tt, func() bool { return tt.HasText("编造失败原因") })
-				click(t, tt, "重试下载"+labelKind+suffix)
-				pumpTransfer(t, a, q, tt, func() bool { return tt.HasText("已下载 4.0 KB / 8.0 KB") })
+				pumpTransfer(t, a, q, tt, func() bool { return tt.HasText(failWant) })
+				click(t, tt, retryLabel)
+				pumpTransfer(t, a, q, tt, func() bool { return tt.HasText(progressWant) })
 				r.publish(api.VideoDownloadProgress{State: api.VideoManualDownloading, Received: 4096})
-				pumpTransfer(t, a, q, tt, func() bool { return hasExact(tt, "已下载 4.0 KB") })
+				pumpTransfer(t, a, q, tt, func() bool { _, ok := tt.Find(cancelLabel); return ok })
 				r.mu.Lock()
 				completed := segment
 				completed.Media = &api.MediaRef{Source: v.Ref, Hash: "downloaded", Forward: ref.Forward}
@@ -242,7 +244,7 @@ func TestMediaDownloadControlsAndCompletedFile(t *testing.T) {
 				r.mu.Unlock()
 				final := "播放视频"
 				if kind == "file" {
-					final = "图片"
+					final = "打开"
 				}
 				pumpTransfer(t, a, q, tt, func() bool { _, ok := tt.Find(final); return ok })
 				r.mu.Lock()
@@ -265,9 +267,9 @@ func TestDownloadFailureAndRetiredSubscription(t *testing.T) {
 	a.reader = r
 	a.msgs = []*msg{msgFromView(v.Ref.Conversation, v, charOf)}
 	t.Cleanup(a.downloads.reset)
-	tt := testerOf(900, 600, a.chatView)
+	tt := testerOf(900, 600, a.workbenchChat)
 	pumpTransfer(t, a, q, tt, func() bool { return tt.HasText("点一下下载") })
-	click(t, tt, "下载文件：编造文件.bin")
+	click(t, tt, "下载")
 	pumpTransfer(t, a, q, tt, func() bool { return tt.HasText("已有两个手动媒体下载") })
 	a.switchTo("other")
 	r.mu.Lock()

@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"sumika-native/internal/ecosystem"
 )
 
 // 查百科（wiki_lookup）：萌娘百科、维基百科。和 web_search 一样走服务层：权限、额度、单飞、缓存、记账都共用。
@@ -105,7 +103,7 @@ func (s *Service) Wiki(ctx context.Context, a Access, q WikiRequest) (WikiResult
 		return WikiResult{}, err
 	}
 	defer done()
-	key := ecosystem.Digest([]any{a.grant.Key(), "wiki", q})
+	key := digest([]any{a.key, "wiki", q})
 	if v, ok := s.get(key); ok {
 		out := v.(WikiResult)
 		out.Cached = true
@@ -129,7 +127,7 @@ func (s *Service) wikiOnce(ctx context.Context, a Access, p WikiProvider, q Wiki
 	if err != nil {
 		return res.Result, err
 	}
-	if err := a.grant.Check(ctx, "web:search"); err != nil {
+	if err := a.checkCap(ctx, "web:search"); err != nil {
 		return WikiResult{}, err
 	}
 	res.Result.FetchedAt = time.Now()

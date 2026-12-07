@@ -9,15 +9,104 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"sumika-native/internal/config"
 	"sumika-native/internal/embed"
 	"sumika-native/internal/llm/llmtest"
 	"sumika-native/internal/remind"
 )
+
+type remoteEnv struct {
+	t    *testing.T
+	e    *testEnv
+	a    *App
+	conn *websocket.Conn
+	seen []remoteFrame
+}
+
+// remoteFrame 是假协议端收到的一条发送帧
+type remoteFrame struct {
+	Action string
+	Target string // 私聊对方或群号
+	Text   string
+	Raw    string
+}
+
+func parseSendFrame(raw string) (remoteFrame, bool) {
+	if !isSendAction(raw) {
+		return remoteFrame{}, false
+	}
+	var f struct {
+		Action string `json:"action"`
+		Params struct {
+			UserID  json.Number `json:"user_id"`
+			GroupID json.Number `json:"group_id"`
+			Message []struct {
+				Type string `json:"type"`
+				Data struct {
+					Text string `json:"text"`
+				} `json:"data"`
+			} `json:"message"`
+		} `json:"params"`
+	}
+	if json.Unmarshal([]byte(raw), &f) != nil {
+		return remoteFrame{Raw: raw}, true
+	}
+	var b strings.Builder
+	for _, m := range f.Params.Message {
+		b.WriteString(m.Data.Text)
+	}
+	target := f.Params.UserID.String()
+	if f.Params.GroupID.String() != "" && f.Params.GroupID.String() != "0" {
+		target = "group:" + f.Params.GroupID.String()
+	}
+	return remoteFrame{Action: f.Action, Target: target, Text: b.String(), Raw: raw}, true
+}
+
+func rewriteConfig(t *testing.T, e *testEnv, old, repl string) {
+	t.Helper()
+	file := filepath.Join(e.data, "config", "sumika.yml")
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), old) {
+		t.Fatalf("配置里找不到 %q", old)
+	}
+	if err := os.WriteFile(file, []byte(strings.Replace(string(b), old, repl, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r *remoteEnv) drain() {
+	for {
+		select {
+		case raw := <-r.e.peer.actions:
+			if f, ok := parseSendFrame(raw); ok {
+				r.seen = append(r.seen, f)
+			}
+		default:
+			return
+		}
+	}
+}
+
+func (r *remoteEnv) noFrames(d time.Duration) {
+	r.t.Helper()
+	time.Sleep(d)
+	r.drain()
+	if len(r.seen) != 0 {
+		r.t.Fatalf("不该有发送帧，收到 %d 条：%+v", len(r.seen), r.seen)
+	}
+}
 
 type remindQQ struct {
 	re   *remindEnv

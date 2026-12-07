@@ -30,14 +30,6 @@ jobs:
       - name: go test -race（真内核夹具）
         working-directory: native
         run: go test -race -count=1 ./internal/turn/turntest/
-      # 并行的一批里几个 ls 同时排序（Collator 不能共用，2026-10-27 抓到过）
-      - name: go test -race（并行的 ls）
-        working-directory: native
-        run: go test -race -count=1 ./internal/tools/ -run 'TestLsParallel'
-      # 审批的路径判定用本机的路径测一遍（golden_test.go 是 Windows 字面路径，Linux 上不跑）
-      - name: go test（审批路径判定）
-        working-directory: native
-        run: go test -race -count=1 ./internal/policy/ -run 'TestIsInsideNativePaths'
       # 模型客户端的看门狗、重试判断（规格 8.2 A7）：计时器和读流在不同的协程
       - name: go test（模型客户端）
         working-directory: native

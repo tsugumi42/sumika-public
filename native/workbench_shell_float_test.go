@@ -25,10 +25,10 @@ func shellTesterMotion(a *app, w, h int) *ui.Tester {
 	return tt
 }
 
-// listW 是会话列表这一栏实际占的宽（聊天窗的左边减去导航和 1 的分隔线）；"sidebar" 元素在窄于 260 时是被裁的整宽内容，不能用它量。
+// listW 是会话列表这一栏实际占的宽（聊天窗的左边减去导航；SplitGap(0) 不占布局宽）；"sidebar" 元素在窄于 260 时是被裁的整宽内容，不能用它量。
 func listW(t *testing.T, tt *ui.Tester) float32 {
 	t.Helper()
-	return boxOf(t, tt, "chat-card").Box.X - 64 - 1
+	return boxOf(t, tt, "chat-card").Box.X - 64
 }
 
 func cursorAt(tt *ui.Tester, x, y float32) ui.Cursor {

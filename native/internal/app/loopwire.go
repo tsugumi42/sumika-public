@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sumika-native/internal/applog"
+	"time"
 
 	"sumika-native/internal/audience"
 	"sumika-native/internal/history"
@@ -43,7 +44,7 @@ type loopTool struct{ app *App }
 
 func (loopTool) ID() string { return "loop-schedule-next" }
 func (p loopTool) Setup(r *turn.Registry) (func(), error) {
-	return r.OnTool(turn.Tool{Decl: loop.ScheduleNextDecl, For: p.visible, Exec: p.exec})
+	return r.OnTool(turn.Tool{Decl: loop.ScheduleNextDecl, Audience: turn.AudienceOwnerConsole, Timeout: 5 * time.Second, For: p.visible, Exec: p.exec})
 }
 
 // visible：本地私聊、会话正在跑定期任务的一轮。

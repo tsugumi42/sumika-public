@@ -727,20 +727,79 @@ func TestFileInOrder(t *testing.T) {
 	}
 }
 
-func TestToolsLineEndingConfig(t *testing.T) {
-	load := func(s string) (Config, error) {
-		t.Setenv("SUMIKA_CONFIG", write(t, s))
-		return Load(t.TempDir())
+func TestRemovedCodingHarnessKeysLoadCleanly(t *testing.T) {
+	legacy := `
+magpie:
+  baseUrl: http://127.0.0.1:3425/v1
+qq:
+  owner: "12345"
+  reply: true
+  remoteApproval:
+    enabled: true
+    awayAfterSeconds: 999
+web:
+  enabled: true
+  searchOrder: [tavily, duckduckgo]
+memory:
+  topK: 10
+linkReader:
+  context:
+    enabled: true
+notifications:
+  goal: true
+  loop: false
+  approval: false
+hooks:
+  enabled: true
+  timeoutSeconds: 30
+projectContext:
+  enabled: true
+  trustedRoots: ["D:/work"]
+skills:
+  enabled: true
+  readBytes: 4096
+subagents:
+  enabled: true
+  model: bad/
+agent:
+  maxLive: 6
+  advisor:
+    enabled: true
+    model: bad/
+  verify:
+    enabled: true
+    model: bad/
+  work:
+    enabled: true
+tools:
+  workdir: D:/work
+  approvalMode: yolo
+  lineEnding: cr
+  checkpoints:
+    enabled: true
+mcp:
+  servers:
+    demo:
+      command: echo
+`
+	c, err := Parse([]byte(legacy), "sumika.yml")
+	if err != nil {
+		t.Fatalf("含已删编码套壳键的旧配置必须无报错加载：%v", err)
 	}
-	if c, err := load("tools:\n  approvalMode: manual\n"); err != nil || c.Tools.LineEnding != "auto" {
-		t.Fatalf("不写默认 auto：%q %v", c.Tools.LineEnding, err)
+	if string(c.QQ.Owner) != "12345" || !c.QQ.Reply || !c.Web.Enabled || c.Memory.TopK != 10 || !c.LinkReader.Context.Enabled || c.Agent.MaxLive != 6 || c.Notifications.Loop {
+		t.Fatalf("有效伴侣/QQ/联网/记忆配置项未完整保留：%+v", c)
 	}
-	for _, v := range []string{"lf", "crlf", "auto"} {
-		if c, err := load("tools:\n  lineEnding: " + v + "\n"); err != nil || c.Tools.LineEnding != v {
-			t.Errorf("%s：%q %v", v, c.Tools.LineEnding, err)
+	wantRemoved := []string{"hooks", "projectContext", "skills", "subagents", "agent.advisor", "agent.verify", "agent.work", "tools", "mcp", "qq.remoteApproval", "notifications.approval"}
+	for _, k := range wantRemoved {
+		found := false
+		for _, got := range c.RemovedKeys {
+			if got == k {
+				found = true
+				break
+			}
 		}
-	}
-	if _, err := load("tools:\n  lineEnding: cr\n"); err == nil || !strings.Contains(err.Error(), "tools.lineEnding") {
-		t.Fatalf("不认识的值要报错并点名键：%v", err)
+		if !found {
+			t.Errorf("RemovedKeys 漏报 %q（实际 %v）", k, c.RemovedKeys)
+		}
 	}
 }

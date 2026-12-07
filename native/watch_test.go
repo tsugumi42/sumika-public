@@ -128,9 +128,7 @@ func TestHeartbeatOffInDemoRemoteAndTests(t *testing.T) {
 	heartbeatEnabled = false // 测试里默认就是这样：只有真正的入口 runMain 才打开
 	sh.startHeartbeat()
 	heartbeatEnabled = true
-	sh.remote = "auto"
-	sh.startHeartbeat()
-	sh.remote, sh.demo = "", true
+	sh.demo = true
 	sh.startHeartbeat()
 	sh.demo = false
 	if sh.beat.Load() != nil {

@@ -24,7 +24,6 @@ import (
 	"sumika-native/internal/modelref"
 	"sumika-native/internal/persona"
 	"sumika-native/internal/plugintrace"
-	"sumika-native/internal/policy"
 	"sumika-native/internal/runstate"
 	"sumika-native/internal/store"
 	"sumika-native/internal/textclean"
@@ -47,15 +46,10 @@ type Live struct {
 	toolRegs       map[string]*toolReg // acquire 按当轮清单绑定；硬门槛原地重建也保留，回合中不换成同名新注册
 	// relation：这个实例里已经给过的"对面是谁"；lastClockAt：上一次报时（零值 = 还没报过，一定到点）
 	relation       string
-	approvalRule   string // 这个实例里最近给过的审批规则说法；变了才再给一次，放在每轮参考信息里（不进固定前缀，切档不断缓存）
 	lastClockAt    time.Time
 	lastTotalInput int64 // 上一步服务商报的输入（input + cacheRead + cacheWrite），下一轮看硬门槛用
 	first          bool  // 下一步是建好以后的第一步：model_runs 记为什么重建、裁剪留了几条
-	todoChecked    bool  // 这个实例看过计划清单了（重建后只提醒一次）
-	workState      kernel.WorkState
-	workRecord     workRecord // 重建时从旧 root 算出的累计工作记录（有些步骤可能没放进 msgs），压缩时合进摘要
-	midRun         bool       // 回合中途重建：这一轮的消息由调用方接回
-	noWorkFold     bool       // 溢出恢复时给压缩用的那份：不折叠当前 root 的工作记录，尾部还要原样接回
+	midRun         bool  // 回合中途重建：这一轮的消息由调用方接回
 	steer          *Steering
 	// in：建这个实例的那一档（会话、听众、档）；seen：这个实例里已经有的事件（她这几轮说的、主人说的、插话，也算没留在实例里的乱码那句），
 	// baseSeq：建实例时那一批的最后一条。复用时把 baseSeq 之后、没见过、跑完的回合用过的（别的档那几轮说的）追加进来（规格-Go后台 8.1）
@@ -148,10 +142,7 @@ type Hub struct {
 	testHook func(point string)
 	// newTopicTimeout 是“开始新话题”等这个会话停下的上限；零是 30 秒。只在测试里设短一些。
 	newTopicTimeout time.Duration
-	workErr         error
 	staleGen        map[string]uint64 // 会话 → MarkStale 的代次（thread.go）
-	workToolOnce    sync.Once
-	workToolErr     error
 
 	// gone：这一档（liveKey）的实例为什么被放掉（闲置、挤掉、RestartIn），下次建实例时取走记进重建留痕；
 	// seenKeys、seenConvs：本进程建过实例的档和会话（rebuildtrace.go）
@@ -240,7 +231,6 @@ type Input struct {
 	// 给模型的结构化文字只用在这一条新消息上，不改历史。omitempty：没分块时输入摘要和存档的字节与加这个字段之前一样。
 	Parts     []history.Part `json:",omitempty"`
 	Observers []string       // 本地群的可信成员；本地回复的观察记录与新事件通知都给这些角色
-	Workspace Workspace      // 由本地宿主绑定；零值使用 Config.Workdir，QQ 强制无工作区
 	// ReplyOrigin 非空时，她这一轮说的话存进库用这个来源名（默认 character）。宿主自动发的轮次（定期任务）
 	// 先用不显示的来源存，等分了类再改回来；普通回合不填
 	ReplyOrigin string `json:"replyOrigin,omitempty"`
@@ -285,11 +275,6 @@ func ownerConsoleAudience(a audience.Audience) bool {
 	return a.Channel == "console" && a.PrivateOK && (a.Scene == "private" || a.Scene == "") && !strings.Contains(a.Conversation, ":group:")
 }
 
-// policyAudience 只转换工具权限，不改传给记忆插件的原始听众。
-func policyAudience(a audience.Audience) policy.Audience {
-	return policy.Audience{Channel: a.Channel, PrivateOk: a.PrivateOK && (a.Channel != "console" || ownerConsoleAudience(a))}
-}
-
 // NewHub 建一个空的；ctx 取消时所有在跑的回合都停下。一个进程只建一个 Hub（几个平台的库共用它，规格-聊天记录按平台分库第六节）：
 // 建的时候收拾上一个进程没收尾的（表一 A9：没有结局的回合记成被打断、停在执行中的工具记成不知道结果、等审批的记成取消，
 // store.SweepInterrupted）。这些都在共用的运行记录里，只扫这一次：再扫一次会把正在跑的回合当成上一个进程没收尾。
@@ -309,7 +294,6 @@ func NewHub(ctx context.Context, cfg Config, stores store.Stores, client modelca
 	h.plugins.lifetime = h.Cfg.Lifetime
 	// 插件日志按数据目录写；测试和没配数据目录时 Root 是空的，什么也不写
 	h.plugins.trace = plugintrace.New(plugintrace.Options{DataDir: cfg.Data.Root, Logf: h.plugins.logf, Now: cfg.Now})
-	h.initWork()
 	h.initializeBudget()
 	if st := h.trace(); st != nil {
 		now := time.Now
@@ -454,13 +438,6 @@ func (h *Hub) RunningTurnIDs() []string {
 			ids = append(ids, l.run.id)
 		}
 		l.mu.Unlock()
-	}
-	if lc := h.lifecycle; lc != nil {
-		lc.mu.Lock()
-		for id := range lc.internal {
-			ids = append(ids, id)
-		}
-		lc.mu.Unlock()
 	}
 	return ids
 }
@@ -919,14 +896,8 @@ func (h *Hub) Compact(characterID, conversation, trigger string, maxSeq int64) (
 		h.mu.Lock()
 		if current := h.live[liveKey(in)]; current != nil {
 			in.Identity = current.in.Identity
-			in.Workspace = current.in.Workspace
 		}
 		h.mu.Unlock()
-		in, err = in.freezeWorkspace(activityCtx, cfg)
-		if err != nil {
-			done <- out{err: err}
-			return
-		}
 		st, err := h.storeOf(conversation)
 		if err != nil {
 			done <- out{err: err}
@@ -1071,11 +1042,6 @@ func (h *Hub) respond(caller context.Context, in Input) (res *Result, turnID str
 	}
 	// 这个会话所在平台的库（没登记的渠道在这里就报错，这一轮不跑）
 	st, err := h.storeOf(in.Conversation)
-	if err != nil {
-		unseen()
-		return nil, turnID, err
-	}
-	in, err = in.freezeWorkspace(caller, cfg)
 	if err != nil {
 		unseen()
 		return nil, turnID, err
@@ -1803,9 +1769,6 @@ func (l *Live) dropPending(st *store.Store, warn, fail func(string, ...any)) {
 // 只把这一轮的模型、思考档位、几道线换成新的，再追上别的档在这期间说过的话；不一样（改了提示词、换了模型）才重建、从库里读历史。
 // st 是这个会话所在平台的库
 func (h *Hub) acquire(cfg Config, st *store.Store, c persona.Character, m llm.Model, in Input) (*Live, error) {
-	if h.workErr != nil {
-		return nil, h.workErr
-	}
 	key := liveKey(in)
 	sections, system, err := prefixOf(cfg, c, in)
 	if err != nil {
@@ -1835,34 +1798,11 @@ func (h *Hub) acquire(cfg Config, st *store.Store, c persona.Character, m llm.Mo
 	now := cfg.Now()
 	// 工具清单也在固定前缀里：插件启停、注册的工具变了，下一轮重建
 	decls, regs := h.plugins.toolsFor(in.Audience)
-	working := workEnabled(cfg, in.Identity)
-	if working {
-		h.workToolOnce.Do(func() { h.workToolErr = h.Use(resultPlugin{h}) })
-		if h.workToolErr != nil {
-			return nil, h.workToolErr
-		}
-		decls, regs = h.plugins.toolsFor(in.Audience)
-	} else {
-		decls = withoutResultRead(decls)
-		delete(regs, "result_read")
-	}
-	if l != nil && l.in.Identity.Scope == in.Identity.Scope && l.in.Workspace == in.Workspace && l.system == system && l.model == m.Ref() && tools.FixedJSON(l.b.Decls) == tools.FixedJSON(decls) && l.b.EpochSeen == latestID &&
+	if l != nil && l.in.Identity.Scope == in.Identity.Scope && l.system == system && l.model == m.Ref() && tools.FixedJSON(l.b.Decls) == tools.FixedJSON(decls) && l.b.EpochSeen == latestID &&
 		l.staleGen == stale && now.Sub(l.lastUsed) < cfg.idleAfter() {
 		l.b.refresh(cfg, m)
 		if err := l.catchUp(st, in, done); err != nil {
 			return nil, err
-		}
-		if working && toolPairProblems(l.msgs) {
-			l.cfg = cfg
-			if err := h.rebuildIn(l, c, m, in, false, RebuildToolPair); err != nil {
-				return nil, err
-			}
-		} else if working && l.in.Identity.RootID != in.Identity.RootID {
-			// 新输入有新的 RootID：消息原样留着（缓存前缀不断，ADR-022），只换属于 root 的工作状态
-			l.cfg = cfg
-			if err := h.switchWorkRoot(l, c, m, in); err != nil {
-				return nil, err
-			}
 		}
 	} else {
 		b, err := buildWith(h.plugins, cfg, st, c, m, in, sections, system, decls, done, false)
@@ -1887,9 +1827,6 @@ func (h *Hub) acquire(cfg Config, st *store.Store, c persona.Character, m llm.Mo
 		l = &Live{steer: &Steering{On: cfg.OnSteer}, in: in, cfg: cfg, staleGen: stale}
 		l.fill(b, base)
 		h.plugins.restoreState(l, b.Restored) // 插回去的块里已经给过的记忆，别让插件再给一遍
-		if err := h.restoreWork(h.base, l, in); err != nil {
-			return nil, err
-		}
 		l.restoreImages(h.base, cfg, in, m)
 		// 重建前主人按过停止、还没提醒的，带到新实例上（"命令可能已经执行了一部分"不能因为换了快照、改了提示词、
 		// 实例被回收了就丢；Bun 会丢，7.1 A42）
@@ -1942,9 +1879,6 @@ func (h *Hub) recycleLocked(now time.Time) {
 			h.stoppedLeft[key] = l.stopped
 		}
 		l.mu.Unlock()
-		if h.Cfg.ForgetContext != nil {
-			h.Cfg.ForgetContext(l.contextID)
-		}
 		delete(h.live, key)
 		if stop != nil {
 			stop()
@@ -1980,13 +1914,9 @@ func (h *Hub) recycleLocked(now time.Time) {
 // 工具注册绑定、插话、还没提醒的停止、建它的那一档不动：原地重建时这一轮照常跑下去。
 // 从库里读进来的历史登记成见过：其中可能有比这一批更晚、跑完的回合用过的（别的档交回的那几句），复用时 catchUp 不能再追一次
 func (l *Live) fill(b *Built, base int64) {
-	if l.contextID != "" && l.cfg.ForgetContext != nil {
-		l.cfg.ForgetContext(l.contextID)
-	}
 	l.b, l.msgs, l.system, l.model = b, b.Msgs, b.System, b.Model.Ref()
 	l.reasoningModel = b.Model.Ref()
-	l.relation, l.approvalRule, l.lastClockAt, l.lastTotalInput, l.first, l.todoChecked = b.Relation, "", b.ClockAt, 0, true, false
-	l.workState, l.workRecord = kernel.WorkState{}, workRecord{}
+	l.relation, l.lastClockAt, l.lastTotalInput, l.first = b.Relation, b.ClockAt, 0, true
 	l.seen, l.baseSeq, l.turnSeqs = map[int64]bool{}, base, nil
 	l.pending, l.turnFrom, l.turnCtx, l.state = nil, 0, nil, map[string]map[string]any{}
 	l.contextID = store.NewID(time.Now())
@@ -2029,9 +1959,6 @@ func (h *Hub) rebuildIn(l *Live, c persona.Character, m llm.Model, in Input, tri
 	}
 	l.fill(b, base)
 	h.plugins.restoreState(l, b.Restored)
-	if err := h.restoreWork(h.base, l, in); err != nil {
-		return err
-	}
 	l.restoreImages(h.base, l.cfg, in, m)
 	return nil
 }
@@ -2203,22 +2130,8 @@ func (l *Live) buildContext(now time.Time, st *store.Store, conversation, relati
 		l.relation = relation
 		parts = append(parts, relation)
 	}
-	// 审批规则：本地私聊里第一次给、之后审批档变了才再给（输入框切档当场生效，说法跟着变，但不动固定前缀）
-	if f := l.cfg.ApprovalRuleOf; f != nil && strings.HasPrefix(conversation, "console:") && !strings.Contains(conversation, ":group:") {
-		if r := f(conversation); r != "" && r != l.approvalRule {
-			l.approvalRule = r
-			parts = append(parts, "审批规则（以这一条为准，所有者可能随时切档）："+r)
-		}
-	}
-	// 插件的几行排在对面是谁之后、计划提醒和停止提醒之前（规格-Go后台 四点八 3c）
+	// 插件的几行排在对面是谁之后、停止提醒之前
 	parts = append(parts, extra...)
-	// 计划清单的重建后提醒（todo.ts 的 turn/context）：每个实例只看一次（活着的实例历史里本来就有清单）
-	if !l.todoChecked {
-		l.todoChecked = true
-		if line := todoReminder(l.workState); line != "" {
-			parts = append(parts, line)
-		}
-	}
 	if stopped != nil {
 		parts = append(parts, "上一轮被所有者手动停止了。没做完的命令可能已经执行了一部分，先确认现在的状态再继续，不要直接重做。")
 		if *stopped != "" {
@@ -2275,7 +2188,7 @@ func (h *Hub) runTurn(ctx context.Context, l *Live, c persona.Character, in Inpu
 		cfg.timeline.flush(st, turnID, h.plugins.logf)
 	}()
 	pluginIn := func(text string, steer bool) ContextIn {
-		return ContextIn{timeline: cfg.timeline, Identity: in.Identity, CharacterID: characterID, Conversation: conversation, Scope: in.Scope, Audience: in.Audience, Addressed: in.Addressed, Text: text, Steer: steer, ContextID: l.contextID, Workspace: in.Workspace}
+		return ContextIn{timeline: cfg.timeline, Identity: in.Identity, CharacterID: characterID, Conversation: conversation, Scope: in.Scope, Audience: in.Audience, Addressed: in.Addressed, Text: text, Steer: steer, ContextID: l.contextID}
 	}
 	// 这一轮从这里开始计时：Bun 版在拼参考信息之前就记下开始的时刻（runTurn），首字、总耗时都从这里算；之后每一步结束重新计
 	startedAt := cfg.Now()
@@ -2355,11 +2268,6 @@ func (h *Hub) runTurn(ctx context.Context, l *Live, c persona.Character, in Inpu
 		}
 		l.msgs = append(l.msgs, m)
 	})
-	for _, m := range l.msgs[l.turnFrom:] {
-		if err := recordWork(ctx, cfg, m); err != nil {
-			return nil, err
-		}
-	}
 	if in.local() {
 		if err := st.TurnRan(turnID); err != nil {
 			h.plugins.logf("记回合拼过参考信息出错：%v", err)
@@ -2374,16 +2282,6 @@ func (h *Hub) runTurn(ctx context.Context, l *Live, c persona.Character, in Inpu
 			}
 		}
 	}()
-	if w := reviewFor(in); w != nil {
-		defer func() {
-			if w.verdict.Status != "done" {
-				out.Said = nil
-			}
-		}()
-		if err := h.observeWork(ctx, cfg, in, turnID, "goal_changed"); err != nil {
-			return out, err
-		}
-	}
 	// 最后一步整段清完什么都不剩（全是乱码）：这条回复不留在她的实例里（agent.ts held + forgetHeld）。
 	// 和 Bun 不一样（规格第七节 A39）：按最后一步算（后面又说了真话就不算）、只拿掉末尾那一条；Bun 一轮里打上就不撤，
 	// 还往回截到最后一条 user，会把前面说过、已经存进库的话和工具结果一起拿掉（agent.ts 853 行自己记的已知问题）
@@ -2469,23 +2367,13 @@ func (h *Hub) runTurn(ctx context.Context, l *Live, c persona.Character, in Inpu
 			l.msgs = append(l.msgs, said...)
 			inputSeqs = append(inputSeqs, steerSeqs...)
 		})
-		// 插话也记进工作记录：不记的话，恢复时这之后的工具步骤会排到插话前面（说的字仍以事件库为准）
-		if workHistoryEnabled(cfg, in) {
-			for _, m := range said {
-				if err := recordWork(context.WithoutCancel(ctx), cfg, m); err != nil {
-					return true, err
-				}
-			}
-		}
 		return true, nil
 	}
 	if _, err := deliver(); err != nil {
 		return out, err
 	}
 	steered := false
-	overflowTries := 0       // 这一轮恢复过几次溢出；本地私聊有进展就接着恢复，其他场合只一次
-	var toolFacts []ToolFact // 这一轮调过的工具，给结束前钩子看
-	stopContinues := 0       // 这一轮因为结束前钩子续跑了几次
+	overflowTries := 0 // 这一轮恢复过几次溢出
 	for step := 0; ; step++ {
 		recalls.step = step
 		if ctx.Err() != nil {
@@ -2496,9 +2384,6 @@ func (h *Hub) runTurn(ctx context.Context, l *Live, c persona.Character, in Inpu
 		b.Invocation = identity
 		b.Invocation.StepID = stepID
 		b.Invocation.AttemptID = ""
-		if err := h.takeMaterials(ctx, cfg, l, b.Invocation); err != nil {
-			return out, err
-		}
 		// 接着调工具的下一步开头再取一次（上一步做完那次没取到的话；agent-loop 在 prepareNextTurn 之后）
 		if step > 0 && !steered {
 			if _, err := deliver(); err != nil {
@@ -2789,9 +2674,6 @@ func (h *Hub) runTurn(ctx context.Context, l *Live, c persona.Character, in Inpu
 		l.mu.Unlock()
 		// 出错、被停下的回复也留在实例里（pi 照样放进历史，发请求时跳过）
 		l.msgs = append(l.msgs, a)
-		if e := recordWork(context.WithoutCancel(ctx), cfg, a); e != nil {
-			return out, e
-		}
 		if aborted {
 			out.Stopped = true
 			return out, nil
@@ -2807,12 +2689,7 @@ func (h *Hub) runTurn(ctx context.Context, l *Live, c persona.Character, in Inpu
 					in.onProcess(ev)
 				}
 			}
-			results, e := runTools(kernel.WithInvocation(ctx, b.Invocation), cfg, in.Workspace, l.contextID, st, h.plugins, a, res.Stop, characterID, conversation, in.Audience, b.Decls, l.toolRegs, turnID, guard, requestSeqs)
-			// 钩子可能跑很久：先跑完，再按这时的状态判是否接纳（停止、来源失效都要算进去）
-			var notes [][]string
-			if e == nil {
-				notes = h.toolResultHooks(ctx, cfg, in, a, results, turnID, step, &toolFacts)
-			}
+			results, e := runTools(kernel.WithInvocation(ctx, b.Invocation), cfg, l.contextID, st, h.plugins, a, res.Stop, characterID, conversation, in.Audience, b.Decls, l.toolRegs, turnID, guard, requestSeqs)
 			for i := range results {
 				m := &results[i]
 				controlled := m.Disposition != nil || m.OnAccepted != nil || m.Acceptable != nil || m.Controlled || m.ControlledText != ""
@@ -2830,9 +2707,6 @@ func (h *Hub) runTurn(ctx context.Context, l *Live, c persona.Character, in Inpu
 				m.Acceptable = nil
 				m.Kind, m.Scope = KindTool, in.Scope
 				out.Tools = append(out.Tools, ToolSummary{Name: m.ToolName, OK: !m.IsError, Result: clip(m.Text, toolSummaryRunes)})
-				if i < len(notes) && !m.IsError && ctx.Err() == nil {
-					appendToolNotes(m, notes[i])
-				}
 			}
 			l.msgs = append(l.msgs, results...)
 			for i := range results {
@@ -2854,12 +2728,6 @@ func (h *Hub) runTurn(ctx context.Context, l *Live, c persona.Character, in Inpu
 				out.Stopped = true
 				return out, nil
 			}
-			if err := h.observeWork(ctx, cfg, in, turnID, "plan_changed"); err != nil {
-				return out, err
-			}
-			if err := h.takeAdvice(ctx, cfg, l, in); err != nil {
-				return out, err
-			}
 		}
 		// 这一步做完再取一次插话：有插话、或者还要接着调工具，就再请求一次（agent-loop：while 有工具调用或有插话）
 		recalls.step = step + 1 // 这一步做完再取的插话，它召回的记忆排在下一步之前
@@ -2867,19 +2735,6 @@ func (h *Hub) runTurn(ctx context.Context, l *Live, c persona.Character, in Inpu
 			return out, e
 		}
 		if len(a.Calls) == 0 && !steered {
-			switch h.stopHooks(ctx, cfg, in, l, turnID, step, a, toolFacts, &stopContinues) {
-			case stopContinue:
-				continue
-			case stopHalted:
-				out.Stopped = true
-				return out, nil
-			}
-			if err := h.observeWork(ctx, cfg, in, turnID, "candidate"); err != nil {
-				return out, err
-			}
-			if err := h.completeWork(ctx, cfg, in, turnID, out); err != nil {
-				return out, err
-			}
 			// 这之后到的插话由收尾那一段在锁里取走、退回去（不会丢，A4）
 			if h.testHook != nil {
 				h.testHook("settling")

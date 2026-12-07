@@ -44,7 +44,7 @@ func SetMotionScale(f float64) (was float64) {
 	PanelOutMotion, PanelFade, PanelFadeOut = m.panelOut, m.panelFade, m.panelFadeOut
 	SelectFade = m.selectFade
 	TipTransition, StatusTransition, ContentFadeAnim = m.tip, m.status, m.contentFade
-	DropdownGrow, DropdownShrink = m.ddGrow, m.ddShrink
+	DropdownGrow, DropdownFade, DropdownExit = m.ddGrow, m.ddFade, m.ddExit
 	return was
 }
 
@@ -81,8 +81,8 @@ type motionSet struct {
 	controlMotion, controlFade, routeMotion ui.Animation
 	sizeMotion                              ui.Animation
 	panelOut, panelFade, panelFadeOut       ui.Animation
-	contentFade, ddGrow, ddShrink           ui.Animation
-	selectFade, tip, status                 ui.ElementTransition
+	contentFade, ddGrow, ddFade             ui.Animation
+	selectFade, tip, status, ddExit         ui.ElementTransition
 }
 
 // springSet 是默认令牌的弹簧预设按慢放倍数换算后的一套（包级量用；Kit 上的用 k.firm() 这些）。
@@ -136,10 +136,12 @@ func newMotionSet(f float64) motionSet {
 	// ContentFadeAnim 是“换内容”（换页、换会话、换设置分类）：新内容 200 毫秒淡入，不位移，旧的不做出场（规格 3.1）。
 	// 淡入带 NonMotion：系统要求减少动态效果时淡入照常（ADR-124）。状态驱动（fadeIn），因为换内容的元素和它的父元素常常是同一帧新出现的，Transition 的 Enter 不播。
 	m.contentFade = ui.Animation{Duration: sc(mt.MotionMsg), Ease: ui.EaseOut, NonMotion: true}
-	// 下拉自己长大：高度和箭头用不过冲的缓出（高度变化永远不过冲）；展开 180、收回 130，和菜单进出场同一档（令牌 motion.menu-in / menu-out）。
-	// 不带 NonMotion：系统要求减少动态效果时直接到位。
+	// 下拉族自己长大：高度和箭头用不过冲的“利落”弹簧（高度变化永远不过冲）。不带 NonMotion：系统要求减少动态效果时直接到位。
+	// 收起不缩：面板原样淡出（motion.fast、标准曲线），里面的字不重排、不挪；Dropdown 自己摆的那份用 ddFade，
+	// 带搜索的面板交给 mygo 拷贝最后一帧淡出用 ddExit，两者同一个时长和曲线。也不带 NonMotion：减少动态效果时直接拿掉（不留拷贝）。
 	m.ddGrow = ui.Animation{Spring: sp.Firm}
-	m.ddShrink = ui.Animation{Spring: sp.Firm}
+	m.ddFade = ui.Animation{Duration: m.fast, Ease: stdEase}
+	m.ddExit = ui.ElementTransition{Duration: m.fast, Ease: stdEase, ExitDuration: m.fast, Shadows: true, Exit: &ui.Motion{Opacity: 0}}
 	return m
 }
 

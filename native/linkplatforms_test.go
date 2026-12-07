@@ -75,7 +75,7 @@ func (p *platformHarness) click(t *testing.T, label string) {
 		if !ok {
 			t.Fatalf("找不到 %s：%v", label, p.tt.Texts())
 		}
-		if r.Y >= 0 && r.Y+r.H <= 1030 {
+		if r.Y >= 72 && r.Y+r.H <= 1020 {
 			if e := p.tt.Click(label); e != nil {
 				t.Fatal(e)
 			}
@@ -84,7 +84,7 @@ func (p *platformHarness) click(t *testing.T, label string) {
 			return
 		}
 		dy := float32(500) // 往下滚是正数
-		if r.Y < 0 {
+		if r.Y < 72 {
 			dy = -500
 		}
 		p.tt.Scroll(1000, 500, 0, dy)
@@ -95,7 +95,6 @@ func (p *platformHarness) click(t *testing.T, label string) {
 
 func (p *platformHarness) openLinks(t *testing.T) {
 	t.Helper()
-	p.click(t, "链接解析（link-reader）")
 	p.pump(t)
 }
 
@@ -218,7 +217,7 @@ func TestPlatformPageStress(t *testing.T) {
 	for _, w := range []int{2048, 700} {
 		p := newPlatformHarness(t, w, 1030, false)
 		if w < 1000 {
-			p.click(t, "插件") // 窄窗口分两层，先点进分类
+			p.click(t, "链接解析") // 窄窗口分两层，先点进分类
 		}
 		p.openLinks(t)
 		open := p.a.linkSettings.platOpen

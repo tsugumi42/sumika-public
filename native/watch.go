@@ -157,9 +157,9 @@ func runWatchdog(opt backend.Options, childArgs []string) int {
 
 // ───────────── 桌面程序一侧：心跳、退出标记、状态、开机自启 ─────────────
 
-// startHeartbeat 数据目录定下来以后开始写心跳（后台线程调）。演示、远端界面、测试里不写
+// startHeartbeat 数据目录定下来以后开始写心跳（后台线程调）。演示、测试里不写
 func (s *shell) startHeartbeat() {
-	if !heartbeatEnabled || s.demo || s.remote != "" {
+	if !heartbeatEnabled || s.demo {
 		return
 	}
 	st := s.settings.Load()

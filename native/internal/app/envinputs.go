@@ -13,16 +13,14 @@ import (
 	"sumika-native/internal/turn"
 )
 
-// envInputsState 是环境自检运行部分要用的只读连接。它和 selfcheck runner 分开：
-// selfcheck.enabled=false 时环境清单照样要能算（规格-环境自检 坑 2）。
+// envInputsState 是环境自检运行部分要用的只读连接。
 type envInputsState struct {
 	mu    sync.Mutex
 	trace *sql.DB
 }
 
-// EnvInputs 给桌面宿主算环境快照的运行部分（规格-环境自检 设计第 1 条）：模型来源、模型资料库、
-// 嵌入、内核、插件、MCP、命令分析器、备份。只读，不起外部程序；后台不在接收模式时返回零值，
-// 宿主会把运行部分记 unknown 并写原因。
+// EnvInputs 给桌面宿主算环境快照的运行部分：模型来源、模型资料库、嵌入、内核、插件、备份。
+// 只读，不起外部程序；后台不在接收模式时返回零值，宿主会把运行部分记 unknown 并写原因。
 func (a *App) EnvInputs(ctx context.Context) envcheck.Inputs {
 	if a == nil || a.opt.Mode != Receive {
 		return envcheck.Inputs{}
@@ -44,13 +42,6 @@ func (a *App) EnvInputs(ctx context.Context) envcheck.Inputs {
 		in.Plugins = envcheck.PluginsInput{Available: true, Failed: failedPlugins(a.hub.PluginStatuses())}
 	}
 
-	if a.approvalGate != nil && a.approvalGate.Analyzer != nil {
-		st := a.approvalGate.Analyzer.Status()
-		in.Analyzer = envcheck.AnalyzerInput{Available: true, OK: st.Available, Path: st.Path, LastErr: st.LastErr}
-	} else {
-		in.Analyzer = envcheck.AnalyzerInput{Available: true, LastErr: "审批门没有接命令分析器"}
-	}
-
 	env := a.selfcheckEnvInputs(ctx)
 	res := selfcheck.EvalNow(ctx, env, a.selfcheckThresholds(),
 		"embed.unavailable", "kernel.faulted", "mcp.quarantined", "backup.daily_stale", "backup.drill_stale")
@@ -63,13 +54,12 @@ func (a *App) EnvInputs(ctx context.Context) envcheck.Inputs {
 	in.MCP = envcheck.MCPInput{CheckInput: checkInputFor(byID, "mcp.quarantined")}
 	in.Backup = envcheck.BackupInput{Available: true,
 		Daily: byID["backup.daily_stale"], Drill: byID["backup.drill_stale"]}
-	if a.ecosystem != nil && a.ecosystem.MCP != nil {
-		in.MCP.NeverConnected = neverConnected(a.ecosystem.MCP.Health(), byID["mcp.quarantined"].Example["servers"])
+	if a.mcpClient != nil {
+		in.MCP.NeverConnected = neverConnected(a.mcpClient.Health(), byID["mcp.quarantined"].Example["servers"])
 	}
 	return in
 }
 
-// checkResultOf 把自检结果拷成 envcheck 的普通值（状态、备注、下一步、例子）。
 func checkResultOf(r selfcheck.Result) envcheck.CheckResult {
 	return envcheck.CheckResult{State: string(r.State), Note: r.Note, Next: r.Next, Example: r.Example}
 }
@@ -78,7 +68,6 @@ func checkInputFor(m map[string]envcheck.CheckResult, id string) envcheck.CheckI
 	return envcheck.CheckInput{Available: true, CheckResult: m[id]}
 }
 
-// failedPlugins 取启用失败的插件（Hub.PluginStatuses 里 state=failed 的那些）。
 func failedPlugins(statuses []turn.PluginStatus) []envcheck.PluginFailure {
 	var out []envcheck.PluginFailure
 	for _, st := range statuses {
@@ -108,7 +97,6 @@ func neverConnected(health []mcpclient.Health, already string) []envcheck.NeverC
 	return out
 }
 
-// selfcheckEnvInputs 拼出 EvalNow 看的 Env：只接 S9～S13 用到的那几份状态，不接 runner 的计数器和 KV。
 func (a *App) selfcheckEnvInputs(context.Context) *selfcheck.Env {
 	return &selfcheck.Env{
 		Now:    a.now(),
@@ -141,14 +129,12 @@ func (a *App) envTraceReader() *sql.DB {
 	return db
 }
 
-// notifyEnvChanged 告诉宿主环境快照该重算了（配置保存、密钥库变化）。不阻塞调用方：宿主自己决定怎么做。
 func (a *App) notifyEnvChanged() {
 	if a != nil && a.opt.EnvChanged != nil {
 		a.opt.EnvChanged()
 	}
 }
 
-// closeEnvInputs 关环境自检的只读连接；可重复调。
 func (a *App) closeEnvInputs() {
 	a.envInputs.mu.Lock()
 	defer a.envInputs.mu.Unlock()

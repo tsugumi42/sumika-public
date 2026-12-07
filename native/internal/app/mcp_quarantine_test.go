@@ -15,7 +15,6 @@ import (
 	"sumika-native/internal/audience"
 	"sumika-native/internal/mcpclient"
 	"sumika-native/internal/mcpplugin"
-	"sumika-native/internal/policy"
 	"sumika-native/internal/store"
 )
 
@@ -116,9 +115,6 @@ func TestMCPReleaseIsNotAModelTool(t *testing.T) {
 		t.Fatalf("MCP 元工具清单变了，要有意识地确认新工具不能解除隔离：%v", meta)
 	}
 	names := map[string]bool{}
-	for name := range policy.Specs {
-		names[name] = true
-	}
 	// 每个场合都看一遍：本地私聊、本地群聊、QQ 私聊、QQ 群。MCP 的调用入口只在本地私聊（主人）开放，这次没有改变它
 	for _, c := range []struct {
 		aud     audience.Audience

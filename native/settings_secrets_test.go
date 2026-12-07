@@ -16,8 +16,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"sumika-native/internal/api"
+	backend "sumika-native/internal/app"
 	"sumika-native/internal/ctlproto"
-	"sumika-native/internal/llm/llmtest"
 )
 
 const secretsNoPassLine = "没设主密码：换电脑或重装系统后密钥解不开"
@@ -110,7 +110,6 @@ func secretsUIApp(t *testing.T, r api.Reader) (*app, *ui.Tester, func()) {
 	t.Helper()
 	a := shellApp()
 	a.rail, a.realTab, a.demoMode = 4, tabData, false
-	a.set = nil
 	a.real = realSettingsOf(t, nil)
 	a.reader = r
 	var mu sync.Mutex
@@ -326,14 +325,21 @@ func TestSecretsUIDeleteNeedsConfirm(t *testing.T) {
 	}
 }
 
-// 完整路径：界面 → 内进程桥（内嵌 DesktopReader）→ App → 临时目录的 secrets.bin。
+// 完整路径：界面 → DesktopReader → App → 临时目录的 secrets.bin。
 // Windows 上本机加密是真的 DPAPI；其他系统没有本机加密，单靠 DPAPI 存不了，跳过。
 func TestSecretsUIAddWritesRealSecretsFile(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("本机加密是 Windows DPAPI，非 Windows 没有")
 	}
-	e := newBridgeEnv(t, llmtest.Script{})
-	_, b := e.open(t, nil)
+	opt := hostFixture(t)
+	opt.Mode = backend.Archive
+	ba, err := backend.Open(context.Background(), opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desk := ba.Desktop()
+	t.Cleanup(func() { desk.Close(); _ = ba.Close() })
+	b := &desk.Reader
 	a, tt, pump := secretsUIApp(t, b)
 	secretsWait(t, "密钥库读回来", pump, func() bool { return tt.HasText("还没有密钥文件") && !a.secretsUI.busy })
 	clickKey(t, tt, "secrets-add")
@@ -357,7 +363,7 @@ func TestSecretsUIAddWritesRealSecretsFile(t *testing.T) {
 	if err != nil || len(names) != 1 || names[0] != name {
 		t.Fatalf("桌面接口读回的名字：%v %v", names, err)
 	}
-	file := filepath.Join(e.opt.DataDir, "config", "secrets.bin")
+	file := filepath.Join(opt.DataDir, "config", "secrets.bin")
 	bin, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatalf("secrets.bin 没写出来：%v", err)

@@ -14,12 +14,12 @@ func CallTarget(name string, args jsjson.Value) string {
 	}
 	key := "path"
 	switch name {
-	case "grep", "find":
-		key = "pattern"
-	case "memory_search", "recall_raw":
+	case "memory_search", "recall_raw", "wiki_lookup":
 		key = "query"
-	case "powershell":
-		key = "command"
+	case "open":
+		key = "target"
+	case "web_fetch":
+		key = "url"
 	}
 	text := args.Obj[key].Str
 	if text == "" {

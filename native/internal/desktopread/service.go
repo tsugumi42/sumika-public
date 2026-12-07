@@ -522,7 +522,7 @@ func (s *Service) WatchOverview(ctx context.Context, req api.OverviewRequest) (a
 		out.Conversations.HasMore = directory.HasMore
 		for _, v := range directory.Items {
 			k := keyOf(v.Conversation)
-			cv := api.ConversationView{Key: k, Title: v.Title, Observers: v.Observers, CreatedAt: v.CreatedAt, WorkspaceCWD: v.WorkspaceCWD, WorkspaceRoot: v.WorkspaceRoot}
+			cv := api.ConversationView{Key: k, Title: v.Title, Observers: v.Observers, CreatedAt: v.CreatedAt}
 			if v.Last != nil {
 				m := s.project(k, *v.Last)
 				cv.Last = &m

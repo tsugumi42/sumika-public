@@ -6,16 +6,11 @@ import (
 	"os"
 	"reflect"
 	"testing"
-
-	"github.com/tsugumi42/MewTypeUI/theme"
 )
 
 func TestAppearancePersistence(t *testing.T) {
 	s := New(newDir(t))
-	want := DefaultAppearance()
-	want.Mode = "night"
-	want.Night.Colors = map[string]string{"control.primaryBackground": "#123456", "message.out.background": "#abcdea"}
-	want.Night.Metrics = map[string]float32{"message.radiusLarge": 0}
+	want := Appearance{Mode: "night", Font: "Microsoft YaHei", TextSize: 17}
 	if err := s.SetAutoReceive(true); err != nil {
 		t.Fatal(err)
 	}
@@ -30,12 +25,12 @@ func TestAppearancePersistence(t *testing.T) {
 	if err != nil || !on {
 		t.Fatalf("写主题破坏了其他桌面设置：%v %v", on, err)
 	}
-	v := theme.Version
 	for _, raw := range []string{
-		`broken`, `{"appearance":null}`,
-		fmt.Sprintf(`{"appearance":{"mode":"night","light":{"version":%d,"base":"desktop-light"},"night":{"version":%d,"base":"nope"}}}`, v, v),
-		fmt.Sprintf(`{"appearance":{"mode":"other","light":{"version":%d,"base":"desktop-light"},"night":{"version":%d,"base":"desktop-dark"}}}`, v, v),
-		fmt.Sprintf(`{"appearance":{"mode":"light","light":{"version":%d,"base":"desktop-light","colors":{"window.text":"@window.text"}},"night":{"version":%d,"base":"desktop-dark"}}}`, v, v),
+		`broken`,
+		`{"appearance":null}`,
+		`{"appearance":[]}`,
+		`{"appearance":{"mode":"other","font":"WY Rounded","textSize":15}}`,
+		`{"appearance":{}}`,
 	} {
 		if err := os.WriteFile(s.File(), []byte(raw), 0o644); err != nil {
 			t.Fatal(err)
@@ -44,29 +39,6 @@ func TestAppearancePersistence(t *testing.T) {
 		if err == nil || !reflect.DeepEqual(got, DefaultAppearance()) {
 			t.Fatalf("坏文件 %s：%+v %v", raw, got, err)
 		}
-	}
-	// 主题格式升了版本：旧配色不要了，但选的模式要留着（2026-11-03 主人选的亮色被整份退回跟随系统）
-	stale := fmt.Sprintf(`{"appearance":{"mode":"light","light":{"version":%d,"dark":false,"colors":{"window.text":"#000000ff"}},"night":{"version":%d,"base":"desktop-dark"}}}`, v-3, v)
-	if err := os.WriteFile(s.File(), []byte(stale), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got, err = s.Appearance()
-	keep := DefaultAppearance()
-	keep.Mode = "light"
-	// 文件里存着的夜间主题没写字号，读出来仍是预设字号；只有没存过的设置才用默认字号（2026-11-08 时是 16，ADR-350 起 15）
-	keep.Night = theme.Definition{Version: theme.Version, Base: theme.DarkBase, Font: new(DefaultFont)}
-	if err == nil || !reflect.DeepEqual(got, keep) {
-		t.Fatalf("旧版本主题：%+v %v", got, err)
-	}
-	// 宿主把换好的写回一次，下次读就不再报（2026-11-08 每次启动都报"读主题失败"）
-	if !errors.Is(err, ErrThemeUpgraded) {
-		t.Fatalf("旧版本主题要能认出来写回：%v", err)
-	}
-	if err := s.SetAppearance(got); err != nil {
-		t.Fatal(err)
-	}
-	if again, err := s.Appearance(); err != nil || !reflect.DeepEqual(again, keep) {
-		t.Fatalf("写回后再读：%+v %v", again, err)
 	}
 	if err := os.Remove(s.File()); err != nil {
 		t.Fatal(err)
@@ -77,43 +49,91 @@ func TestAppearancePersistence(t *testing.T) {
 	}
 }
 
-// 字体：空的读成默认字体（加默认字体之前存的外观也换新默认），明确选的系统字体和别的字体名原样保留。
-func TestAppearanceFontDefaults(t *testing.T) {
+// 旧版 MewTypeUI 写下的 desktop-settings.json（含 light/night/colors/metrics/旧版本号）
+// 必须静默无错读出，保留 mode、font 和 typography.body.size。
+func TestAppearanceLegacyJSONCompat(t *testing.T) {
 	s := New(newDir(t))
-	v := theme.Version
-	for font, want := range map[string]string{`""`: DefaultFont, `"` + SystemFont + `"`: SystemFont, `"Microsoft YaHei"`: "Microsoft YaHei"} {
-		raw := fmt.Sprintf(`{"appearance":{"mode":"light","light":{"version":%d,"base":"desktop-light","font":%s},"night":{"version":%d,"base":"desktop-dark"}}}`, v, font, v)
-		writeFile(t, s, raw)
-		got, err := s.Appearance()
-		if err != nil || *got.Light.Font != want || *got.Night.Font != DefaultFont {
-			t.Fatalf("font=%s：%q %q %v", font, *got.Light.Font, *got.Night.Font, err)
-		}
+	cases := []struct {
+		name string
+		raw  string
+		want Appearance
+	}{
+		{
+			name: "legacy v9 with custom font and body size",
+			raw:  `{"appearance":{"mode":"night","light":{"version":9,"base":"desktop-light","font":"Microsoft YaHei","typography":{"body":{"size":17,"weight":400}},"colors":{"window.text":"#111111ff"}},"night":{"version":9,"base":"desktop-dark","font":"Microsoft YaHei","typography":{"body":{"size":17,"weight":400}}}}}`,
+			want: Appearance{Mode: "night", Font: "Microsoft YaHei", TextSize: 17},
+		},
+		{
+			name: "legacy v6 old version preserves mode",
+			raw:  `{"appearance":{"mode":"light","light":{"version":6,"dark":false,"colors":{"window.text":"#000000ff"}},"night":{"version":9,"base":"desktop-dark"}}}`,
+			want: Appearance{Mode: "light", Font: DefaultFont, TextSize: DefaultTextSize},
+		},
+		{
+			name: "legacy empty font falls back to DefaultFont",
+			raw:  `{"appearance":{"mode":"system","light":{"version":9,"base":"desktop-light","font":""},"night":{"version":9,"base":"desktop-dark"}}}`,
+			want: Appearance{Mode: "system", Font: DefaultFont, TextSize: DefaultTextSize},
+		},
+		{
+			name: "legacy system font preserved",
+			raw:  `{"appearance":{"mode":"light","light":{"version":9,"base":"desktop-light","font":"` + SystemFont + `"},"night":{"version":9,"base":"desktop-dark"}}}`,
+			want: Appearance{Mode: "light", Font: SystemFont, TextSize: DefaultTextSize},
+		},
+		{
+			name: "legacy night-only font and size",
+			raw:  `{"appearance":{"mode":"night","light":{"version":9,"base":"desktop-light"},"night":{"version":9,"base":"desktop-dark","font":"Maple Mono NF CN","typography":{"body":{"size":14}}}}}`,
+			want: Appearance{Mode: "night", Font: "Maple Mono NF CN", TextSize: 14},
+		},
 	}
-	// 字号离谱或字体名带控制字符：改回默认并报 ErrTextReset，其余设置留着
-	bad := fmt.Sprintf(`{"appearance":{"mode":"night","light":{"version":%d,"base":"desktop-light","typography":{"body":{"size":900,"weight":400}},"font":"a\u0000b"},"night":{"version":%d,"base":"desktop-dark"}}}`, v, v)
-	writeFile(t, s, bad)
-	got, err := s.Appearance()
-	if !errors.Is(err, ErrTextReset) || got.Mode != "night" {
-		t.Fatalf("坏值：%+v %v", got.Mode, err)
-	}
-	light, _, cerr := got.Compile()
-	if cerr != nil || light.Typography().Body().Size() != theme.Light().Typography().Body().Size() || light.Typography().Font() != DefaultFont {
-		t.Fatalf("坏值没改回默认：%v", cerr)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			writeFile(t, s, tc.raw)
+			got, err := s.Appearance()
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }
 
-// 没存过设置时正文字号是 16（原型默认，主人 2026-11-08），亮色和夜间一样；字号档和间距跟着同比例缩放。
-func TestDefaultAppearanceTextSize16(t *testing.T) {
-	light, night, err := DefaultAppearance().Compile()
-	if err != nil {
+// 字体：空的读成默认字体，明确选的系统字体和别的字体名原样保留；坏值重置并报 ErrTextReset。
+func TestAppearanceFontDefaults(t *testing.T) {
+	s := New(newDir(t))
+	for font, want := range map[string]string{`""`: DefaultFont, `"` + SystemFont + `"`: SystemFont, `"Microsoft YaHei"`: "Microsoft YaHei"} {
+		raw := fmt.Sprintf(`{"appearance":{"mode":"light","font":%s,"textSize":15}}`, font)
+		writeFile(t, s, raw)
+		got, err := s.Appearance()
+		if err != nil || got.Font != want {
+			t.Fatalf("font=%s：%q %v", font, got.Font, err)
+		}
+	}
+	// 字号离谱或字体名带控制字符（含旧版 JSON 形态）：改回默认并报 ErrTextReset，其余设置留着
+	for _, bad := range []string{
+		`{"appearance":{"mode":"night","font":"a\u0000b","textSize":900}}`,
+		`{"appearance":{"mode":"night","light":{"version":9,"base":"desktop-light","typography":{"body":{"size":900,"weight":400}},"font":"a\u0000b"},"night":{"version":9,"base":"desktop-dark"}}}`,
+	} {
+		writeFile(t, s, bad)
+		got, err := s.Appearance()
+		if !errors.Is(err, ErrTextReset) || got.Mode != "night" {
+			t.Fatalf("坏值 %s：%+v %v", bad, got, err)
+		}
+		if got.TextSize != DefaultTextSize || got.Font != DefaultFont {
+			t.Fatalf("坏值没改回默认：%+v", got)
+		}
+		if err := got.Validate(); err != nil {
+			t.Fatalf("重置后的外观应合法：%v", err)
+		}
+	}
+}
+
+func TestDefaultAppearanceTextSize(t *testing.T) {
+	def := DefaultAppearance()
+	if err := def.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	for name, th := range map[string]*theme.Theme{"亮色": light, "夜间": night} {
-		if got := th.Typography().Body().Size(); got != DefaultTextSize {
-			t.Errorf("%s正文字号 %v，应为 %v", name, got, DefaultTextSize)
-		}
-		if got, preset := th.Typography().Sidebar().Size(), theme.Light().Typography().Sidebar().Size(); got <= preset {
-			t.Errorf("%s侧栏字号 %v 没跟着放大（预设 %v）", name, got, preset)
-		}
+	if def.TextSize != DefaultTextSize || def.Font != DefaultFont || def.Mode != "system" {
+		t.Fatalf("unexpected default appearance: %+v", def)
 	}
 }

@@ -565,15 +565,12 @@ type toolOutcome struct {
 	err error
 }
 
-// 到点先收已经完成的结果（保留详情和错误），再等正在写入的 edit 发布成功状态。
-func toolResultAtTimeout(out <-chan toolOutcome, committed *tools.EditCommit, cancel context.CancelFunc) (toolOutcome, bool) {
+// 到点先收已经完成的结果（保留详情和错误）。
+func toolResultAtTimeout(out <-chan toolOutcome) (toolOutcome, bool) {
 	select {
 	case x := <-out:
 		return x, true
 	default:
-	}
-	if r, ok := committed.Finish(cancel); ok {
-		return toolOutcome{r: r}, true
 	}
 	return toolOutcome{}, false
 }

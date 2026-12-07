@@ -97,9 +97,8 @@ func (s *stagedStop) finish() {
 	s.force()
 }
 
-// stopsAtOnce：命令是主人喊停时最该马上停的（可能在删东西、可能跑很久），杀进程树也是它定义好的结束方式。
-// 宽限留给写文件这类很快结束、打断反而留半截的工具。ask_owner 只是在等主人，没有半截可留，卡片要马上收回。
-func stopsAtOnce(tool string) bool { return tool == "powershell" || tool == "ask_owner" }
+// stopsAtOnce：ask_owner 只是在等主人，没有半截可留，卡片要马上收回。
+func stopsAtOnce(tool string) bool { return tool == "ask_owner" }
 
 func stopOf(ctx context.Context) *stagedStop {
 	s, _ := ctx.Value(stopContextKey{}).(*stagedStop)

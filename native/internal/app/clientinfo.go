@@ -19,7 +19,6 @@ import (
 	"sumika-native/internal/kernel"
 	"sumika-native/internal/settingsreg"
 	"sumika-native/internal/settingtool"
-	"sumika-native/internal/turn"
 )
 
 func (a *App) openClientInfo() error {
@@ -41,15 +40,11 @@ func (a *App) clientInfoOwner(in kernel.Invocation, aud audience.Audience) bool 
 		return false
 	}
 	if s.Channel == "console" {
-		return s.Platform == "local" && s.AccountID == "desktop" && strings.HasPrefix(s.Conversation, "console:") && a.authority != nil && a.localClientAuthority(s)
+		return s.Platform == "local" && s.AccountID == "desktop" && s.Scene == "private" && strings.HasPrefix(s.Conversation, "console:") && !strings.Contains(s.Conversation, ":group:") && !audience.IsThread(s.Conversation)
 	}
 	conv, err := types.ParseConversation(s.Conversation)
 	owner := string(a.cfg.QQ.Owner)
 	return err == nil && s.Platform == "qq" && conv.Channel == "qq" && conv.Scene == "private" && validClientQQID(owner) && validClientQQID(a.account) && owner != a.account && s.AccountID == a.account && conv.Self == a.account && conv.ID == owner && s.CharacterID == a.character
-}
-func (a *App) localClientAuthority(s kernel.Scope) bool {
-	_, err := a.authority.Resolve(s)
-	return err == nil
 }
 
 func (a *App) inspectClient(ctx context.Context, in kernel.Invocation, aud audience.Audience, manage bool) (clientinfo.View, error) {
@@ -187,7 +182,7 @@ func (a *App) clientCapabilities(s kernel.Scope, aud audience.Audience, links *L
 		{"memory", "检索和整理角色记忆；写入仍受独立许可限制"},
 		{"link-reader", "读取链接资料；自动展开独立于角色回复"},
 		{"repeater", "在允许的群会话自动跟随复读"}, {"poke", "在允许的 QQ 会话自动戳回去"},
-		{"skills", "按需读取技能说明"}, {"web", "搜索和抓取网页"}, {"subagent", "创建和查询子任务"}, {"projectcontext", "读取可信工作区说明"}, {"mcp", "调用配置允许的 MCP 工具"},
+		{"web", "搜索和抓取网页"}, {"mcp", "调用配置允许的 MCP 工具"},
 		{"channel-responder", "把渠道消息交给角色并处理回合结果"}, {clientinfo.ID, "查询客户端能力与设置，只读"}, {settingtool.ID, "提议修改设置、所有者确认后写入、查改动记录、回滚"},
 	}
 	registered := a.hub.RegisteredPlugins()
@@ -216,7 +211,7 @@ func (a *App) clientCapabilities(s kernel.Scope, aud audience.Audience, links *L
 	for _, d := range descriptions {
 		on := slices.Contains(registered, d.id)
 		c := clientinfo.Capability{AvailabilityKnown: true, ID: d.id, Description: d.description, State: "未注册", Reason: "未启用或未装配；没有健康探测结果"}
-		enabled, hasSwitch := map[string]bool{"skills": a.cfg.Skills.Enabled, "web": a.cfg.Web.Enabled, "subagent": a.cfg.Subagents.Enabled, "projectcontext": a.cfg.ProjectContext.Enabled}[d.id]
+		enabled, hasSwitch := map[string]bool{"web": a.cfg.Web.Enabled}[d.id]
 		if hasSwitch && !enabled {
 			c.State = "已关闭"
 			c.Reason = "启动配置未启用"
@@ -247,14 +242,16 @@ func (a *App) clientCapabilities(s kernel.Scope, aud audience.Audience, links *L
 				if !set {
 					enabled = d.id == "poke" && s.Scene == "private"
 				}
-				c.Available = enabled && (d.id == "poke" || s.Scene == "group") && a.modeOf(conv) == channel.ModeSpeak
+				mode := a.modeOf(conv)
+				if d.id == "poke" {
+					mode = a.outletMode(a.character, pokeOrigin, conv)
+				}
+				c.Available = enabled && (d.id == "poke" || s.Scene == "group") && mode == channel.ModeSpeak
 				if d.id == "poke" && s.Scene == "private" {
 					c.Available = c.Available && a.qqPrivateReplyOK(conv) && a.roster.CanTrigger("qq", a.roster.Resolve("qq", conv.ID).ID)
 				}
 			}
-		case "projectcontext":
-			c.Available, c.Reason = a.projectContextState(s)
-		case "skills", "web", "subagent", "mcp":
+		case "web", "mcp":
 			c.Available = on && s.Channel == "console" && s.Scene == "private" && a.clientInfoOwner(kernel.Invocation{Scope: s, Kind: kernel.KindForeground}, aud)
 			if !c.Available {
 				c.Reason = "未启用，或当前场合不开放此能力"
@@ -268,36 +265,4 @@ func (a *App) clientCapabilities(s kernel.Scope, aud audience.Audience, links *L
 		out = append(out, c)
 	}
 	return out
-}
-
-// projectContextState 核验的是"这个会话的工作目录是否在信任根里"：不在就一个说明文件也不会读，而且模型这边看不出来。
-// 只说本地私聊；真正的读取仍由 projectcontext 插件逐次核对信任和身份。
-func (a *App) projectContextState(s kernel.Scope) (bool, string) {
-	switch {
-	case !a.cfg.ProjectContext.Enabled:
-		return false, "启动配置未启用"
-	case s.Channel != "console" || s.Scene != "private":
-		return false, "只在本地私聊读取工作区说明"
-	case a.projectTrust == nil:
-		return false, "项目说明没有开启"
-	}
-	cwd, err := a.workspaceFor(context.Background(), s.Conversation)
-	if err != nil {
-		return false, "工作目录用不了：" + err.Error()
-	}
-	if cwd == "" {
-		cwd = a.workdir()
-	}
-	ws, err := turn.NewWorkspace(s.Conversation, cwd)
-	if err != nil {
-		return false, "工作目录无法确认：" + err.Error()
-	}
-	trusted, err := a.projectTrust.Trusted(context.Background(), ws)
-	switch {
-	case err != nil:
-		return false, "信任根无法确认：" + err.Error()
-	case !trusted:
-		return false, "工作目录 " + ws.Root + " 还没有信任，工作区说明（AGENTS.md 等）不会读取；里面有说明文件时，在本地聊天里开始对话会问所有者一次，答“记住”就不再问（也可以手写 projectContext.trustedRoots）"
-	}
-	return true, "工作目录 " + ws.Root + " 已经信任，开始对话和读写其中文件时会带上说明文件"
 }

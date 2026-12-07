@@ -10,14 +10,13 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"sumika-native/internal/ecosystem"
 	"sumika-native/internal/kernel"
 )
 
 type ResolvedCall struct {
 	client     *Client
 	server     *server
-	access     ecosystem.Access
+	access     Access
 	entry      Entry
 	args       json.RawMessage
 	generation uint64
@@ -26,7 +25,7 @@ type ResolvedCall struct {
 	approved   bool
 }
 
-func (c *Client) Resolve(ctx context.Context, a ecosystem.Access, id, digest string, args json.RawMessage) (*ResolvedCall, error) {
+func (c *Client) Resolve(ctx context.Context, a Access, id, digest string, args json.RawMessage) (*ResolvedCall, error) {
 	var parsed map[string]any
 	if err := json.Unmarshal(args, &parsed); err != nil || parsed == nil {
 		return nil, fmt.Errorf("MCP arguments 必须为 object")
@@ -50,7 +49,7 @@ func (c *Client) Resolve(ctx context.Context, a ecosystem.Access, id, digest str
 						s.mu.Unlock()
 						return nil, fmt.Errorf("MCP 参数不符 schema: %w", err)
 					}
-					p := &ResolvedCall{client: c, server: s, access: a, entry: e, args: append(json.RawMessage(nil), args...), generation: s.generation, id: ecosystem.ID()}
+					p := &ResolvedCall{client: c, server: s, access: a, entry: e, args: append(json.RawMessage(nil), args...), generation: s.generation, id: newID()}
 					s.mu.Unlock()
 					return p, nil
 				}
@@ -58,7 +57,7 @@ func (c *Client) Resolve(ctx context.Context, a ecosystem.Access, id, digest str
 		}
 		s.mu.Unlock()
 	}
-	return nil, ecosystem.ErrDenied
+	return nil, ErrDenied
 }
 func (p *ResolvedCall) Target() (server, raw, public, digest string) {
 	return p.entry.ServerID, p.entry.RawName, p.entry.PublicID, p.entry.SchemaDigest
@@ -93,7 +92,7 @@ func (p *ResolvedCall) Approve(ctx context.Context, approve func(context.Context
 	p.server.mu.Lock()
 	defer p.server.mu.Unlock()
 	if !p.validLocked(ctx) {
-		return ecosystem.ErrDenied
+		return ErrDenied
 	}
 	p.approved = true
 	return nil
@@ -116,7 +115,7 @@ func (p *ResolvedCall) Execute(ctx context.Context) (*mcp.CallToolResult, error)
 	s.mu.Lock()
 	if !p.approved || !p.validLocked(ctx) {
 		s.mu.Unlock()
-		return nil, ecosystem.ErrDenied
+		return nil, ErrDenied
 	}
 	session, cancels := s.session, s.cancels
 	epoch := s.recovery.epoch // 调用中主人显式连接、停用过，失败后就不自动重连了

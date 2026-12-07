@@ -104,7 +104,7 @@ func countingExec(n *atomic.Int32) func(*Config) {
 	}
 }
 
-const writeCall = `{"path":"a.txt","content":"x"}`
+const writeCall = `{"target":"a.txt"}`
 
 // 出字时被杀：这一轮没有结局，新进程记成被打断；她那句没存下，下一句照常回，库里两轮各一个结局
 func TestCrashWhileStreaming(t *testing.T) {
@@ -139,7 +139,7 @@ func TestCrashWhileStreaming(t *testing.T) {
 func TestCrashWhileToolRuns(t *testing.T) {
 	t.Parallel()
 	entered := make(chan struct{}, 1)
-	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("write", writeCall) + `,` + textReply + `]`,
+	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("open", writeCall) + `,` + textReply + `]`,
 		mutate: func(c *Config) {
 			c.ExecTool = func(ctx context.Context, _, _ string, _ jsjson.Value) (tools.Result, error) {
 				entered <- struct{}{}
@@ -157,7 +157,7 @@ func TestCrashWhileToolRuns(t *testing.T) {
 	if s := r.stepState("c1"); s.status != "error" || !strings.Contains(s.preview, "不知道结果") {
 		t.Fatalf("新进程把它记成出错、不知道结果：%+v", s)
 	}
-	if got := r.turnsInDB(); len(got) != 1 || got[0] != (turnOutcome{"interrupted", `["write"]`}) {
+	if got := r.turnsInDB(); len(got) != 1 || got[0] != (turnOutcome{"interrupted", `["open"]`}) {
 		t.Fatalf("回合被打断、带上不知道结果的工具：%+v", got)
 	}
 	r.send("刚才写好了吗")
@@ -168,7 +168,7 @@ func TestCrashWhileToolRuns(t *testing.T) {
 		t.Fatalf("结局只有一个：%+v", s)
 	}
 	// 她的历史里没有工具调用（只从 events 重建），提醒她一次：哪个工具不知道结果、先确认再继续
-	if b := r.body(0); !strings.Contains(b, "上一轮还没做完，后台就退出了：write跑到一半，不知道结果") {
+	if b := r.body(0); !strings.Contains(b, "上一轮还没做完，后台就退出了：open跑到一半，不知道结果") {
 		t.Fatalf("提醒她一次：%s", b)
 	}
 	r.send("好")
@@ -183,7 +183,7 @@ const interruptedNote = "后台就退出了"
 func killDuringTool(t *testing.T) *harness {
 	t.Helper()
 	entered := make(chan struct{}, 1)
-	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("write", writeCall) + `,` + textReply + `]`,
+	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("open", writeCall) + `,` + textReply + `]`,
 		mutate: func(c *Config) {
 			c.ExecTool = func(ctx context.Context, _, _ string, _ jsjson.Value) (tools.Result, error) {
 				entered <- struct{}{}
@@ -205,13 +205,13 @@ func TestCrashTwiceStillReminded(t *testing.T) {
 		mutate: func(c *Config) { c.OnDelta = func(s string) { delta <- s } }})
 	r1.hub.Send(r1.c.CharacterID, "刚才写好了吗")
 	recv(t, delta, "第二个进程开始回")
-	if !strings.Contains(r1.body(0), "write跑到一半") {
+	if !strings.Contains(r1.body(0), "open跑到一半") {
 		t.Fatalf("第二个进程提醒了：%s", r1.body(0))
 	}
 	var ran atomic.Int32
 	r2 := restart(t, r1, harnessOpts{mode: "yolo", replies: `[` + textReply + `]`, mutate: countingExec(&ran)})
 	r2.send("在吗")
-	if !strings.Contains(r2.body(0), "write跑到一半") || ran.Load() != 0 {
+	if !strings.Contains(r2.body(0), "open跑到一半") || ran.Load() != 0 {
 		t.Fatalf("第三个进程照样提醒、不重跑：%d 次\n%s", ran.Load(), r2.body(0))
 	}
 }
@@ -228,7 +228,7 @@ func TestCrashReminderSurvivesEarlyError(t *testing.T) {
 	}
 	r.hub.Cfg.Models[r.c.CharacterID] = model
 	r.send("模型回来了")
-	if !strings.Contains(r.body(0), "write跑到一半") {
+	if !strings.Contains(r.body(0), "open跑到一半") {
 		t.Fatalf("出错的那一轮没交到她手上，这一轮还要提醒：%s", r.body(0))
 	}
 }
@@ -238,7 +238,7 @@ func TestCrashWhileWaitingApproval(t *testing.T) {
 	t.Parallel()
 	asked := make(chan approval.Request, 1)
 	var oldRan atomic.Int32
-	h := newHarnessOpts(t, harnessOpts{replies: `[` + callReply("write", writeCall) + `,` + textReply + `]`, mutate: countingExec(&oldRan)})
+	h := newHarnessOpts(t, harnessOpts{replies: `[` + callReply("open", writeCall) + `,` + textReply + `]`, mutate: countingExec(&oldRan)})
 	h.approvals.OnRequest = append(h.approvals.OnRequest, func(req approval.Request) { asked <- req })
 	h.hub.Send(h.c.CharacterID, "写个文件")
 	req := recv(t, asked, "审批卡片")
@@ -353,7 +353,7 @@ func TestCrashAfterOwnerCancelled(t *testing.T) {
 	t.Parallel()
 	asked := make(chan approval.Request, 1)
 	var oldRan atomic.Int32
-	h := newHarnessOpts(t, harnessOpts{replies: `[` + callReply("write", writeCall) + `,` + textReply + `]`, mutate: countingExec(&oldRan)})
+	h := newHarnessOpts(t, harnessOpts{replies: `[` + callReply("open", writeCall) + `,` + textReply + `]`, mutate: countingExec(&oldRan)})
 	h.approvals.OnRequest = append(h.approvals.OnRequest, func(req approval.Request) { asked <- req })
 	out := h.hub.Send(h.c.CharacterID, "写个文件")
 	recv(t, asked, "审批卡片")

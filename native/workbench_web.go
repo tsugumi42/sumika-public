@@ -24,8 +24,8 @@ import (
 type webOrderKind struct{ key, title, hint string }
 
 var webOrderKinds = []webOrderKind{
-	{"web.searchOrder", "搜索服务的先后", "自动挑选时从上往下取第一个能用的：填了 key 且没用完。"},
-	{"web.fetchOrder", "网页读取的先后", "从上往下试，前一家读不到（报错、没内容、人机校验）就换下一家。"},
+	{"web.searchOrder", "搜索服务的先后", "按序取首个可用项"},
+	{"web.fetchOrder", "网页读取的先后", "按序尝试，失败自动回退下一家"},
 }
 
 // 各家的叫法、key 在设置注册表里的键、不用 key 的家。
@@ -185,6 +185,7 @@ func (a *app) loadWebOrder(reg api.SettingsRegistry, now time.Time) {
 				return // 写入在路上：别拿读到的旧顺序盖掉刚拖好的
 			}
 			st.apply(v)
+			a.applyRegView(v)
 		})
 	}()
 }
@@ -273,6 +274,7 @@ func (a *app) reorderWeb(reg api.SettingsRegistry, key string, rows []int, to in
 			switch {
 			case err == nil:
 				st.apply(v)
+				a.applyRegView(v)
 			case errors.As(err, &saved):
 				st.note, st.loaded = "顺序已保存，但重新读取设置失败："+saved.Cause.Error(), time.Time{}
 			default:

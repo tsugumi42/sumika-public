@@ -66,7 +66,7 @@ func TestProjectionAgreesWithRegistryEffect(t *testing.T) {
 			t.Errorf("%s 投影状态 %v 和注册表的生效方式 %s 对不上", key, item.State, entry.Effect)
 		}
 	}
-	if checked < 60 {
+	if checked < 50 {
 		t.Fatalf("只核对了 %d 个键，投影被改小了？", checked)
 	}
 }
@@ -77,7 +77,6 @@ func TestProjectionFixesStaleDisabledAndEnabledKeys(t *testing.T) {
 	items := readDefaultSettings(t)
 	live := []string{
 		"vision.direct", "vision.directMax", // app/images.go:130,134
-		"tools.workdir", "tools.approvalMinutes", "tools.approvalMode", "tools.lineEnding", "tools.autoApproveDirs", // app/app.go:476-489、974；host.go:454
 		"backup.dir", "backup.daily", "backup.dailyMedia", "backup.alertGB", "backup.minFreeGB", "backup.runMaxHours", "backup.closeWaitSeconds", // app/backup.go:68-77
 	}
 	for _, key := range live {
