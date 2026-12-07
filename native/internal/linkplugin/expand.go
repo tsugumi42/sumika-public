@@ -272,7 +272,9 @@ func (p *Plugin) run(j job) {
 		// 并发启动 start（贴开始表情/私聊状态）与 f.run（抓链接），避免首包白等一次 WS RTT。
 		j.run.startDone = make(chan struct{})
 		p.concludeWG.Add(1)
+		p.trackBG(1)
 		go func() {
+			defer p.trackBG(-1)
 			defer p.concludeWG.Done()
 			defer close(j.run.startDone)
 			p.start(j)
@@ -295,7 +297,9 @@ func (p *Plugin) run(j job) {
 			}
 			if run.source.Inbound.Conv.Scene == types.SceneGroup && run.ctx.Err() == nil {
 				p.concludeWG.Add(1)
+				p.trackBG(1)
 				go func() {
+					defer p.trackBG(-1)
 					defer p.concludeWG.Done()
 					defer cleanup()
 					p.conclude(run, ex, delivered, failed)

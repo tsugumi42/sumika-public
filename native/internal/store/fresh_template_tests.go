@@ -10,12 +10,37 @@ import (
 // 一个包几百条就是十几秒（规范-测试耗时）。同一套迁移（目录加版本表名，或护栏的一组轨）在这个进程里只跑一次，
 // 第一个建好的库做成模板，之后新建的库直接拷这份字节。正式程序不走这里：testFastSync 只有测试程序才开。
 var (
-	tplMu sync.Mutex
-	tpls  = map[string][]byte{}
+	tplMu      sync.Mutex
+	tpls       = map[string][]byte{}
+	tplBuildMu = map[string]*sync.Mutex{}
 )
 
+func canUseStoreTemplate() bool {
+	return testFastSync.Load() && migrationFS == migrations
+}
+
+// lockTemplateBuild 对同一模板键串行化首次构建：进程启动时多个并行测试同时建空库只跑一次迁移，其余直接复用模板。
+func lockTemplateBuild(key string) func() {
+	if !canUseStoreTemplate() {
+		return func() {}
+	}
+	tplMu.Lock()
+	if _, have := tpls[key]; have {
+		tplMu.Unlock()
+		return func() {}
+	}
+	m := tplBuildMu[key]
+	if m == nil {
+		m = &sync.Mutex{}
+		tplBuildMu[key] = m
+	}
+	tplMu.Unlock()
+	m.Lock()
+	return m.Unlock
+}
+
 func templateBytes(key string) []byte {
-	if !testFastSync.Load() {
+	if !canUseStoreTemplate() {
 		return nil
 	}
 	tplMu.Lock()
@@ -25,7 +50,7 @@ func templateBytes(key string) []byte {
 
 // saveTemplate 在新建的库迁移完以后记下它的内容；失败就不记，之后的库照旧自己迁移。
 func saveTemplate(db *sql.DB, file, key string) {
-	if !testFastSync.Load() {
+	if !canUseStoreTemplate() {
 		return
 	}
 	tplMu.Lock()

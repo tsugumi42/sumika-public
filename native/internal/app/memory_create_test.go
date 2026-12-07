@@ -166,6 +166,7 @@ CREATE TABLE episodes (id TEXT PRIMARY KEY, text TEXT, scope TEXT, conversation 
 // 建库失败不拦启动：别的角色照常挂记忆，这个角色不挂、一条带角色/路径/原因词的提醒；
 // 调用前不存在的文件不留下，调用前就在的 0 字节文件不删；去掉注入再启动一次自动建成、提醒清掉（验收 5）。
 func TestMemoryCreateFailureDoesNotBlockStartup(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	goMemoryDB(t, e, testChar)
 	cardOnly(t, e, "nodb")
@@ -294,6 +295,7 @@ func TestBrokenCardMemoryBranches(t *testing.T) {
 
 // 角色目录是数据目录外的联接：按建库失败软退、有提醒，数据目录外不建任何文件（验收 5a）。
 func TestMemoryCreateLinkFailsSoft(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	outside := t.TempDir()
 	parent := filepath.Join(e.data, "go", "characters")

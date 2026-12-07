@@ -9,6 +9,7 @@ import (
 
 // 插件清单只把 failed 的交给环境项，别的状态不报。
 func TestFailedPlugins(t *testing.T) {
+	t.Parallel()
 	got := failedPlugins([]turn.PluginStatus{
 		{ID: "memory", State: "active"},
 		{ID: "calendar", State: "failed", Err: "bad config"},
@@ -21,6 +22,7 @@ func TestFailedPlugins(t *testing.T) {
 
 // 后台不在接收模式时运行部分返回零值，宿主会按“后台没开/只看历史”记 unknown。
 func TestEnvInputsOutsideReceive(t *testing.T) {
+	t.Parallel()
 	a := &App{opt: Options{Mode: Archive}}
 	in := a.EnvInputs(context.Background())
 	if in.Gateway.Available || in.Embed.Available || in.Backup.Available || in.MCP.Available {

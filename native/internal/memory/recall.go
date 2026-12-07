@@ -165,42 +165,60 @@ type Memory struct {
 // 本地嵌入未 ready 时跳过启动时的向量同步（不等它起来）：宿主在嵌入就绪时调 EmbeddingReady 补一次（只读的也补）；
 // 守卫仍持有同一实例，句向量就绪后按需补。
 func Open(ctx context.Context, memoryDB string, e embed.Embedder, people []Person, opt Options) (*Memory, error) {
+	return openWithDB(ctx, memoryDB, nil, false, e, people, opt)
+}
+
+func openWithDB(ctx context.Context, memoryDB string, preDB *sql.DB, freshCreated bool, e embed.Embedder, people []Person, opt Options) (*Memory, error) {
 	if opt.Character != "" || opt.Writable {
 		if err := ValidCharacterID(opt.Character); err != nil {
+			if preDB != nil {
+				preDB.Close()
+			}
 			return nil, err
 		}
 	}
-	tracks, err := memoryTracks()
-	if err != nil {
-		return nil, err
-	}
-	// 启动时不迁移角色库，只做护栏的只读探查：太新（或认不出、探查失败）就整个不启动；
-	// 有待跑迁移不算错，只读挂载照旧读，可写打开仍由 schemaReady 返回 ErrNeedsMigration。
-	if _, err := inspectMemoryGuard(ctx, memoryDB, tracks); err != nil {
-		return nil, err
-	}
-	var db *sql.DB
-	if opt.Writable {
-		if err = mustBeFile(memoryDB); err != nil {
+	db := preDB
+	if db == nil {
+		tracks, err := memoryTracks()
+		if err != nil {
 			return nil, err
 		}
-		db, err = openWritable(memoryDB)
-		if err == nil {
-			if err = schemaReady(ctx, db); err != nil {
-				db.Close()
+		// 启动时不迁移角色库，只做护栏的只读探查：太新（或认不出、探查失败）就整个不启动；
+		// 有待跑迁移不算错，只读挂载照旧读，可写打开仍由 schemaReady 返回 ErrNeedsMigration。
+		if _, err := inspectMemoryGuard(ctx, memoryDB, tracks); err != nil {
+			return nil, err
+		}
+		if opt.Writable {
+			if err = mustBeFile(memoryDB); err != nil {
 				return nil, err
 			}
+			db, err = openWritable(memoryDB)
+			if err == nil {
+				if err = schemaReady(ctx, db); err != nil {
+					db.Close()
+					return nil, err
+				}
+			}
+		} else {
+			db, err = openReadOnly(memoryDB)
 		}
-	} else {
-		db, err = openReadOnly(memoryDB)
+		if err != nil {
+			return nil, err
+		}
+	} else if opt.Writable && !freshCreated {
+		if err := schemaReady(ctx, db); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
-	if err != nil {
-		return nil, err
-	}
-	items, err := loadItems(db)
-	if err != nil {
-		db.Close()
-		return nil, err
+	var items []Item
+	if !freshCreated {
+		var err error
+		items, err = loadItems(db)
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	x, err := OpenIndex(ctx, SidecarPath(memoryDB))
 	if err != nil {

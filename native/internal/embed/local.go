@@ -79,6 +79,8 @@ type LocalConfig struct {
 	MaxLineTokens int    // --max-line-tokens；0 = 不传（用登记表的值）
 	// OnStatus 把状态变化交给宿主提醒；不带原文，回调在状态锁外执行。
 	OnStatus func(Status)
+	// ExtraEnv 只供测试向假 sumika-models 子进程追加独立环境变量（避免 t.Setenv 阻塞并行）；生产不设。
+	ExtraEnv []string
 }
 
 // LocalConfigFrom 把 sumika.yml 的 embed 一节（和 memory.rerank.model）变成 Local 的配置：装配（app）和评测工具共用这一处，
@@ -485,6 +487,9 @@ func (l *Local) command(port int, token string) *exec.Cmd {
 	}
 	cmd := exec.Command(l.cfg.Exe, args...)
 	cmd.Env = append(os.Environ(), tokenEnv+"="+token)
+	if len(l.cfg.ExtraEnv) > 0 {
+		cmd.Env = append(cmd.Env, l.cfg.ExtraEnv...)
+	}
 	return cmd
 }
 

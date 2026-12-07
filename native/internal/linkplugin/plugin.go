@@ -63,6 +63,7 @@ type Options struct {
 	Debugf         func(format string, args ...any) // DEBUG（设置里关了这一类，正常不展开）；nil 时用 Logf
 	Degrade        *taskrun.Degrader                // 队列满等"没取"的情况记进 task_runs；nil 就不记
 	Now            func() time.Time
+	Clock          types.Clock   // nil 时按系统计时器（Now 仍优先走 opt.Now）
 	MaxLinks       int           // 每条消息最多处理几个链接（3，ADR-217）
 	Workers        int           // 同时取几条消息（5）
 	Queue          int           // 队列长度（256）
@@ -91,10 +92,12 @@ type Plugin struct {
 	jobs   chan job
 	wg     sync.WaitGroup
 
-	mu      sync.Mutex
-	closed  bool
-	pending map[string]*pend // 会话 → 还在取的消息
-	active  map[string]*expansionRun
+	mu       sync.Mutex
+	closed   bool
+	inFlight int
+	idleCh   chan struct{}
+	pending  map[string]*pend // 会话 → 还在取的消息
+	active   map[string]*expansionRun
 	// verdicts 记图被协议端拒收的结论（按场合加图片内容哈希），见 clone.go
 	verdicts   verdictBook
 	plans      planBook       // 最近发出去的计划是哪个链接的（迟到回声的日志用），见 echo.go
@@ -108,6 +111,51 @@ type Plugin struct {
 	legacyOverOnce sync.Once
 	// getLinkHook 只供测试统计单条链接触发了几次 Service.Get；nil 时直调 p.opt.Service.Get。
 	getLinkHook func(context.Context, string) (linkreader.Result, error)
+}
+
+func (p *Plugin) clock() types.Clock {
+	if p.opt.Clock != nil {
+		return p.opt.Clock
+	}
+	return channel.SystemClock{}
+}
+
+func (p *Plugin) trackBG(delta int) {
+	p.mu.Lock()
+	p.trackBGLocked(delta)
+	p.mu.Unlock()
+}
+
+func (p *Plugin) trackBGLocked(delta int) {
+	p.inFlight += delta
+	if p.inFlight <= 0 {
+		p.inFlight = 0
+		if p.idleCh != nil {
+			close(p.idleCh)
+			p.idleCh = nil
+		}
+	}
+}
+
+// Idle 等到已入队的链接任务、群聊收尾与晚到回声撤回协程全部空闲。
+func (p *Plugin) Idle(ctx context.Context) error {
+	for {
+		p.mu.Lock()
+		if p.inFlight == 0 && len(p.jobs) == 0 && len(p.pending) == 0 && len(p.active) == 0 {
+			p.mu.Unlock()
+			return nil
+		}
+		if p.idleCh == nil {
+			p.idleCh = make(chan struct{})
+		}
+		ch := p.idleCh
+		p.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 func (p *Plugin) getLink(ctx context.Context, raw string) (linkreader.Result, error) {
@@ -213,6 +261,11 @@ func (p *Plugin) Close() {
 	for k, pd := range p.pending {
 		close(pd.done)
 		delete(p.pending, k)
+	}
+	p.inFlight = 0
+	if p.idleCh != nil {
+		close(p.idleCh)
+		p.idleCh = nil
 	}
 	p.mu.Unlock()
 }
@@ -380,6 +433,7 @@ func (p *Plugin) push(j job, s channel.Stored, expandAllowed bool) bool {
 		p.active[j.run.state.JobID] = j.run
 	}
 	p.jobs <- j
+	p.trackBGLocked(1)
 	pd := p.pending[j.conv]
 	if pd == nil {
 		pd = &pend{done: make(chan struct{})}
@@ -483,6 +537,7 @@ var longDigits = regexp.MustCompile(`\d{6,}`)
 func (p *Plugin) finish(conv string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.trackBGLocked(-1)
 	pd := p.pending[conv]
 	if pd == nil {
 		return
@@ -501,11 +556,11 @@ func (p *Plugin) waitPending(ctx context.Context, conv string, d time.Duration) 
 	if pd == nil {
 		return
 	}
-	t := time.NewTimer(d)
+	t := p.clock().NewTimer(d)
 	defer t.Stop()
 	select {
 	case <-pd.done:
-	case <-t.C:
+	case <-t.C():
 	case <-ctx.Done():
 	case <-p.ctx.Done():
 	}

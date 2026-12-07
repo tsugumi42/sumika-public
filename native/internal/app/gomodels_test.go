@@ -75,13 +75,15 @@ func openGoModels(t *testing.T, env map[string]string, edit func(*goModelsCfg)) 
 		t.Fatal(err)
 	}
 	r := &goModelsRig{cfg: cfg, dieFile: filepath.Join(dir, "die"), failFile: filepath.Join(dir, "embed-fail")}
-	t.Setenv(embedtest.EnvOn, "1")
-	t.Setenv(embedtest.EnvEmbedModels, cfg.model)
-	t.Setenv(embedtest.EnvRerankModels, "bge-x")
-	t.Setenv(embedtest.EnvDieFile, r.dieFile)
-	t.Setenv(embedtest.EnvEmbedFailFile, r.failFile)
+	extraEnv := []string{
+		embedtest.EnvOn + "=1",
+		embedtest.EnvEmbedModels + "=" + cfg.model,
+		embedtest.EnvRerankModels + "=bge-x",
+		embedtest.EnvDieFile + "=" + r.dieFile,
+		embedtest.EnvEmbedFailFile + "=" + r.failFile,
+	}
 	for k, v := range env {
-		t.Setenv(k, v)
+		extraEnv = append(extraEnv, k+"="+v)
 	}
 
 	e := newEnv(t)
@@ -109,6 +111,10 @@ func openGoModels(t *testing.T, env map[string]string, edit func(*goModelsCfg)) 
 	t.Cleanup(srv.Close)
 	opt := e.options()
 	opt.LLM = llm.New(llm.Magpie(srv.URL))
+	opt.NewEmbed = func(c embed.LocalConfig, logf func(string, ...any)) LocalEmbedding {
+		c.ExtraEnv = append(append([]string(nil), c.ExtraEnv...), extraEnv...)
+		return embed.NewLocal(c, logf)
+	}
 	a, err := Open(context.Background(), opt)
 	if err != nil {
 		t.Fatal(err)
@@ -259,6 +265,7 @@ func TestGoModelsDownChain(t *testing.T) {
 
 // GM7 验收 3b：生产装配出的嵌入器（没注入假的）实现 embed.Typed；重排在就绪前回 ErrUnavailable，就绪后可用（走的是同一个服务的 /v1/rerank）
 func TestAssembledLocalImplementsTypedAndRerank(t *testing.T) {
+	t.Parallel()
 	// 假服务按"卡住文件"报 ready=false：文件在就一直没就绪，删掉才放行，"没就绪"和"就绪"两个场景都是确定的，不靠抢时间
 	hold := filepath.Join(t.TempDir(), "not-ready")
 	if err := os.WriteFile(hold, nil, 0o644); err != nil {
@@ -291,30 +298,37 @@ func TestAssembledLocalImplementsTypedAndRerank(t *testing.T) {
 // 嵌入模型没和守卫门槛对过（不是 gte-multilingual-base）：嵌入就绪也只报 literal-pending、发送钳回试运行，
 // 并且有一条提醒说清为什么（不是 guard:embed——嵌入没坏）；gte 没有这条提醒
 func TestUncalibratedEmbeddingModelNotice(t *testing.T) {
-	r := openGoModels(t, nil, func(c *goModelsCfg) { c.model = "qwen3-embedding-0.6b-local" })
-	waitFor(t, "嵌入就绪", func() bool { s, _ := r.status(); return s == embed.StatusReady })
-	waitFor(t, "没标定过的提醒", func() bool { _, ok := openAlert(r.a, "guard:uncalibrated"); return ok })
-	time.Sleep(1500 * time.Millisecond) // 给句向量预热留出时间：它做完也不该变 full
-	m := r.a.memories[testChar]
-	if got := m.GuardLevel(); got != "literal-pending" || r.a.guardFull(testChar) {
-		t.Fatalf("嵌入就绪但模型没标定过，该是 literal-pending：%q", got)
-	}
-	if got := r.mode(r.conv); got != channel.ModeDryRun {
-		t.Fatalf("没标定过的模型不该放开 QQ 发送：%s", got)
-	}
-	if keys := r.guardAlerts(); !reflect.DeepEqual(keys, []string{"guard:uncalibrated"}) {
-		t.Fatalf("只该有 guard:uncalibrated（嵌入没坏，不该有 guard:embed）：%v", keys)
-	}
-	al, _ := openAlert(r.a, "guard:uncalibrated")
-	if !strings.Contains(al.Body, "qwen3-embedding-0.6b-local") || !strings.Contains(al.Body, "gte-multilingual-base") {
-		t.Fatalf("提醒该说清是哪个模型、换成哪个：%q", al.Body)
-	}
+	t.Parallel()
+	t.Run("未标定模型", func(t *testing.T) {
+		t.Parallel()
+		r := openGoModels(t, nil, func(c *goModelsCfg) { c.model = "qwen3-embedding-0.6b-local" })
+		waitFor(t, "嵌入就绪", func() bool { s, _ := r.status(); return s == embed.StatusReady })
+		waitFor(t, "没标定过的提醒", func() bool { _, ok := openAlert(r.a, "guard:uncalibrated"); return ok })
+		time.Sleep(1500 * time.Millisecond) // 给句向量预热留出时间：它做完也不该变 full
+		m := r.a.memories[testChar]
+		if got := m.GuardLevel(); got != "literal-pending" || r.a.guardFull(testChar) {
+			t.Fatalf("嵌入就绪但模型没标定过，该是 literal-pending：%q", got)
+		}
+		if got := r.mode(r.conv); got != channel.ModeDryRun {
+			t.Fatalf("没标定过的模型不该放开 QQ 发送：%s", got)
+		}
+		if keys := r.guardAlerts(); !reflect.DeepEqual(keys, []string{"guard:uncalibrated"}) {
+			t.Fatalf("只该有 guard:uncalibrated（嵌入没坏，不该有 guard:embed）：%v", keys)
+		}
+		al, _ := openAlert(r.a, "guard:uncalibrated")
+		if !strings.Contains(al.Body, "qwen3-embedding-0.6b-local") || !strings.Contains(al.Body, "gte-multilingual-base") {
+			t.Fatalf("提醒该说清是哪个模型、换成哪个：%q", al.Body)
+		}
+	})
 
-	g := openGoModels(t, nil, nil)
-	awaitGuardFull(t, g.a)
-	if keys := g.guardAlerts(); len(keys) != 0 {
-		t.Fatalf("gte 不该有守卫提醒：%v", keys)
-	}
+	t.Run("gte正常", func(t *testing.T) {
+		t.Parallel()
+		g := openGoModels(t, nil, nil)
+		awaitGuardFull(t, g.a)
+		if keys := g.guardAlerts(); len(keys) != 0 {
+			t.Fatalf("gte 不该有守卫提醒：%v", keys)
+		}
+	})
 }
 
 // 装配把 sumika.yml 的 embed 一节变成 LocalConfig：modelsExe 空取资源根里的 sumika-models（只认这一处），

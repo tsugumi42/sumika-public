@@ -59,9 +59,18 @@ func newExpandHost(t *testing.T, mode string, fetcher linkreader.ContentFetcher,
 
 // newExpandHostSend 同 newExpandHost，goSend 可关（发送规则不齐时一帧都不该发）
 func newExpandHostSend(t *testing.T, mode string, fetcher linkreader.ContentFetcher, goSend bool, expandExtra ...string) (*testEnv, *App, *expandPeer, *linkFake) {
+	return newExpandHostCore(t, mode, fetcher, goSend, false, expandExtra...)
+}
+
+func newExpandHostTrace(t *testing.T, mode string, fetcher linkreader.ContentFetcher, goSend bool, expandExtra ...string) (*testEnv, *App, *expandPeer, *linkFake) {
+	return newExpandHostCore(t, mode, fetcher, goSend, true, expandExtra...)
+}
+
+func newExpandHostCore(t *testing.T, mode string, fetcher linkreader.ContentFetcher, goSend, pluginTrace bool, expandExtra ...string) (*testEnv, *App, *expandPeer, *linkFake) {
 	t.Helper()
 	e := newEnv(t)
 	e.goSend = goSend
+	e.pluginTrace = pluginTrace
 	// 协议调用时限用宿主默认的 3 秒，不压到 1 秒：时限盖住核验、发送、撤回所有调用，CI 的两核机器挤着跑时正常回包也会晚过 1 秒，
 	// 核验超时关连接、写到一半被取消也关连接（coder/websocket），整条用例跟着红（2026-11-19）。“不回包”的用例因此多等 2 秒。
 	f := &linkFake{}

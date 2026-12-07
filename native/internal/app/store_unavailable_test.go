@@ -53,6 +53,7 @@ func evalStoreUnavailable(t *testing.T, a *App) selfcheck.Result {
 
 // qq 的库太新：App 照常打开，QQ 通道、补录一个都不起；本地私聊照常收发；S14 bad；db status 里 qq 不可用。
 func TestQQStoreUnavailableKeepsLocalChat(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	makeStoreTooNew(t, e.data, "qq")
 	a, d := localDesktop(t, e, llmtest.Script{Reply: llmtest.Text("本地回复")})
@@ -110,6 +111,7 @@ func TestQQStoreUnavailableKeepsLocalChat(t *testing.T) {
 
 // local 的库太新：App 照常打开、不 panic；桌面读本地返回带原因的错误；本地发送也被拒；QQ 照常可用。
 func TestLocalStoreUnavailableDesktopReadFails(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	makeStoreTooNew(t, e.data, "local")
 	a, d := localDesktop(t, e, llmtest.Script{Reply: llmtest.Text("不会用到")})
@@ -139,6 +141,7 @@ func TestLocalStoreUnavailableDesktopReadFails(t *testing.T) {
 
 // 全部打开时 S14 是 ok（App 真的把 Set.Unavailable 交给了自检）。
 func TestStoreUnavailableCheckOkWhenAllOpen(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	a := e.open()
 	t.Cleanup(func() { a.Close() })
@@ -149,6 +152,7 @@ func TestStoreUnavailableCheckOkWhenAllOpen(t *testing.T) {
 
 // W14：QQ 的库不可用时 readPeople 不去开 qq.db（把表删掉：真开了会报错），名册空着。
 func TestReadPeopleSkipsUnavailableQQStore(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	p, err := paths.Open(e.data)
 	if err != nil {
@@ -179,6 +183,7 @@ func TestReadPeopleSkipsUnavailableQQStore(t *testing.T) {
 
 // W15：ExtraChannels 里的平台库不可用时跳过它的通道，别的渠道照常装。
 func TestExtraChannelUnavailableSkipped(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	makeStoreTooNew(t, e.data, "fakeplat")
 	fa := fake.New("fakeplat", types.Caps{})
@@ -209,6 +214,7 @@ func TestExtraChannelUnavailableSkipped(t *testing.T) {
 
 // 所有平台的库都不可用：App 打开失败，错误逐个写出每个平台的原因，不是“没有能用的库”。
 func TestAllStoresUnavailableErrorNamesEach(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	makeStoreTooNew(t, e.data, "qq")
 	makeStoreTooNew(t, e.data, "local")
@@ -239,6 +245,7 @@ func TestAllStoresUnavailableErrorNamesEach(t *testing.T) {
 
 // 只看历史：qq 太新只停 qq，local 能读，db status 照常返回并写出 qq 的原因。
 func TestArchiveTooNewQQKeepsLocalHistory(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	first := e.open()
 	first.Close()

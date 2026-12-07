@@ -32,6 +32,7 @@ func bareBackupApp(t *testing.T, mut func(base string, cfg *config.Config)) (a *
 // 记忆开写前的 memory.db 副本放在 backup.ResolveDir 的结果里：相对路径按数据目录上一级解，不是原样的相对路径；配错了（在数据目录里 / 太宽）算不出来，
 // 连同原因交给 memwrite（它不开写，不会把副本放进数据目录或到处乱放）
 func TestMemoryWriteInputUsesResolvedBackupDir(t *testing.T) {
+	t.Parallel()
 	a, base, _ := bareBackupApp(t, func(base string, cfg *config.Config) { cfg.Backup.Dir = "相对备份" })
 	dir, err := a.backupDirForCopies()
 	if err != nil || dir != filepath.Join(base, "相对备份") {
@@ -49,6 +50,7 @@ func TestMemoryWriteInputUsesResolvedBackupDir(t *testing.T) {
 
 // 整个后台装起来以后，memwrite 拿到的备份目录就是每天备份在用的那个（配置没写 = 数据目录旁边的默认位置，不是空串）
 func TestMemoryWriteInputWiredToBackupService(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	a := e.open()
 	defer a.Close()
@@ -65,6 +67,7 @@ func TestMemoryWriteInputWiredToBackupService(t *testing.T) {
 // 备份目录算不出来时，记忆开写前的 Warn 同一个原因只记一次（每个角色、每次装配都会问，原样都记会刷屏），
 // 文案写明是哪种原因；换一种原因再记一次
 func TestBackupDirForCopiesWarnsOncePerReason(t *testing.T) {
+	t.Parallel()
 	a, base, warns := bareBackupApp(t, func(base string, cfg *config.Config) { cfg.Backup.Dir = filepath.Join(base, "data", "备份") })
 	for range 3 {
 		if _, err := a.backupDirForCopies(); err == nil {

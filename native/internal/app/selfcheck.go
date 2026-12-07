@@ -28,7 +28,7 @@ func (a *App) openSelfcheck() {
 	}
 	var trace selfcheck.Querier
 	var traceDB *sql.DB
-	if db, err := store.OpenReadOnlyFile(a.paths.GoTraceDB()); err != nil {
+	if db, err := store.OpenReadOnlyLazy(a.paths.GoTraceDB()); err != nil {
 		a.warnFor(applog.Selfcheck)("打不开运行记录库的只读连接，依赖它的检查会标无法判定：%v", err)
 	} else {
 		a.selfcheck.dbs = append(a.selfcheck.dbs, db)
@@ -37,7 +37,7 @@ func (a *App) openSelfcheck() {
 	// S8：每个平台聊天库一个只读连接
 	events := map[string]selfcheck.Querier{}
 	for _, name := range a.set.Platforms() {
-		db, err := store.OpenReadOnlyFile(a.paths.ChatDB(name))
+		db, err := store.OpenReadOnlyLazy(a.paths.ChatDB(name))
 		if err != nil {
 			a.warnFor(applog.Selfcheck)("打不开平台 %s 聊天库的只读连接，序号断号检查会标无法判定：%v", name, err)
 			continue

@@ -146,31 +146,40 @@ func schemaReady(ctx context.Context, db *sql.DB) error {
 
 // checkColumns 查 want 里的表和列是不是都在，缺的列在错误里（"表.列"）
 func checkColumns(ctx context.Context, db *sql.DB, want map[string][]string) error {
+	rows, err := db.QueryContext(ctx, `SELECT m.name, p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table'`)
+	if err != nil {
+		return err
+	}
+	have := make(map[string]map[string]bool, len(want))
+	for rows.Next() {
+		var tbl, col string
+		if err := rows.Scan(&tbl, &col); err != nil {
+			rows.Close()
+			return err
+		}
+		if _, needed := want[tbl]; !needed {
+			continue
+		}
+		m := have[tbl]
+		if m == nil {
+			m = map[string]bool{}
+			have[tbl] = m
+		}
+		m[col] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	var missing []string
 	for table, cols := range want {
-		rows, err := db.QueryContext(ctx, `SELECT name FROM pragma_table_info(?)`, table)
-		if err != nil {
-			return err
-		}
-		have := map[string]bool{}
-		for rows.Next() {
-			var c string
-			if err := rows.Scan(&c); err != nil {
-				rows.Close()
-				return err
-			}
-			have[c] = true
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		if len(have) == 0 {
+		m := have[table]
+		if len(m) == 0 {
 			missing = append(missing, table)
 			continue
 		}
 		for _, c := range cols {
-			if !have[c] {
+			if !m[c] {
 				missing = append(missing, table+"."+c)
 			}
 		}

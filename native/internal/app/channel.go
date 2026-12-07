@@ -71,7 +71,7 @@ func (a *App) openLinks() error {
 	if err != nil {
 		return err
 	}
-	lp, err := linkplugin.New(linkplugin.Options{Service: svc, Stores: a.set, Logf: a.logfFor(applog.Linkplugin), Warnf: a.warnFor(applog.Linkplugin), Errorf: a.errorFor(applog.Linkplugin), Debugf: a.debugFor(applog.Linkplugin), Degrade: a.degrade, Now: a.now,
+	lp, err := linkplugin.New(linkplugin.Options{Service: svc, Stores: a.set, Logf: a.logfFor(applog.Linkplugin), Warnf: a.warnFor(applog.Linkplugin), Errorf: a.errorFor(applog.Linkplugin), Debugf: a.debugFor(applog.Linkplugin), Degrade: a.degrade, Now: a.now, Clock: a.clock(),
 		Settings: func() linkplugin.Snapshot {
 			v := a.currentLinks()
 			return linkplugin.Snapshot{Settings: v.Values, Version: v.Version}

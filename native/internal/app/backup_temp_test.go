@@ -14,6 +14,7 @@ import (
 // -data 指到临时目录、配置却读到真实的 backup.dir：数据目录的真实路径在系统临时目录下，一律放数据目录旁边，并记一条 Warn
 // （测试里的 t.TempDir() 就在系统临时目录下，所以这里不用环境变量也能触发）
 func TestBackupDirFollowsDataUnderSystemTemp(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	p, err := paths.Init(filepath.Join(base, "data"))
 	if err != nil {

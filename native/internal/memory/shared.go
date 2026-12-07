@@ -45,6 +45,8 @@ func OpenOwnerPool(ctx context.Context, file string, e embed.Embedder, people []
 	} else {
 		existed = true
 	}
+	var preDB *sql.DB
+	var freshCreated bool
 	if opt.Writable {
 		// 交给护栏之前先只读确认已有的是一个记忆库：外人的库直接报错，不拍快照、不动文件
 		if existed {
@@ -57,19 +59,30 @@ func OpenOwnerPool(ctx context.Context, file string, e embed.Embedder, people []
 			return nil, err
 		}
 		snapshotDir, rel := ownerSnapshot(opt, file)
+		unlock := lockMemoryTemplateBuild("memory")
+		fromTemplate := false
 		db, rep, err := dbguard.Open(ctx, file, tracks, dbguard.Options{
-			SnapshotDir: snapshotDir,
-			RelName:     rel,
+			SnapshotDir:   snapshotDir,
+			RelName:       rel,
+			TemplateReady: func() bool { return fromTemplate },
 			OpenDB: func(file string, fresh bool) (*sql.DB, error) {
-				return openBaseDB(ctx, file, fresh)
+				d, usedTpl, e := openBaseDBWithTemplate(ctx, file, fresh)
+				fromTemplate = usedTpl
+				return d, e
 			},
 		})
-		if db != nil {
-			db.Close()
+		if err == nil && rep.Action == dbguard.ActionCreate && !fromTemplate && db != nil {
+			saveMemoryTemplate(db, file, "memory")
 		}
+		unlock()
 		if err != nil {
+			if db != nil {
+				db.Close()
+			}
 			return nil, err
 		}
+		preDB = db
+		freshCreated = rep.Action == dbguard.ActionCreate
 		if len(rep.Newer) > 0 && opt.Logf != nil {
 			for _, n := range rep.Newer {
 				opt.Logf("主人共用记忆库的迁移轨 %s 比程序新（%d > %d），按兼容版本打开", n.Track, n.Version, n.Latest)
@@ -78,7 +91,7 @@ func OpenOwnerPool(ctx context.Context, file string, e embed.Embedder, people []
 	}
 	opt.Character = "owner-pool"
 	opt.Shared = nil
-	return Open(ctx, file, e, people, opt)
+	return openWithDB(ctx, file, preDB, freshCreated, e, people, opt)
 }
 
 // ownerSnapshot 是主人共用记忆库快照的目录和库相对数据目录的路径；选项没给时放在库文件旁边，方便工具和测试。
@@ -95,40 +108,52 @@ func ownerSnapshot(opt Options, file string) (string, string) {
 
 // openBaseDB 是护栏拿的可写连接：fresh 时先建基础表（BaseSchema），再交给护栏跑 memory 轨。
 func openBaseDB(ctx context.Context, file string, fresh bool) (*sql.DB, error) {
+	db, _, err := openBaseDBWithTemplate(ctx, file, fresh)
+	return db, err
+}
+
+func openBaseDBWithTemplate(ctx context.Context, file string, fresh bool) (*sql.DB, bool, error) {
 	if fresh {
 		if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
-			return nil, err
+			return nil, false, err
+		}
+		if tpl := memoryTemplate("memory"); tpl != nil {
+			if err := os.WriteFile(file, tpl, 0600); err != nil {
+				return nil, false, err
+			}
+			db, err := openWritable(file)
+			return db, err == nil, err
 		}
 		f, err := os.OpenFile(file, os.O_CREATE|os.O_WRONLY, 0600)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if err := f.Close(); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	db, err := openWritable(file)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if fresh {
 		// 基础表要么全建、要么一张不建：半套表会让下次启动认不出是空库，也不再重建（复核 M1）
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil {
 			db.Close()
-			return nil, err
+			return nil, false, err
 		}
 		if _, err := tx.ExecContext(ctx, BaseSchema); err != nil {
 			_ = tx.Rollback()
 			db.Close()
-			return nil, err
+			return nil, false, err
 		}
 		if err := tx.Commit(); err != nil {
 			db.Close()
-			return nil, err
+			return nil, false, err
 		}
 	}
-	return db, nil
+	return db, false, nil
 }
 
 type sharedAction struct {

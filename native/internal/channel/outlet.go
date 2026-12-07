@@ -853,6 +853,32 @@ func (o *Outlet) Close() {
 	})
 }
 
+// Idle 等到所有已排入出口的发送计划和收尾资源释放完成。
+func (o *Outlet) Idle(ctx context.Context) error {
+	for {
+		select {
+		case <-o.q.idleChan():
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		o.mu.Lock()
+		if o.releasing == 0 {
+			o.mu.Unlock()
+			return nil
+		}
+		if o.releaseDone == nil {
+			o.releaseDone = make(chan struct{})
+		}
+		ch := o.releaseDone
+		o.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 // seal 封库：先对每个平台的库做最后一次清理，再拦住以后的一切写
 func (o *Outlet) seal() {
 	o.gate.Lock()

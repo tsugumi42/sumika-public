@@ -28,13 +28,16 @@ type Options struct {
 	SnapshotDir string // 快照目录（规格第 5 条：<数据目录>/go/upgrade-snapshots）
 	RelName     string // 库相对数据目录的路径，用来起快照文件名；设了 SnapshotDir 就必填
 	// OpenDB 打开可写连接。fresh 为真表示这次按新库处理（文件不存在、0 字节或一张表都没有）。
-	OpenDB     func(file string, fresh bool) (*sql.DB, error)
-	FreeSpace  func(dir string) (uint64, error) // 空 = 系统实现
-	Now        func() time.Time                 // 空 = time.Now
-	MigratedBy string                           // 空 = MigratedBy()
-	Keep       int                              // 每个库留几份快照；0 = 3
-	Rename     func(old, new string) error      // 空 = 带重试的 os.Rename
-	Remove     func(path string) error          // 空 = 带重试的 os.Remove
+	OpenDB func(file string, fresh bool) (*sql.DB, error)
+	// TemplateReady 只给测试模板用：若 OpenDB(file, true) 已直接拷出包含完整迁移与 sumika_schema 的空库模板，
+	// 返回 true 时跳过本次新建的 runTracks 与 WriteSchema；生产不设（nil）。
+	TemplateReady func() bool
+	FreeSpace     func(dir string) (uint64, error) // 空 = 系统实现
+	Now           func() time.Time                 // 空 = time.Now
+	MigratedBy    string                           // 空 = MigratedBy()
+	Keep          int                              // 每个库留几份快照；0 = 3
+	Rename        func(old, new string) error      // 空 = 带重试的 os.Rename
+	Remove        func(path string) error          // 空 = 带重试的 os.Remove
 }
 
 // TrackReport 是 Report 里一条轨这次开库前后的版本。
@@ -284,6 +287,10 @@ func (o Options) create(ctx context.Context, file string, tracks []Track, rep Re
 		db = nil
 	}
 	if err == nil {
+		if o.TemplateReady != nil && o.TemplateReady() {
+			rep.Tracks = createdTracks(tracks)
+			return db, rep, nil
+		}
 		failed, failErr := runTracks(ctx, db, tracks, nil)
 		if failErr == nil {
 			if werr := WriteSchema(ctx, db, tracks, o.MigratedBy, o.Now()); werr != nil {

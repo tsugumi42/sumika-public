@@ -17,6 +17,7 @@ import (
 // 装配：真的 store.Set 开在临时数据目录里，备份服务登记它的各平台聊天库、trace 库和表情包来源；
 // 手动备份做出来的清单里这些库是“持有方登记”的，表情包只带 emoji 段、头像登记里的文件，普通图片不带。
 func TestBackupWiringWithRealStores(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	p, err := paths.Init(filepath.Join(base, "data"))
 	if err != nil {
@@ -108,6 +109,7 @@ func TestBackupWiringWithRealStores(t *testing.T) {
 }
 
 func TestBackupNowReportsBusyAndBadDir(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	p, _ := paths.Init(filepath.Join(base, "data"))
 	cfg := config.Defaults()

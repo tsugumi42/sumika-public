@@ -106,6 +106,7 @@ func TestSharedBackfill(t *testing.T) {
 		}
 		seen[sc.ID] = true
 		t.Run(sc.ID, func(t *testing.T) {
+			t.Parallel()
 			got := runBackfillScenario(t, sc)
 			if sharedtest.Update() {
 				for i := range sc.Steps {

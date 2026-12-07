@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"sumika-native/internal/api"
 	"sumika-native/internal/config"
@@ -40,7 +39,7 @@ func TestPlatformSwitchAppliesWithoutRestart(t *testing.T) {
 		err := a.set.TraceStore().Trace.QueryRow(`SELECT count(*) FROM task_runs WHERE module='link' AND class='blocked' AND outcome='skipped'`).Scan(&n)
 		return err == nil && n >= 1
 	})
-	time.Sleep(400 * time.Millisecond)
+	settleAppIdle(t, a)
 	if linkSawFrames(peer, "https://x.com/paper/status/74002") {
 		t.Fatal("X 关了不该展开")
 	}
@@ -58,7 +57,8 @@ func TestKindSwitchBlocksThatKind(t *testing.T) {
 	waitFor(t, "第一条展开", func() bool { return linkSawFrames(peer, "https://x.com/paper/status/75001") })
 	setLink(t, a, api.LinkSettingsChange{Key: config.LinkKindEnabled, Site: "x", Text: "post", Bool: false})
 	e.peer.send(t, conn, expandFrame(e, "982", testOwner, "https://x.com/paper/status/75002"))
-	time.Sleep(600 * time.Millisecond)
+	expandStored(t, a, "qq:group:"+testGroup, "982")
+	settleAppIdle(t, a)
 	if linkSawFrames(peer, "https://x.com/paper/status/75002") {
 		t.Fatal("post 关了不该展开")
 	}

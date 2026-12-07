@@ -21,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 
 	"sumika-native/internal/channel"
+	"sumika-native/internal/channel/types"
 	"sumika-native/internal/config"
 	"sumika-native/internal/linkreader"
 	"sumika-native/internal/llm"
@@ -223,8 +224,10 @@ type testEnv struct {
 
 	// callTimeout：协议端不回包要等多久（QQ 动作回包）；0 是 3 秒。链接用例的“不回包”靠它到期
 	callTimeout time.Duration
+	clk         *testJumpClock // 测试用可快进时钟：普通短计时器按真墙钟到期，故意静默时按区间瞬间触发长超时
 
 	goSend      bool                      // 写进配置的 qq.goSend（默认 false，发送权还是 Bun 的）
+	pluginTrace bool                      // 为真时保留 logs/plugins/*.jsonl 落盘（供 link_trace_test 等验证插件日志的用例）
 	extraConfig string                    // 接在配置末尾的几行
 	linkFetcher linkreader.ContentFetcher // 换掉链接取数；nil 用真的（测试里的消息不带链接就不联网）
 	// 日历、天气的联网：不设就是一个一律报错的客户端（测试不联网）；设了就引到假服务器
@@ -254,9 +257,156 @@ func (e *testEnv) nowAt() time.Time {
 	return e.now
 }
 
+// testJumpClock 是真墙钟叠加定点触发能力的测试时钟（types.Clock）：
+// 正常短计时器按真实时间自然到期（零死锁）；假协议端故意不回包（replySilent / histSilent）时调用 FireRange
+// 瞬间触发 [minDur, maxDur] 范围内的长超时计时器，同时保持 Now() 仍走 e.nowAt()。
+type testJumpClock struct {
+	nowFn  func() time.Time
+	mu     sync.Mutex
+	timers map[*jumpTimer]struct{}
+	regCh  chan struct{}
+}
+
+type jumpTimer struct {
+	clk  *testJumpClock
+	dur  time.Duration
+	ch   chan time.Time
+	rt   *time.Timer
+	done bool
+}
+
+func newTestJumpClock(nowFn func() time.Time) *testJumpClock {
+	return &testJumpClock{nowFn: nowFn, timers: map[*jumpTimer]struct{}{}}
+}
+
+func (c *testJumpClock) Now() time.Time { return c.nowFn() }
+
+func (c *testJumpClock) NewTimer(d time.Duration) types.Timer {
+	ch := make(chan time.Time, 1)
+	if d <= 0 {
+		ch <- c.nowFn()
+		return &jumpTimer{clk: c, ch: ch, done: true}
+	}
+	c.mu.Lock()
+	jt := &jumpTimer{clk: c, dur: d, ch: ch}
+	jt.rt = time.AfterFunc(d, func() { jt.fire(true) })
+	c.timers[jt] = struct{}{}
+	if c.regCh != nil {
+		close(c.regCh)
+		c.regCh = nil
+	}
+	c.mu.Unlock()
+	return jt
+}
+
+func (t *jumpTimer) C() <-chan time.Time { return t.ch }
+
+func (t *jumpTimer) fire(fromReal bool) {
+	c := t.clk
+	c.mu.Lock()
+	if t.done {
+		c.mu.Unlock()
+		return
+	}
+	t.done = true
+	delete(c.timers, t)
+	rt := t.rt
+	c.mu.Unlock()
+	if !fromReal && rt != nil {
+		rt.Stop()
+	}
+	select {
+	case t.ch <- c.nowFn():
+	default:
+	}
+}
+
+func (t *jumpTimer) Stop() bool {
+	c := t.clk
+	c.mu.Lock()
+	if t.done {
+		c.mu.Unlock()
+		return false
+	}
+	t.done = true
+	delete(c.timers, t)
+	rt := t.rt
+	c.mu.Unlock()
+	if rt != nil {
+		rt.Stop()
+	}
+	return true
+}
+
+// FireRange 等到存在时长落在 [minDur, maxDur] 内的待触发计时器（最多等 wait），随后立刻触发该区间内的全部计时器。
+func (c *testJumpClock) FireRange(minDur, maxDur, wait time.Duration) {
+	deadline := time.Now().Add(wait)
+	for {
+		c.mu.Lock()
+		var due []*jumpTimer
+		for t := range c.timers {
+			if t.dur >= minDur && t.dur <= maxDur {
+				due = append(due, t)
+			}
+		}
+		if len(due) > 0 {
+			c.mu.Unlock()
+			for _, t := range due {
+				t.fire(false)
+			}
+			return
+		}
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			c.mu.Unlock()
+			return
+		}
+		if c.regCh == nil {
+			c.regCh = make(chan struct{})
+		}
+		ch := c.regCh
+		c.mu.Unlock()
+		rt := time.NewTimer(rem)
+		select {
+		case <-ch:
+			rt.Stop()
+		case <-rt.C:
+		}
+	}
+}
+
+// settleAppIdle 通过事件空闲屏障等待入库、链接插件与出口全部静默，替代固定时间 sleep。
+// 连续两轮确认链路空闲以覆盖“入库 → 链接展开 → 出口 → 回声 → 入库”的级联异步动作。
+func settleAppIdle(t *testing.T, a *App) {
+	t.Helper()
+	if a == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for range 2 {
+		if a.intake != nil {
+			if err := a.intake.Idle(ctx); err != nil {
+				t.Fatalf("等待 intake 空闲超时：%v", err)
+			}
+		}
+		if a.links != nil {
+			if err := a.links.Idle(ctx); err != nil {
+				t.Fatalf("等待 linkplugin 空闲超时：%v", err)
+			}
+		}
+		if a.outlet != nil {
+			if err := a.outlet.Idle(ctx); err != nil {
+				t.Fatalf("等待 outlet 空闲超时：%v", err)
+			}
+		}
+	}
+}
+
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
 	e := &testEnv{t: t, now: time.Date(2026, 10, 28, 12, 0, 0, 0, time.Local)}
+	e.clk = newTestJumpClock(e.nowAt)
 	root, err := config.FindRoot("../..")
 	if err != nil {
 		t.Fatalf("找项目根（在 native/internal/app 里跑）：%v", err)
@@ -295,6 +445,7 @@ func newEnv(t *testing.T) *testEnv {
 func newLocalEnv(t *testing.T) *testEnv {
 	t.Helper()
 	e := &testEnv{t: t, now: time.Date(2026, 10, 28, 12, 0, 0, 0, time.Local)}
+	e.clk = newTestJumpClock(e.nowAt)
 	root, err := config.FindRoot("../..")
 	if err != nil {
 		t.Fatalf("找项目根（在 native/internal/app 里跑）：%v", err)
@@ -361,18 +512,36 @@ func (e *testEnv) localOnlyOptions() Options {
 	return opt
 }
 
+var (
+	exampleCardMu    sync.Mutex
+	exampleCardCache = map[string]map[string][]byte{}
+)
+
 // copyCard 把仓库里那张示例卡拷进临时数据目录（找卡的路子照 paths / persona：characters/<id>/card/）
 func copyCard(root, data string) error {
-	src := filepath.Join(root, "characters", "example")
 	dst := filepath.Join(data, "characters", "example", "card")
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err
 	}
-	for _, name := range []string{"character.yml", "character.md"} {
-		b, err := os.ReadFile(filepath.Join(src, name))
-		if err != nil {
-			return err
+	exampleCardMu.Lock()
+	cached := exampleCardCache[root]
+	exampleCardMu.Unlock()
+	if cached == nil {
+		src := filepath.Join(root, "characters", "example")
+		loaded := make(map[string][]byte, 2)
+		for _, name := range []string{"character.yml", "character.md"} {
+			b, err := os.ReadFile(filepath.Join(src, name))
+			if err != nil {
+				return err
+			}
+			loaded[name] = b
 		}
+		exampleCardMu.Lock()
+		exampleCardCache[root] = loaded
+		cached = loaded
+		exampleCardMu.Unlock()
+	}
+	for name, b := range cached {
 		if err := os.WriteFile(filepath.Join(dst, name), b, 0o644); err != nil {
 			return err
 		}
@@ -435,9 +604,13 @@ func (e *testEnv) options() Options {
 	if callTimeout == 0 {
 		callTimeout = 3 * time.Second
 	}
+	var clk types.Clock
+	if e.clk != nil {
+		clk = e.clk
+	}
 	// BackupTempRoots 给空：数据目录在系统临时目录下时备份服务本会无视配置里的 backup.dir、一律放旁边；这里的测试要用配置里写的备份目录（都是临时目录里的）
-	return Options{Root: e.root, DataDir: e.data, Mode: Receive, Account: testAccount, Logf: e.logf, DialContext: refuseLegacy, BackupTempRoots: []string{},
-		OutletPace: channel.Pace{PerChar: 20 * time.Microsecond, Max: 20 * time.Millisecond, Retry: 10 * time.Millisecond}, LLM: llm.New(llm.Magpie(e.llm.URL)), Now: e.nowAt, LinkFetcher: e.linkFetcher, LinkEchoWait: 50 * time.Millisecond, LinkVerifyTimeout: callTimeout,
+	return Options{Root: e.root, DataDir: e.data, Mode: Receive, Account: testAccount, Logf: e.logf, DialContext: refuseLegacy, BackupTempRoots: []string{}, DisablePluginTrace: !e.pluginTrace,
+		OutletPace: channel.Pace{PerChar: 20 * time.Microsecond, Max: 20 * time.Millisecond, Retry: 10 * time.Millisecond}, LLM: llm.New(llm.Magpie(e.llm.URL)), Now: e.nowAt, Clock: clk, LinkFetcher: e.linkFetcher, LinkEchoWait: 50 * time.Millisecond, LinkVerifyTimeout: callTimeout,
 		LifeClient: e.lifeHTTP(), LifeGeocodeURL: e.lifeGeocodeURL, LifeForecastURL: e.lifeForecastURL,
 		// 协议端不回包的用例要等这个时限；3 秒对进程内的假协议端足够宽，比默认 10 秒省下每次 7 秒
 		QQCallTimeout: callTimeout, QQQueryGap: 10 * time.Millisecond,

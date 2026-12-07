@@ -21,6 +21,20 @@ func OpenReadOnlyFile(file string) (*sql.DB, error) {
 	return open(file, true)
 }
 
+// OpenReadOnlyLazy 同 OpenReadOnlyFile，但把底层连接推迟到首次查询时再建立（仍先确认文件存在）。
+// 供启动期不一定会立刻执行查询的只读旁路（如定期运行自检）使用，避免启动阶段额外打开与关闭多条 SQLite 连接。
+func OpenReadOnlyLazy(file string) (*sql.DB, error) {
+	if _, err := os.Stat(file); err != nil {
+		return nil, fmt.Errorf("没有 %s：%w", file, err)
+	}
+	db, err := sql.Open("sqlite", dsn(file, true))
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
 // OpenChatFile 在指定文件上建（没有就建）或升级一个平台聊天库：通用 chat 轨和平台自己的轨在同一次护栏里，
 // 判定、快照、换回和写版本表与 OpenGo 一样。快照放在库文件旁边的 upgrade-snapshots，不落进数据目录。
 func OpenChatFile(file, platform string) (*sql.DB, error) {

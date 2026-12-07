@@ -9,6 +9,7 @@ import (
 
 // linkReader.fakeIPRanges 改了，收图下载认的假地址段跟着变（ADR-392）
 func TestMediaFakeIPRangesFollowsConfig(t *testing.T) {
+	t.Parallel()
 	nolog := func(string, ...any) {}
 	v6 := netip.MustParseAddr("2001:2::94")
 	has := func(ps []netip.Prefix, a netip.Addr) bool {

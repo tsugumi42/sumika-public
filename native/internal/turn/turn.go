@@ -75,6 +75,8 @@ type Config struct {
 	RecentMessages int // agent.recentMessages
 	// NoStartRebuild 只给测试和评测：关掉本地私聊和主人 QQ 私聊从上下文起点重建，照锚定窗口读最近这么多条。
 	NoStartRebuild bool
+	// DisablePluginTrace 只供非插件日志测试关闭 logs/plugins/*.jsonl 落盘；生产不设（false）。
+	DisablePluginTrace bool
 	// OwnerPrivate 认主人的平台私聊会话（开始新话题只允许本地私聊和这些会话）；由宿主按 qq.owner 设，nil = 不认
 	OwnerPrivate          func(conversation string) bool
 	Workdir               string              // 桌面 open 工具解析相对路径时的缺省目录

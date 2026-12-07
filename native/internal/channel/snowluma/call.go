@@ -227,7 +227,18 @@ func (a *Adapter) callForWithUpload(ctx context.Context, l *live, action string,
 			extend(target)
 		}
 	}
-	if err := l.c.Write(ctx, body); err != nil {
+	a.mu.Lock()
+	a.writing++
+	a.mu.Unlock()
+	err = l.c.Write(ctx, body)
+	a.mu.Lock()
+	a.writing--
+	if a.writing == 0 && a.writeIdle != nil {
+		close(a.writeIdle)
+		a.writeIdle = nil
+	}
+	a.mu.Unlock()
+	if err != nil {
 		if ctx.Err() != nil {
 			err = context.Cause(ctx)
 		}
@@ -243,6 +254,28 @@ func (a *Adapter) callForWithUpload(ctx context.Context, l *live, action string,
 		return a.complete(echo, ch, true, context.Cause(ctx), late)
 	case <-l.dead:
 		return a.complete(echo, ch, true, errConnLost, nil)
+	}
+}
+
+// WaitWritesIdle 等待当前正在写出 WebSocket 帧的调用全部退出 Write。
+// 供测试在快进“不回包超时”计时器前同步，避免在 Write 尚未完全返回时取消 ctx 而误关底层连接。
+func (a *Adapter) WaitWritesIdle(ctx context.Context) error {
+	for {
+		a.mu.Lock()
+		if a.writing == 0 {
+			a.mu.Unlock()
+			return nil
+		}
+		if a.writeIdle == nil {
+			a.writeIdle = make(chan struct{})
+		}
+		ch := a.writeIdle
+		a.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 }
 

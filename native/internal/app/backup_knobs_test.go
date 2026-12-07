@@ -4,6 +4,7 @@ import "testing"
 
 // 配置里 backup.minFreeGB: 0 是“不查剩余空间”，换成备份服务的负数；正数换成字节
 func TestMinFreeBytes(t *testing.T) {
+	t.Parallel()
 	if got := minFreeBytes(0); got >= 0 {
 		t.Fatalf("0 该换成负数（不查）：%d", got)
 	}
