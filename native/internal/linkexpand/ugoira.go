@@ -25,10 +25,10 @@ import (
 
 // ugoira 不调用全帧 EncodeAll；标准库单帧编码后接本地色表，内存只留当前帧。
 func (m *MediaManager) Ugoira(ctx context.Context, p *linkreader.UgoiraInfo) (loaded Loaded, err error) {
-	if e := m.acquire(ctx); e != nil {
+	if e := m.acquireVideo(ctx); e != nil {
 		return Loaded{}, e
 	}
-	defer m.done()
+	defer m.doneVideo()
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	if p != nil && (p.ZIP.State != "available" || p.Frames.State != "available") {
@@ -194,7 +194,7 @@ func (m *MediaManager) Ugoira(ctx context.Context, p *linkreader.UgoiraInfo) (lo
 	if _, e = out.Write([]byte{0x3b}); e != nil {
 		return Loaded{}, e
 	}
-	return Loaded{Resource: types.MemoryMedia(rand.Text(), "image/gif", width, height, out.Bytes()), Kind: types.BodyGIF, Received: budget.Received}, nil
+	return Loaded{Resource: types.MemoryMedia(rand.Text(), "image/gif", width, height, out.Bytes()), Kind: types.BodyGIF, Received: budget.Received()}, nil
 }
 
 type limitedGIF struct {

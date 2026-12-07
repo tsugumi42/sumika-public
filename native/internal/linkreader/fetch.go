@@ -68,6 +68,8 @@ type Fetcher struct {
 	roundTime time.Duration
 	// retry 是“全部超时后重试”的时限；只供测试按比例缩小，NewFetcher 填生产值
 	retry retryTiming
+	// dohAAAAGrace 是 A 记录拿到有效公网 IPv4 后等待 AAAA 的短宽限期；0 用默认 defaultDoHAAAAGrace（dns.go）
+	dohAAAAGrace time.Duration
 }
 
 func NewFetcher(o FetchOptions) (*Fetcher, error) {
@@ -169,6 +171,8 @@ func newLinkTransport(dial func(context.Context, string, string) (net.Conn, erro
 	return &http.Transport{
 		DialContext:         dial,
 		TLSHandshakeTimeout: timeout,
+		MaxIdleConns:        64,
+		MaxIdleConnsPerHost: 16,
 		IdleConnTimeout:     30 * time.Second,
 		HTTP2:               &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 5 * time.Second},
 	}

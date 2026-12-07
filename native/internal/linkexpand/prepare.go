@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"sumika-native/internal/channel/types"
@@ -78,6 +79,67 @@ func (d *Draft) Semantic() string {
 	return b.String()
 }
 
+const maxImageConcurrency = 4
+
+type imageSlotPos struct {
+	part, node, item int
+}
+
+type loadedImageResult struct {
+	loaded Loaded
+	err    error
+}
+
+// loadImagesConcurrent 按有界并发度（最多 4）并行下载多张图，并严格按原下标返回结果；
+// 若中途 ctx 取消，确保全部已下载资源安全释放后返回 ctx.Err()。
+func (p *Preparer) loadImagesConcurrent(ctx context.Context, platform string, srcs []linkreader.Media) ([]loadedImageResult, error) {
+	results := make([]loadedImageResult, len(srcs))
+	if len(srcs) == 0 {
+		return results, nil
+	}
+	if len(srcs) == 1 {
+		l, e := p.loadImage(ctx, platform, srcs[0])
+		results[0] = loadedImageResult{loaded: l, err: e}
+		if ctx.Err() != nil {
+			var rel error
+			if l.Resource != nil {
+				rel = l.Resource.Release()
+			}
+			return nil, errors.Join(ctx.Err(), rel)
+		}
+		return results, nil
+	}
+	sem := make(chan struct{}, min(maxImageConcurrency, len(srcs)))
+	var wg sync.WaitGroup
+	for i, src := range srcs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				results[i].err = ctx.Err()
+				return
+			}
+			defer func() { <-sem }()
+			l, e := p.loadImage(ctx, platform, src)
+			results[i] = loadedImageResult{loaded: l, err: e}
+		}()
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		var rel error
+		for i := range results {
+			if results[i].loaded.Resource != nil {
+				rel = errors.Join(rel, results[i].loaded.Resource.Release())
+				results[i].loaded.Resource = nil
+			}
+		}
+		return nil, errors.Join(ctx.Err(), rel)
+	}
+	return results, nil
+}
+
 // Prepare 在任何封面、原图和 ZIP 请求之前执行文字守卫和最新许可检查。
 func (p *Preparer) Prepare(ctx context.Context, r *linkreader.Result, d *Draft) (prepared Prepared, err error) {
 	if err = p.Check(ctx); err != nil {
@@ -98,38 +160,106 @@ func (p *Preparer) Prepare(ctx context.Context, r *linkreader.Result, d *Draft) 
 	// 拆图拼回：整组图先下载放在 preloaded（按地址），拼不成时普通路径从这里取，不重复下载；拼成且不用附原图时释放。
 	preloaded := map[string]Loaded{}
 	stitched := false
+	// 多图有界并发预取（Pixiv 多图、X 多图、转发节点多图）：严格按 (part, node, item) 位置回填，保序且退出时释放未消费资源。
+	type prefetchJob struct {
+		pos   imageSlotPos
+		media linkreader.Media
+	}
+	var prefetchJobs []prefetchJob
+	collectPrefetch := func(partIdx, nodeIdx int, items []Item, caps types.MediaCaps) {
+		if !caps.Image {
+			return
+		}
+		skip := 0
+		for i, it := range items {
+			if skip > 0 {
+				skip--
+				continue
+			}
+			isImg := it.Kind == types.BodyImage || it.Kind == "photo"
+			if !isImg || it.PanoramaOrig {
+				continue
+			}
+			if it.PanoramaN > 1 && i+it.PanoramaN <= len(items) {
+				// 拆图候选组交由 tryPanorama 自己并发下载
+				skip = it.PanoramaN - 1
+				continue
+			}
+			prefetchJobs = append(prefetchJobs, prefetchJob{pos: imageSlotPos{part: partIdx, node: nodeIdx, item: i}, media: it.Media})
+		}
+	}
+	for partIdx, part := range d.Parts {
+		if len(part.Body) > 0 {
+			collectPrefetch(partIdx, -1, part.Body, p.Direct)
+		}
+		for nodeIdx, node := range part.Nodes {
+			collectPrefetch(partIdx, nodeIdx, node.Body, p.Forward)
+		}
+	}
+	prefetched := map[imageSlotPos]*loadedImageResult{}
+	var prefetchedSlice []loadedImageResult
 	defer func() {
 		for _, l := range preloaded {
 			if l.Resource != nil {
 				err = errors.Join(err, l.Resource.Release())
 			}
 		}
+		for i := range prefetchedSlice {
+			if prefetchedSlice[i].loaded.Resource != nil {
+				err = errors.Join(err, prefetchedSlice[i].loaded.Resource.Release())
+				prefetchedSlice[i].loaded.Resource = nil
+			}
+		}
 	}()
+	if len(prefetchJobs) > 1 {
+		srcs := make([]linkreader.Media, len(prefetchJobs))
+		for i, job := range prefetchJobs {
+			srcs[i] = job.media
+		}
+		prefetchedSlice, err = p.loadImagesConcurrent(ctx, r.Platform, srcs)
+		if err != nil {
+			return prepared, err
+		}
+		for i, job := range prefetchJobs {
+			prefetched[job.pos] = &prefetchedSlice[i]
+		}
+	}
 	add := func(loaded Loaded, semantic string) types.BodySegment {
 		prepared.Resources = append(prepared.Resources, loaded.Resource)
 		return types.BodySegment{Kind: loaded.Kind, Media: loaded.Resource, Semantic: semantic}
 	}
-	// tryPanorama 处理 X 拆图候选组：下载整组、判断、拼接；返回拼好的图片段。
+	// tryPanorama 处理 X 拆图候选组：有界并发下载整组、按原顺序判断并拼接；返回拼好的图片段。
 	// 拿不准、失败、超时都返回 ok=false（下载好的图留在 preloaded，调用方按普通多图发）；只有取消这类错误才返回 err。
 	tryPanorama := func(ctx context.Context, group []Item, keep bool, caps types.MediaCaps) (types.BodySegment, bool, error) {
-		loaded := make([]Loaded, 0, len(group))
 		for _, it := range group {
 			if it.Kind != types.BodyImage && it.Kind != "photo" {
 				return types.BodySegment{}, false, nil
 			}
 		}
-		for _, it := range group {
-			l, e := p.loadImage(ctx, r.Platform, it.Media)
-			if e != nil {
-				if ctx.Err() != nil {
-					return types.BodySegment{}, false, ctx.Err()
-				}
-				break // 这张没下到：已下载的交给普通路径，缺的那张它会自己再试并写原因
-			}
-			loaded = append(loaded, l)
-			preloaded[it.Media.URL.Value] = l
+		srcs := make([]linkreader.Media, len(group))
+		for i, it := range group {
+			srcs[i] = it.Media
 		}
-		if len(loaded) != len(group) {
+		batch, e := p.loadImagesConcurrent(ctx, r.Platform, srcs)
+		if e != nil {
+			return types.BodySegment{}, false, e
+		}
+		loaded := make([]Loaded, 0, len(group))
+		allOK := true
+		for i, it := range group {
+			res := batch[i]
+			if res.err != nil {
+				allOK = false
+				continue
+			}
+			loaded = append(loaded, res.loaded)
+			urlKey := it.Media.URL.Value
+			if prev, exists := preloaded[urlKey]; exists && prev.Resource != nil {
+				_ = prev.Resource.Release()
+			}
+			preloaded[urlKey] = res.loaded
+		}
+		if !allOK || len(loaded) != len(group) {
 			return types.BodySegment{}, false, nil
 		}
 		res := p.stitchLoaded(ctx, loaded)
@@ -157,8 +287,8 @@ func (p *Preparer) Prepare(ctx context.Context, r *linkreader.Result, d *Draft) 
 		seg := add(moved, "")
 		return seg, true, nil
 	}
-	var body func([]Item, bool) ([]types.BodySegment, error)
-	body = func(items []Item, forward bool) ([]types.BodySegment, error) {
+	var body func(int, int, []Item, bool) ([]types.BodySegment, error)
+	body = func(partIdx, nodeIdx int, items []Item, forward bool) ([]types.BodySegment, error) {
 		var out []types.BodySegment
 		appendText := func(s string) {
 			if strings.TrimSpace(s) == "" {
@@ -277,9 +407,14 @@ func (p *Preparer) Prepare(ctx context.Context, r *linkreader.Result, d *Draft) 
 				}
 				var loaded Loaded
 				var e error
+				pos := imageSlotPos{part: partIdx, node: nodeIdx, item: i}
 				if held, ok := preloaded[item.Media.URL.Value]; ok {
 					loaded = held
 					delete(preloaded, item.Media.URL.Value)
+				} else if pre, ok := prefetched[pos]; ok {
+					loaded, e = pre.loaded, pre.err
+					pre.loaded.Resource = nil
+					delete(prefetched, pos)
 				} else {
 					loaded, e = p.loadImage(ctx, r.Platform, item.Media)
 				}
@@ -322,18 +457,7 @@ func (p *Preparer) Prepare(ctx context.Context, r *linkreader.Result, d *Draft) 
 				}
 				continue
 			}
-			// 缩略图先准备；视频失败不会抹掉同一条的正文或其他媒体。
-			var thumb Loaded
-			if caps.Image && item.Media.Thumbnail.State == "available" && !seenImages[item.Media.Thumbnail.Value] {
-				src := item.Media
-				src.Type = "image"
-				src.URL = src.Thumbnail
-				src.Size = linkreader.Field[int64]{}
-				thumb, _ = p.loadImage(ctx, r.Platform, src)
-				if thumb.Resource != nil {
-					thumb, _ = p.imageTransport(ctx, thumb, caps)
-				}
-			}
+			// 先尝试下载视频/动图；仅在视频失败、关闭、能力不支持或超限时才懒下载备用缩略图，避免成功热路径白下又立刻丢弃。
 			var loaded Loaded
 			var e error
 			switch item.Kind {
@@ -363,11 +487,6 @@ func (p *Preparer) Prepare(ctx context.Context, r *linkreader.Result, d *Draft) 
 				loaded, e = p.imageTransport(ctx, loaded, caps)
 			}
 			if e == nil {
-				if thumb.Resource != nil {
-					if err := thumb.Resource.Release(); err != nil {
-						return nil, errors.Join(err, loaded.Resource.Release())
-					}
-				}
 				segment := add(loaded, "")
 				if item.Standalone && !forward {
 					standalone = append(standalone, types.Part{Kind: types.PartMessage, Body: []types.BodySegment{segment}})
@@ -376,14 +495,27 @@ func (p *Preparer) Prepare(ctx context.Context, r *linkreader.Result, d *Draft) 
 				}
 			} else {
 				if ctx.Err() != nil {
-					var releaseErr error
-					if thumb.Resource != nil {
-						releaseErr = thumb.Resource.Release()
-					}
-					return nil, errors.Join(ctx.Err(), releaseErr)
+					return nil, ctx.Err()
 				}
-				if thumb.Resource != nil {
-					out = append(out, add(thumb, ""))
+				if caps.Image && item.Media.Thumbnail.State == "available" && !seenImages[item.Media.Thumbnail.Value] {
+					src := item.Media
+					src.Type = "image"
+					src.URL = src.Thumbnail
+					src.Size = linkreader.Field[int64]{}
+					thumb, _ := p.loadImage(ctx, r.Platform, src)
+					if ctx.Err() != nil {
+						var releaseErr error
+						if thumb.Resource != nil {
+							releaseErr = thumb.Resource.Release()
+						}
+						return nil, errors.Join(ctx.Err(), releaseErr)
+					}
+					if thumb.Resource != nil {
+						thumb, _ = p.imageTransport(ctx, thumb, caps)
+					}
+					if thumb.Resource != nil {
+						out = append(out, add(thumb, ""))
+					}
 				}
 				label := "视频未下载："
 				if item.Kind == "ugoira" || item.Kind == types.BodyGIF {
@@ -401,17 +533,17 @@ func (p *Preparer) Prepare(ctx context.Context, r *linkreader.Result, d *Draft) 
 		}
 		return out, nil
 	}
-	for _, part := range d.Parts {
+	for partIdx, part := range d.Parts {
 		result := types.Part{Kind: part.Kind, Quote: part.Quote, Card: part.Card}
 		if len(part.Body) > 0 {
-			result.Body, err = body(part.Body, false)
+			result.Body, err = body(partIdx, -1, part.Body, false)
 			if err != nil {
 				return prepared, err
 			}
 		}
 		contents := make([][]types.BodySegment, len(part.Nodes))
 		for i, node := range part.Nodes {
-			contents[i], err = body(node.Body, true)
+			contents[i], err = body(partIdx, i, node.Body, true)
 			if err != nil {
 				return prepared, err
 			}

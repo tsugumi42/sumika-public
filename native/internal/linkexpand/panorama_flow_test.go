@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/jpeg"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,19 +17,24 @@ import (
 
 // 按地址回 JPEG 字节的假下载器（图是程序生成的竖条）。
 type stripLoader struct {
+	mu    sync.Mutex
 	data  map[string][]byte
 	calls []string
 	made  []*types.MediaResource
 }
 
 func (s *stripLoader) Image(_ context.Context, _ string, src linkreader.Media) (Loaded, error) {
+	s.mu.Lock()
 	s.calls = append(s.calls, src.URL.Value)
 	b, ok := s.data[src.URL.Value]
+	s.mu.Unlock()
 	if !ok {
 		return Loaded{}, errors.New("剧本里没有这个地址")
 	}
 	res := types.MemoryMedia("x", "image/jpeg", 1, 1, append([]byte(nil), b...))
+	s.mu.Lock()
 	s.made = append(s.made, res)
+	s.mu.Unlock()
 	return Loaded{Resource: res, Kind: types.BodyImage}, nil
 }
 func (*stripLoader) Video(context.Context, string, *linkreader.Result, linkreader.Media, VideoLimits, bool) (Loaded, error) {

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"sumika-native/internal/netsafe"
 )
@@ -32,7 +33,7 @@ const (
 type dialMode int
 
 const (
-	dialByAddress dialMode = iota // 绑定已验证的地址（解析结果的第一个）
+	dialByAddress dialMode = iota // 绑定已验证的候选地址（按解析结果依次尝试回退）
 	dialByName                    // 经 fake-ip 回退代理，CONNECT 主机名，不带地址
 )
 
@@ -101,7 +102,38 @@ func (p netPolicy) dial(ctx context.Context, network, address string, proxy *url
 	if mode == dialByName {
 		return dialPinned(ctx, "tcp", net.JoinHostPort(normalizeHost(host), port), p.proxy)
 	}
-	return dialPinned(ctx, network, net.JoinHostPort(ips[0].String(), port), proxy)
+	candidates := make([]netip.Addr, 0, len(ips))
+	seen := make(map[netip.Addr]bool, len(ips))
+	for _, ip := range ips {
+		if !seen[ip] {
+			seen[ip] = true
+			candidates = append(candidates, ip)
+		}
+	}
+	var lastErr error
+	for i, ip := range candidates {
+		if i > 0 && ctx.Err() != nil {
+			break
+		}
+		attemptCtx := ctx
+		var cancel context.CancelFunc
+		if i < len(candidates)-1 {
+			if dl, ok := ctx.Deadline(); ok {
+				if rem := time.Until(dl); rem > 200*time.Millisecond {
+					attemptCtx, cancel = context.WithTimeout(ctx, min(5*time.Second, rem/2))
+				}
+			}
+		}
+		conn, err := dialPinned(attemptCtx, network, net.JoinHostPort(ip.String(), port), proxy)
+		if cancel != nil {
+			cancel()
+		}
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+	}
+	return nil, lastErr
 }
 
 // fetchHosts 是取数白名单：固定接口、已使用的 CDN 主机和短链服务的精确主机名，不按平台后缀放宽。

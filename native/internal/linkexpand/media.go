@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	_ "golang.org/x/image/webp"
@@ -24,27 +25,45 @@ import (
 	"sumika-native/internal/toolchain"
 )
 
-const imageLimit int64 = 20_000_000
+const (
+	imageLimit        int64 = 20_000_000
+	defaultImageSlots       = 6
+	defaultVideoSlots       = 2
+)
 
-// MediaManager 不持有协议端。一个实例最多两个媒体任务，文件只进自己的实例目录。
+// MediaManager 不持有协议端。图片槽（6）与视频/动图重任务槽（2）独立隔离，文件只进自己的实例目录。
 type MediaManager struct {
 	fetch          *linkreader.Fetcher
 	root, instance string
-	slots          chan struct{}
+	imageSlots     chan struct{}
+	videoSlots     chan struct{}
 }
 
 func NewMedia(fetch *linkreader.Fetcher, dataDir string) *MediaManager {
-	return &MediaManager{fetch: fetch, root: filepath.Join(dataDir, "go", "tmp", "link-expand"), instance: rand.Text(), slots: make(chan struct{}, 2)}
+	return &MediaManager{
+		fetch:      fetch,
+		root:       filepath.Join(dataDir, "go", "tmp", "link-expand"),
+		instance:   rand.Text(),
+		imageSlots: make(chan struct{}, defaultImageSlots),
+		videoSlots: make(chan struct{}, defaultVideoSlots),
+	}
 }
-func (m *MediaManager) acquire(ctx context.Context) error {
+func acquireSlot(ctx context.Context, slots chan struct{}) error {
 	select {
-	case m.slots <- struct{}{}:
+	case slots <- struct{}{}:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
-func (m *MediaManager) done() { <-m.slots }
+func (m *MediaManager) acquireImage(ctx context.Context) error {
+	return acquireSlot(ctx, m.imageSlots)
+}
+func (m *MediaManager) doneImage() { <-m.imageSlots }
+func (m *MediaManager) acquireVideo(ctx context.Context) error {
+	return acquireSlot(ctx, m.videoSlots)
+}
+func (m *MediaManager) doneVideo() { <-m.videoSlots }
 
 // Sweep 只能由已持有后台独占运行锁的宿主调用；不跟随目录中的符号链接。
 func (m *MediaManager) Sweep(now time.Time) error {
@@ -76,10 +95,10 @@ func (m *MediaManager) job() (string, error) {
 	return p, os.MkdirAll(p, 0700)
 }
 func (m *MediaManager) Image(ctx context.Context, platform string, src linkreader.Media) (Loaded, error) {
-	if e := m.acquire(ctx); e != nil {
+	if e := m.acquireImage(ctx); e != nil {
 		return Loaded{}, e
 	}
-	defer m.done()
+	defer m.doneImage()
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if src.URL.State != "available" {
@@ -119,7 +138,7 @@ func (m *MediaManager) read(ctx context.Context, platform, raw string, limit int
 	var b bytes.Buffer
 	budget := &linkreader.ByteBudget{Limit: limit}
 	e := m.fetch.Stream(ctx, platform, raw, &b, budget)
-	return b.Bytes(), budget.Received, e
+	return b.Bytes(), budget.Received(), e
 }
 func (m *MediaManager) download(ctx context.Context, platform string, src linkreader.Media, path string, budget *linkreader.ByteBudget) error {
 	if src.URL.State != "available" || src.URL.Value == "" {
@@ -139,10 +158,10 @@ func (m *MediaManager) Video(ctx context.Context, platform string, r *linkreader
 	if !limits.Enabled {
 		return Loaded{}, ErrVideoDisabled
 	}
-	if e := m.acquire(ctx); e != nil {
+	if e := m.acquireVideo(ctx); e != nil {
 		return Loaded{}, e
 	}
-	defer m.done()
+	defer m.doneVideo()
 	ctx, cancel := context.WithTimeout(ctx, limits.Timeout)
 	defer cancel()
 	budget := &linkreader.ByteBudget{Limit: limits.Bytes}
@@ -181,7 +200,7 @@ func (m *MediaManager) Video(ctx context.Context, platform string, r *linkreader
 			p := filepath.Join(dir, fmt.Sprintf("track-0-%d.mp4", i))
 			candBudget := &linkreader.ByteBudget{Limit: limits.Bytes}
 			e = m.download(ctx, platform, cand, p, candBudget)
-			totalReceived += candBudget.Received
+			totalReceived += candBudget.Received()
 			if e != nil {
 				_ = os.Remove(p)
 				if errors.Is(e, linkreader.ErrMediaLimit) {
@@ -203,22 +222,80 @@ func (m *MediaManager) Video(ctx context.Context, platform string, r *linkreader
 			return Loaded{}, ErrPlayback
 		}
 		videoPaths = append(videoPaths, picked)
-		budget.Received = totalReceived
+		budget.Add(totalReceived)
 	} else {
-		for group, tracks := range [][]linkreader.Media{playback.Video, playback.Audio} {
-			for i, t := range tracks {
-				p := filepath.Join(dir, fmt.Sprintf("track-%d-%d.mp4", group, i))
-				if e = m.download(ctx, platform, t, p, budget); e != nil {
-					return Loaded{}, e
+		type trackJob struct {
+			group int
+			idx   int
+			media linkreader.Media
+			path  string
+		}
+		var jobs []trackJob
+		for i, t := range playback.Video {
+			jobs = append(jobs, trackJob{group: 0, idx: i, media: t, path: filepath.Join(dir, fmt.Sprintf("track-0-%d.mp4", i))})
+		}
+		for i, t := range playback.Audio {
+			jobs = append(jobs, trackJob{group: 1, idx: i, media: t, path: filepath.Join(dir, fmt.Sprintf("track-1-%d.mp4", i))})
+		}
+		videoPaths = make([]string, len(playback.Video))
+		audioPaths = make([]string, len(playback.Audio))
+		if len(jobs) == 1 {
+			job := jobs[0]
+			if e = m.download(ctx, platform, job.media, job.path, budget); e != nil {
+				return Loaded{}, e
+			}
+			if e = mp4(job.path); e != nil {
+				return Loaded{}, e
+			}
+			if job.group == 0 {
+				videoPaths[job.idx] = job.path
+			} else {
+				audioPaths[job.idx] = job.path
+			}
+		} else if len(jobs) > 1 {
+			dlCtx, dlCancel := context.WithCancel(ctx)
+			defer dlCancel()
+			sem := make(chan struct{}, min(4, len(jobs)))
+			var errMu sync.Mutex
+			var firstErr error
+			recordErr := func(err error) {
+				errMu.Lock()
+				if firstErr == nil || (errors.Is(firstErr, context.Canceled) && !errors.Is(err, context.Canceled)) {
+					firstErr = err
 				}
-				if e = mp4(p); e != nil {
-					return Loaded{}, e
-				}
-				if group == 0 {
-					videoPaths = append(videoPaths, p)
-				} else {
-					audioPaths = append(audioPaths, p)
-				}
+				errMu.Unlock()
+				dlCancel()
+			}
+			var wg sync.WaitGroup
+			for _, job := range jobs {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					select {
+					case sem <- struct{}{}:
+					case <-dlCtx.Done():
+						recordErr(dlCtx.Err())
+						return
+					}
+					defer func() { <-sem }()
+					if e := m.download(dlCtx, platform, job.media, job.path, budget); e != nil {
+						recordErr(e)
+						return
+					}
+					if e := mp4(job.path); e != nil {
+						recordErr(e)
+						return
+					}
+					if job.group == 0 {
+						videoPaths[job.idx] = job.path
+					} else {
+						audioPaths[job.idx] = job.path
+					}
+				}()
+			}
+			wg.Wait()
+			if firstErr != nil {
+				return Loaded{}, firstErr
 			}
 		}
 	}
@@ -256,9 +333,9 @@ func (m *MediaManager) Video(ctx context.Context, platform string, r *linkreader
 	}
 	if toGIF {
 		gifPath := filepath.Join(dir, "animation.gif")
-		args := []string{"-v", "error", "-nostdin", "-threads", "1", "-filter_complex_threads", "1", "-y"}
+		args := []string{"-v", "error", "-nostdin", "-threads", "2", "-filter_complex_threads", "2", "-y"}
 		args = append(args, movInput(output)...)
-		args = append(args, "-filter_complex", "fps=15,scale=w='min(720,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease,split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse=new=1", "-loop", "0", gifPath)
+		args = append(args, "-filter_complex", "fps=15,scale=w='min(720,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse", "-loop", "0", gifPath)
 		if _, e = m.command(ctx, "ffmpeg", args...); e != nil {
 			return Loaded{}, e
 		}
@@ -277,7 +354,7 @@ func (m *MediaManager) Video(ctx context.Context, platform string, r *linkreader
 		if e != nil {
 			return Loaded{}, ErrContainer
 		}
-		return Loaded{Resource: types.MemoryMedia(rand.Text(), "image/gif", cfg.Width, cfg.Height, raw), Kind: types.BodyGIF, Received: budget.Received}, nil
+		return Loaded{Resource: types.MemoryMedia(rand.Text(), "image/gif", cfg.Width, cfg.Height, raw), Kind: types.BodyGIF, Received: budget.Received()}, nil
 	}
 	st, e := os.Stat(output)
 	if e != nil {
@@ -296,7 +373,7 @@ func (m *MediaManager) Video(ctx context.Context, platform string, r *linkreader
 		return Loaded{}, e
 	}
 	owned = true
-	return Loaded{Resource: resource, Kind: types.BodyVideo, Received: budget.Received}, nil
+	return Loaded{Resource: resource, Kind: types.BodyVideo, Received: budget.Received()}, nil
 }
 
 // mp4Candidates 把视频源整理成按码率降序的 MP4 下载候选列表（保留单条 URL 既有逻辑，去重不重复下）。

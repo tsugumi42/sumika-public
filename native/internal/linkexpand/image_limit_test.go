@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"sumika-native/internal/channel/types"
@@ -13,6 +14,7 @@ import (
 
 // 假下载器：按地址回剧本里的结果，记下每次请求的地址。图的字节是编的，只关心体积
 type scriptLoader struct {
+	mu    sync.Mutex
 	calls []string
 	reply map[string]struct {
 		size int
@@ -22,8 +24,10 @@ type scriptLoader struct {
 }
 
 func (s *scriptLoader) Image(_ context.Context, _ string, src linkreader.Media) (Loaded, error) {
+	s.mu.Lock()
 	s.calls = append(s.calls, src.URL.Value)
 	r, ok := s.reply[src.URL.Value]
+	s.mu.Unlock()
 	if !ok {
 		return Loaded{}, errors.New("剧本里没有这个地址")
 	}
@@ -31,7 +35,9 @@ func (s *scriptLoader) Image(_ context.Context, _ string, src linkreader.Media) 
 		return Loaded{}, r.err
 	}
 	res := types.MemoryMedia("x", "image/jpeg", 1, 1, make([]byte, r.size))
+	s.mu.Lock()
 	s.made = append(s.made, res)
+	s.mu.Unlock()
 	return Loaded{Resource: res, Kind: types.BodyImage}, nil
 }
 func (*scriptLoader) Video(context.Context, string, *linkreader.Result, linkreader.Media, VideoLimits, bool) (Loaded, error) {
