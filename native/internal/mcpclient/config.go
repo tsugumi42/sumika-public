@@ -52,6 +52,11 @@ func ParseConfiguration(data []byte, file string, lookup func(string, string) (s
 	for id, s := range c.MCPServers {
 		s.ID = id
 		s.Sumika.Enabled = explicit.MCPServers[id].Sumika.Enabled == nil || *explicit.MCPServers[id].Sumika.Enabled
+		if !s.Sumika.Enabled {
+			// 已禁用的服务条目（占位或临时关闭）不展开 ${VAR}/${secret:...}，也不因字段不全拖垮整份配置。
+			c.MCPServers[id] = s
+			continue
+		}
 		expand := func(raw string) (string, error) {
 			var foundErr error
 			raw = plainVar.ReplaceAllStringFunc(raw, func(ref string) string {

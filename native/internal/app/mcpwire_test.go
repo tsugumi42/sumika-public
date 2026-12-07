@@ -131,3 +131,34 @@ func TestAppMCPApprovalCardAndReadOnlyNote(t *testing.T) {
 		t.Fatalf("拒绝后应返回拒绝原因：%v", err)
 	}
 }
+
+// B4：config/mcp.json 解析失败（损坏 JSON 或启用服务缺凭据）时不得拖垮整个 app.Open，应记提醒并跳过 MCP 插件。
+func TestAppMCPInvalidConfigDoesNotBlockStartup(t *testing.T) {
+	t.Parallel()
+	for name, bad := range map[string]string{
+		"损坏JSON":  `{"mcpServers": {`,
+		"启用服务缺凭据": `{"sumika":{"enabled":true},"mcpServers":{"broken":{"command":"node","env":{"KEY":"${MISSING_MCP_ENV_XYZ}"},"sumika":{"enabled":true}}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			if err := os.MkdirAll(filepath.Join(e.data, "config"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(e.data, "config", "mcp.json"), []byte(bad), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			a := e.open()
+			defer a.cleanup()
+			if al, ok := openAlert(a, "mcp:config"); !ok || !strings.Contains(al.Title, "MCP 配置") {
+				t.Fatalf("B4：无效 MCP 配置应弹 mcp:config 提醒：ok=%v alert=%+v", ok, al)
+			}
+			ownerAud := audience.Audience{Channel: "console", Scene: "private", PrivateOK: true, OwnerAsked: true, Conversation: "console:" + testChar}
+			for _, toolName := range a.hub.ToolNames(ownerAud) {
+				if strings.HasPrefix(toolName, "mcp_") {
+					t.Fatalf("B4：跳过 MCP 插件后不应注册 %s", toolName)
+				}
+			}
+		})
+	}
+}

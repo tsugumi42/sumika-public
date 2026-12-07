@@ -31,6 +31,8 @@ import (
 	"sumika-native/internal/store"
 )
 
+const pokeOrigin = types.OriginAutomationPrefix + qq.PokeName
+
 // openLinks 保持一份取数和队列；上下文与自动展开使用独立许可。
 func (a *App) openLinks() error {
 	f, err := linkreader.NewFetcher(linkreader.FetchOptions{Proxy: a.cfg.LinkReader.Proxy, FXTimeout: time.Duration(a.cfg.LinkReader.X.FXTimeoutSeconds) * time.Second, NoSyndication: !a.cfg.LinkReader.X.Syndication, FakeIPRanges: a.cfg.LinkReader.FakeIPRanges, Rate: linkRateOptions(a.cfg.LinkReader.Rate)})
@@ -164,8 +166,9 @@ func (a *App) openChannel(responder **channel.Responder) error {
 	outCfg := channel.OutletConfig{Check: a.checkQQSend, GuardFor: a.guardFor, UnguardedOrigins: map[string]bool{linkOrigin: true}, Pace: a.opt.OutletPace, Degrade: a.degrade, Selfcheck: a.selfcheck.counters}
 	repCfg := repeat.Config{GuardFor: func(id string) repeat.Guard { return a.guardFor(id) }, Audience: repeatAudience, CanTrigger: roster.CanTrigger}
 	raw := channel.GateModes(a.set, storedMode(cfg.Group.Mode), a.logfFor(applog.Channel))
+	a.rawQQMode = raw
 	a.hardQQMode = a.qqSendMode(func(types.Conversation) string { return channel.ModeSpeak }, &outCfg)
-	a.hardLinkQQMode = a.qqLinkSendMode(&outCfg)
+	a.hardLinkQQCheck = a.qqNoGuardSendCheck(&outCfg)
 	qqMode := func(c types.Conversation) string {
 		m := raw(c)
 		if m != channel.ModeSpeak {
@@ -249,7 +252,7 @@ func (a *App) openChannel(responder **channel.Responder) error {
 		level := a.memories[id].GuardLevel()
 		a.logf("角色 %s 发送前守卫能力：%s", id, level)
 		if level == "literal-pending" && (a.embedding == nil || a.embedding.Model() == "") {
-			a.alerts.Raise(alert.Alert{Key: "guard:literal-pending", Class: "guard", Title: "发送前检查只比对原文", Body: "发送前检查这一步只比对原文，相似度还没做，不是嵌入服务坏了"})
+			a.alerts.Raise(alert.Alert{Key: "guard:literal-pending", Class: "guard", Title: "发送前检查只比对原文", Body: "发送前检查这一步只比对原文，相似度还没做，不是嵌入服务坏了；QQ 群 AI 发言会因此保持只存不回（主人 QQ 私聊与链接展开不受影响）"})
 		}
 	}
 	if a.character != "" && a.guardFor(a.character) == nil {

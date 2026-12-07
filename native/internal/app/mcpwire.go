@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"sumika-native/internal/alert"
+	"sumika-native/internal/applog"
 	"sumika-native/internal/approval"
 	"sumika-native/internal/audience"
 	"sumika-native/internal/kernel"
@@ -26,14 +27,20 @@ func (a *App) openMCP(ctx context.Context) error {
 	data, err := os.ReadFile(a.paths.MCPConfigFile())
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			a.clearMCPConfigAlert()
 			return nil
 		}
-		return err
+		a.warnFor(applog.Misc)("读取 MCP 配置失败，已跳过 MCP（其余功能照常）：%v", err)
+		a.alerts.Raise(alert.Alert{Key: "mcp:config", Class: "mcp", Title: "MCP 配置读取失败，已跳过 MCP", Body: "其余功能照常运行，修好 config/mcp.json 后重开接收即可：" + err.Error()})
+		return nil
 	}
 	servers, err := mcpclient.ParseConfiguration(data, a.paths.MCPConfigFile(), a.resolveSecretRef)
 	if err != nil {
-		return err
+		a.warnFor(applog.Misc)("解析 MCP 配置失败，已跳过 MCP（其余功能照常）：%v", err)
+		a.alerts.Raise(alert.Alert{Key: "mcp:config", Class: "mcp", Title: "MCP 配置无效，已跳过 MCP", Body: "其余功能照常运行，修好 config/mcp.json 后重开接收即可：" + err.Error()})
+		return nil
 	}
+	a.clearMCPConfigAlert()
 	if !servers.Sumika.Enabled {
 		return nil
 	}
@@ -150,6 +157,18 @@ func (a *App) approveMCPCall(ctx context.Context, call turn.ToolCall, target *mc
 		return errors.New("确认卡片已超时，操作未执行。")
 	default:
 		return errors.New("确认已取消，操作未执行。")
+	}
+}
+
+func (a *App) clearMCPConfigAlert() {
+	if a.alerts == nil {
+		return
+	}
+	for _, x := range a.alerts.Open() {
+		if x.Key == "mcp:config" {
+			a.alerts.Clear("mcp:config", alert.Note{Title: "MCP 配置已恢复", Body: "config/mcp.json 已可正常读取"})
+			return
+		}
 	}
 }
 

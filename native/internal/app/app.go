@@ -194,54 +194,55 @@ type App struct {
 	// modeOf 是 QQ 渠道的有效档位（链、闸门、出口、回合共用这一个），openChannel 里定好
 	modeOf func(types.Conversation) string
 
-	set            *store.Set
-	hub            *turn.Hub
-	kernel         *trackedKernel
-	webSvc         *web.Service
-	webBalances    *web.Balances
-	webOrder       *web.Order
-	mcpClient      *mcpclient.Client
-	mcpServers     map[string]mcpclient.ServerConfig
-	mcpResults     *mcpclient.MemoryResultStore
-	groups         *localgroup.Service
-	whisper        *whisper.Service // 悄悄话（规格-群聊引用和路由）；没有本地库时是 nil
-	hubCancel      context.CancelFunc
-	memories       map[string]*memory.Memory
-	memoryIDs      []string
-	ownerMemory    *memory.Memory
-	memMu          sync.Mutex // 管上面两个的写入，和嵌入就绪时对它们的遍历（回调在嵌入看管的协程上，会和 openMemories 同时跑）；打开完以后只读，读的人不用锁
-	roster         channel.Roster
-	channels       []*channelUnit    // 装好的渠道，QQ 是第一项（规格-多平台装配第 3 步）
-	adapter        *snowluma.Adapter // QQ 那一项的适配器：发送门要看它就绪没有
-	chain          *channel.Chain
-	outlet         *channel.Outlet
-	linkTransOnce  sync.Once            // 链接翻译的缓存第一次用到时才建（linkexpand.go）
-	linkTransCache *linktranslate.Cache // 干净链接 + 目标语言 + 原文哈希 → 译文，内存 LRU
-	mediaBlocks    mediaBlocks          // 链接展开记下的明确失败组合，见 media_block.go（ADR-310）
-	hardQQMode     func(types.Conversation) string
-	hardLinkQQMode func(types.Conversation) string // 链接展开专用的 QQ 硬前置检查（ADR-312 豁免守卫 full，保留全部其余硬条件）
-	linkMedia      *linkexpand.MediaManager
-	linkCards      *linkcard.Renderer
-	responder      *channel.Responder
-	gate           *channel.Gate
-	pipeline       *channel.Pipeline
-	intake         *channel.Intake
-	media          *mediafetch.Fetcher // 收图下载；qq.media.download 关着是 nil
-	backfill       *qqBackfill         // 只在 receive 且 qq.backfill.enabled 时构造
-	forwards       *forwardfetch.Fetcher
-	imageWait      time.Duration       // 组请求前等图的上限，默认 imageWait；测试里调小
-	links          *linkplugin.Plugin  // 链接解析的观察者和内核插件；给她看关着是 nil
-	life           *lifetools.Plugin   // 日历、天气、汇率工具和免费接口引擎；设置页、设置工具查地点候选也用它
-	linkSvc        *linkreader.Service // 链接取数和缓存，关库之前关
-	artistsOnce    sync.Once           // 画师表（规格-画师原图）懒建一份：ctl 命令和链接插件共用
-	artistsBook    *artists.Book
-	closing        atomic.Bool // 关机进入收尾：提醒不再写库
-	shutDowned     atomic.Bool
-	drainFailed    atomic.Bool
-	shutdownMu     sync.Mutex    // Run 超时后仍可能有收尾，重试 Close 不能并发关同一组资源
-	responderWait  time.Duration // 测试缩短等待；零值用 responderIdle。
-	shutdownWait   time.Duration // 测试再缩短整体等待；零值用 shutdownLimit。
-	processClose   sync.Once     // 正常收尾和整体超时出口都要等子进程退出。
+	set             *store.Set
+	hub             *turn.Hub
+	kernel          *trackedKernel
+	webSvc          *web.Service
+	webBalances     *web.Balances
+	webOrder        *web.Order
+	mcpClient       *mcpclient.Client
+	mcpServers      map[string]mcpclient.ServerConfig
+	mcpResults      *mcpclient.MemoryResultStore
+	groups          *localgroup.Service
+	whisper         *whisper.Service // 悄悄话（规格-群聊引用和路由）；没有本地库时是 nil
+	hubCancel       context.CancelFunc
+	memories        map[string]*memory.Memory
+	memoryIDs       []string
+	ownerMemory     *memory.Memory
+	memMu           sync.Mutex // 管上面两个的写入，和嵌入就绪时对它们的遍历（回调在嵌入看管的协程上，会和 openMemories 同时跑）；打开完以后只读，读的人不用锁
+	roster          channel.Roster
+	channels        []*channelUnit    // 装好的渠道，QQ 是第一项（规格-多平台装配第 3 步）
+	adapter         *snowluma.Adapter // QQ 那一项的适配器：发送门要看它就绪没有
+	chain           *channel.Chain
+	outlet          *channel.Outlet
+	linkTransOnce   sync.Once                                 // 链接翻译的缓存第一次用到时才建（linkexpand.go）
+	linkTransCache  *linktranslate.Cache                      // 干净链接 + 目标语言 + 原文哈希 → 译文，内存 LRU
+	mediaBlocks     mediaBlocks                               // 链接展开记下的明确失败组合，见 media_block.go（ADR-310）
+	rawQQMode       func(types.Conversation) string           // QQ 原档位（库/配置，不含硬前置钳制），供 pokeOrigin 核对群档位
+	hardQQMode      func(types.Conversation) string           // QQ 硬前置（含守卫 full），供 AI 说话与文字复读
+	hardLinkQQCheck func(types.Conversation) (string, string) // QQ 硬前置（豁免守卫 full），供链接展开（ADR-312）与群戳回去（ADR-187/189），返回 (mode, reason)
+	linkMedia       *linkexpand.MediaManager
+	linkCards       *linkcard.Renderer
+	responder       *channel.Responder
+	gate            *channel.Gate
+	pipeline        *channel.Pipeline
+	intake          *channel.Intake
+	media           *mediafetch.Fetcher // 收图下载；qq.media.download 关着是 nil
+	backfill        *qqBackfill         // 只在 receive 且 qq.backfill.enabled 时构造
+	forwards        *forwardfetch.Fetcher
+	imageWait       time.Duration       // 组请求前等图的上限，默认 imageWait；测试里调小
+	links           *linkplugin.Plugin  // 链接解析的观察者和内核插件；给她看关着是 nil
+	life            *lifetools.Plugin   // 日历、天气、汇率工具和免费接口引擎；设置页、设置工具查地点候选也用它
+	linkSvc         *linkreader.Service // 链接取数和缓存，关库之前关
+	artistsOnce     sync.Once           // 画师表（规格-画师原图）懒建一份：ctl 命令和链接插件共用
+	artistsBook     *artists.Book
+	closing         atomic.Bool // 关机进入收尾：提醒不再写库
+	shutDowned      atomic.Bool
+	drainFailed     atomic.Bool
+	shutdownMu      sync.Mutex    // Run 超时后仍可能有收尾，重试 Close 不能并发关同一组资源
+	responderWait   time.Duration // 测试缩短等待；零值用 responderIdle。
+	shutdownWait    time.Duration // 测试再缩短整体等待；零值用 shutdownLimit。
+	processClose    sync.Once     // 正常收尾和整体超时出口都要等子进程退出。
 
 	// sendLock 是接过来的 QQ 发送权；句柄关闭后立即重新钳制，接不过来则照常收包。
 	sendLock     *sendlock.Holder

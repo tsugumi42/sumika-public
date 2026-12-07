@@ -242,7 +242,11 @@ func (a *App) clientCapabilities(s kernel.Scope, aud audience.Audience, links *L
 				if !set {
 					enabled = d.id == "poke" && s.Scene == "private"
 				}
-				c.Available = enabled && (d.id == "poke" || s.Scene == "group") && a.modeOf(conv) == channel.ModeSpeak
+				mode := a.modeOf(conv)
+				if d.id == "poke" {
+					mode = a.outletMode(a.character, pokeOrigin, conv)
+				}
+				c.Available = enabled && (d.id == "poke" || s.Scene == "group") && mode == channel.ModeSpeak
 				if d.id == "poke" && s.Scene == "private" {
 					c.Available = c.Available && a.qqPrivateReplyOK(conv) && a.roster.CanTrigger("qq", a.roster.Resolve("qq", conv.ID).ID)
 				}
