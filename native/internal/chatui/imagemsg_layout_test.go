@@ -52,6 +52,7 @@ func hasTextAfterImage(c imgCombo) bool {
 }
 
 func TestImageComboGeometry(t *testing.T) {
+	t.Parallel()
 	uitest.RequireWindowsFontMetrics(t, "图片消息里引用卡的位置")
 	for _, c := range imageCombos() {
 		if c.Inset || isBareSticker(c) {
@@ -147,6 +148,7 @@ func TestImageComboGeometry(t *testing.T) {
 
 // 加载前、加载好、加载失败：气泡矩形和图的矩形都一样（占位高度 = 最终高度）。
 func TestImageComboSizeStableWhileLoading(t *testing.T) {
+	t.Parallel()
 	for _, c := range imageCombos() {
 		t.Run(c.Name, func(t *testing.T) {
 			var bubs, albums []ui.Rect
@@ -173,6 +175,7 @@ func TestImageComboSizeStableWhileLoading(t *testing.T) {
 
 // 注释写在窄图上：牌子不超出图，长了就裁，不撑宽气泡。
 func TestImageNarrowNotesStayInsideImage(t *testing.T) {
+	t.Parallel()
 	var c imgCombo
 	for _, x := range imageCombos() {
 		if x.Name == "narrow-notes" {
@@ -189,6 +192,7 @@ func TestImageNarrowNotesStayInsideImage(t *testing.T) {
 
 // 带引用的长引用文字不撑宽气泡：气泡宽仍等于图宽。
 func TestImageQuoteLongTextDoesNotWidenBubble(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"quote", "parts-quote"} {
 		var c imgCombo
 		for _, x := range imageCombos() {
@@ -213,6 +217,7 @@ func TestImageQuoteLongTextDoesNotWidenBubble(t *testing.T) {
 
 // 贴纸：什么都不带时没有气泡底；带引用或表情回应时有气泡托着，贴纸完整显示（不裁）。
 func TestStickerWithDecorationGetsBubble(t *testing.T) {
+	t.Parallel()
 	for _, c := range imageCombos() {
 		if c.Name != "sticker-quote" && c.Name != "sticker-reactions" {
 			continue
@@ -233,6 +238,7 @@ func TestStickerWithDecorationGetsBubble(t *testing.T) {
 
 // 图不在最前面（图文混排）：图缩在内边距里，离气泡左边一个竖内边距，外框四角是最小内层圆角（不是直角）。
 func TestImageInsetCombos(t *testing.T) {
+	t.Parallel()
 	for _, c := range imageCombos() {
 		if !c.Inset {
 			continue

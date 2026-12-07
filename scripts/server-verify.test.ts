@@ -10,7 +10,34 @@ const SPAWN_TIMEOUT = 60_000
 
 // run-low.ps1 经 Windows PowerShell P/Invoke kernel32 的作业对象（名额、内存上限、最低优先级），只在 Windows 上能跑；
 // Linux 上换 pwsh 也调不了 kernel32，所以起 runServerTest、runPlanned 的这几条（它们经 run-low.ps1 跑 bun test）只在 Windows 上跑（公开仓库 CI 的 Linux 一格会跳过，2026-11-19）
-const winOnly = test.skipIf(process.platform !== 'win32')
+const winConcurrent = process.platform === 'win32' ? test.concurrent : test.skip
+const REPO_ROOT = join(import.meta.dir, '..')
+
+async function runVerifyChild<T>(expr: string, args: string[]): Promise<T> {
+  const p = Bun.spawn([process.execPath, '-e', expr, ...args], {
+    cwd: REPO_ROOT,
+    env: process.env,
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
+  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
+  if (code !== 0) throw new Error(`子进程退出 ${code}: ${err}\n${out}`)
+  const line = out.split(/\r?\n/).findLast((l) => l.startsWith('__VERIFY_JSON__:'))
+  if (!line) throw new Error(`未找到 JSON 结果：\n${out}\n${err}`)
+  return JSON.parse(line.slice('__VERIFY_JSON__:'.length)) as T
+}
+
+const runServerTestAsync = (root: string) =>
+  runVerifyChild<SR>(
+    'import { runServerTest } from "./scripts/server-verify.ts"; console.log("__VERIFY_JSON__:" + JSON.stringify(runServerTest(process.argv[1]!, process.env)))',
+    [root],
+  )
+
+const runPlannedAsync = (p: { go: boolean; bun: boolean; scripts?: boolean }, root: string) =>
+  runVerifyChild<SR[]>(
+    'import { runPlanned } from "./scripts/server-verify.ts"; console.log("__VERIFY_JSON__:" + JSON.stringify(runPlanned(JSON.parse(process.argv[1]!), process.argv[2]!, process.env)))',
+    [JSON.stringify(p), root],
+  )
 
 // 下面在临时目录里真起几次只有一两行的 bun test：不值得排全机验证档名额（队列跑 go test 时会等好几分钟、被 5 秒超时打红）。
 // 当作已经拿着名额，run-low 就不再抢（scripts/run-low.ps1 的 SUMIKA_SLOT_HELD）
@@ -116,39 +143,39 @@ function fakeRoot(body: string) {
   return root
 }
 
-winOnly('server 测试红：退出码非 0 就是红，结论行写红', () => {
-  const r = runServerTest(fakeRoot('expect(1).toBe(2)'), process.env)
+winConcurrent('server 测试红：退出码非 0 就是红，结论行写红', async () => {
+  const r = await runServerTestAsync(fakeRoot('expect(1).toBe(2)'))
   expect(r.ok).toBe(false)
   expect(r.summary).toContain('server bun test：红')
 }, SPAWN_TIMEOUT)
 
-winOnly('server 测试绿：结论行写通过数', () => {
-  const r = runServerTest(fakeRoot('expect(1).toBe(1)'), process.env)
+winConcurrent('server 测试绿：结论行写通过数', async () => {
+  const r = await runServerTestAsync(fakeRoot('expect(1).toBe(1)'))
   expect(r.ok).toBe(true)
   expect(r.summary).toBe('server bun test：1 通过')
 }, SPAWN_TIMEOUT)
 
-winOnly('对拍 Go 的 Bun 测试红了不挡关卡，别的照样挡（ADR-378）', () => {
+winConcurrent('对拍 Go 的 Bun 测试红了不挡关卡，别的照样挡（ADR-378）', async () => {
   const root = fakeRoot('expect(1).toBe(1)')
   writeFileSync(join(root, 'server', 'test', 'turn-golden.test.ts'), "import { expect, test } from 'bun:test'\ntest('g', () => { expect(1).toBe(2) })\n")
-  const r = runServerTest(root, process.env)
+  const r = await runServerTestAsync(root)
   expect(r.ok).toBe(true)
   expect(r.summary).toBe('server bun test：1 通过')
   writeFileSync(join(root, 'server', 'test', 'other.test.ts'), "import { expect, test } from 'bun:test'\ntest('o', () => { expect(1).toBe(2) })\n")
-  expect(runServerTest(root, process.env).ok).toBe(false)
+  expect((await runServerTestAsync(root)).ok).toBe(false)
 }, SPAWN_TIMEOUT)
 
-winOnly('只摘名单里的：local-tools-golden 红了照样挡，.spec.ts 也会跑，一个文件都没有算红', () => {
+winConcurrent('只摘名单里的：local-tools-golden 红了照样挡，.spec.ts 也会跑，一个文件都没有算红', async () => {
   const kept = fakeRoot('expect(1).toBe(1)')
   writeFileSync(join(kept, 'server', 'test', 'local-tools-golden.test.ts'), "import { expect, test } from 'bun:test'\ntest('l', () => { expect(1).toBe(2) })\n")
-  expect(runServerTest(kept, process.env).ok).toBe(false)
   const spec = fakeRoot('expect(1).toBe(1)')
   writeFileSync(join(spec, 'server', 'test', 'x.spec.ts'), "import { expect, test } from 'bun:test'\ntest('s', () => { expect(1).toBe(2) })\n")
-  expect(runServerTest(spec, process.env).ok).toBe(false)
   const empty = fakeRoot('expect(1).toBe(1)')
   rmSync(join(empty, 'server', 'test', 'a.test.ts'))
   writeFileSync(join(empty, 'server', 'test', 'turn-golden.test.ts'), "import { expect, test } from 'bun:test'\ntest('g', () => { expect(1).toBe(1) })\n")
-  const r = runServerTest(empty, process.env)
+  const [rk, rs, r] = await Promise.all([runServerTestAsync(kept), runServerTestAsync(spec), runServerTestAsync(empty)])
+  expect(rk.ok).toBe(false)
+  expect(rs.ok).toBe(false)
   expect(r.ok).toBe(false)
   expect(r.summary).toContain('一个测试文件都没有')
 }, SPAWN_TIMEOUT)
@@ -160,18 +187,26 @@ test('计划任务里超时的冻结测试摘掉：serverTestFiles 不含 run-fi
   expect(serverTestFiles(dir).sort()).toEqual(['local-tools-golden.test.ts', 'x.spec.ts'])
 })
 
-winOnly('有 .only、跳过、待办：退出码 0 也算红', () => {
-  expect(runServerTest(fakeRoot("expect(1).toBe(1) }); test.only('b', () => {"), process.env).ok).toBe(false)
-  const skip = runServerTest(fakeRoot("expect(1).toBe(1) }); test.skip('b', () => {"), process.env)
+winConcurrent('有 .only、跳过、待办：退出码 0 也算红', async () => {
+  const [only, skip, todo] = await Promise.all([
+    runServerTestAsync(fakeRoot("expect(1).toBe(1) }); test.only('b', () => {")),
+    runServerTestAsync(fakeRoot("expect(1).toBe(1) }); test.skip('b', () => {")),
+    runServerTestAsync(fakeRoot("expect(1).toBe(1) }); test.todo('b', () => {")),
+  ])
+  expect(only.ok).toBe(false)
   expect(skip.ok).toBe(false)
   expect(skip.summary).toContain('跳过')
-  expect(runServerTest(fakeRoot("expect(1).toBe(1) }); test.todo('b', () => {"), process.env).ok).toBe(false)
+  expect(todo.ok).toBe(false)
 }, SPAWN_TIMEOUT)
 
-winOnly('runPlanned 按 plan 跑：Bun 红就红，没挑上的不跑', () => {
+winConcurrent('runPlanned 按 plan 跑：Bun 红就红，没挑上的不跑', async () => {
   const root = fakeRoot('expect(1).toBe(2)')
-  expect(runPlanned({ go: false, bun: true }, root, process.env).map((s) => s.ok)).toEqual([false])
-  expect(runPlanned({ go: true, bun: false }, root, process.env)).toEqual([])
+  const [a, b] = await Promise.all([
+    runPlannedAsync({ go: false, bun: true }, root),
+    runPlannedAsync({ go: true, bun: false }, root),
+  ])
+  expect(a.map((s) => s.ok)).toEqual([false])
+  expect(b).toEqual([])
 }, SPAWN_TIMEOUT)
 
 test('没有 server/：步骤跳过、结论写明原因，不起子进程', () => {
@@ -256,7 +291,7 @@ test('cleanTree：工作区就是这棵树才给；改了已跟踪文件、测�
     wf(jn(dir, 'a.md'), '二\n')
     expect(cleanTree(dir, 'HEAD', env)).toBeUndefined()   // 已跟踪文件改了
   } finally { rmd(dir, { recursive: true, force: true }) }
-}, 30_000) // 连着起七八次 git，机器忙时超过默认 5 秒（2026-11-12 合并队列里红过）
+}, SPAWN_TIMEOUT) // 连着起七八次 git，机器忙与 --parallel=8 并发时易超 30 秒（2026-11-12 合并队列里红过）
 
 test('换了一套 bun：以前的记录不认', () => {
   const dir = mkd(jn(td(), 'steps-'))
@@ -287,7 +322,7 @@ test('stepScope：只改了这一步不读的目录，算出来一样；改了�
     expect(stepScope(dir, t3, 'server bun test', env)).not.toBe(stepScope(dir, t2, 'server bun test', env))
     expect(stepScope(dir, 'T1', 'server bun test', env)).toBe('T1')   // 假树号照原样
   } finally { rmd(dir, { recursive: true, force: true }) }
-}, 30_000)
+}, SPAWN_TIMEOUT)
 
 test('stepScope：跑这一步的脚本改了，旧记录不再认', () => {
   const dir = mkd(jn(td(), 'steps-scope-runner-'))
@@ -302,7 +337,7 @@ test('stepScope：跑这一步的脚本改了，旧记录不再认', () => {
     const t2 = cleanTree(dir, 'HEAD', env)!
     expect(stepScope(dir, t2, 'server bun test', env)).not.toBe(stepScope(dir, t1, 'server bun test', env))
   } finally { rmd(dir, { recursive: true, force: true }) }
-}, 30_000)
+}, SPAWN_TIMEOUT)
 
 test('bunParallel：默认核数减 4、最多 8、至少 1；SUMIKA_BUN_PARALLEL 能改', () => {
   expect(bunParallel({}, 12)).toBe(8)

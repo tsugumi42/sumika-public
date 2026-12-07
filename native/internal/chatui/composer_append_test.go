@@ -3,6 +3,7 @@ package chatui
 import "testing"
 
 func TestComposerAppendTextJoinsAndRespectsSending(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	card := p.AddQuote(quoted("m1", "甲"), false)
 	if p.AppendText(nil, "  ") || p.Main.Text != "" {

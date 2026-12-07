@@ -8,6 +8,7 @@ import (
 )
 
 func TestWorkbenchDrawsMessage(t *testing.T) {
+	t.Parallel()
 	a := &app{sel: "c", msgs: []*msg{{
 		id: "m", who: "访客", text: "隔离的句子", blocks: segview.TextBlocks("隔离的句子"),
 	}}}

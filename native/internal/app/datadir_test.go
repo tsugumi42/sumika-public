@@ -25,8 +25,8 @@ func appTestRoot(t *testing.T) string {
 }
 
 // 这次刚初始化的目录、一张卡都没有：复制示例卡；已经有卡就不动；不是这次初始化的目录什么都不做。
+// 子测试改写包级 exampleCardWriteFile 注入写失败，因此保持串行。
 func TestEnsureExampleCharacter(t *testing.T) {
-	t.Parallel()
 	root := appTestRoot(t)
 	t.Run("全新目录复制", func(t *testing.T) {
 		data := t.TempDir()

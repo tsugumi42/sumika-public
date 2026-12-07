@@ -12,9 +12,13 @@ import (
 
 // 新界面的模型页：选模型是一行里的下拉，不再弹整窗列表；开关是新外壳的标准开关。
 func TestWorkbenchModelPage(t *testing.T) {
+	t.Parallel()
 	f := &modelFake{demoModelSettings: newDemoModelSettings([]character{{ID: "test-a", Name: "编造角色"}})}
 	q := make(chan func(), 32)
 	a := shellApp()
+	if os.Getenv("LOOK_SHOT") == "" {
+		setFlatSurface(a)
+	}
 	a.rail, a.realTab, a.demoMode = 4, tabModels, false
 	a.chars = []character{{ID: "test-a", Name: "编造角色"}}
 	a.models.writer = f

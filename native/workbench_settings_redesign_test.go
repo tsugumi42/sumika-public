@@ -19,9 +19,10 @@ import (
 )
 
 func TestWorkbenchSettingsTwoGroupIAAndDefaultLinks(t *testing.T) {
+	t.Parallel()
 	f := &linkPageFake{demoLinkSettings: newDemoLinkSettings()}
 	q := make(chan func(), 32)
-	a := shellApp()
+	a := shellAppFlat()
 	a.rail, a.demoMode = 4, false
 	a.linkSettings.writer = f
 	a.postFn = func(fn func()) { q <- fn }
@@ -96,10 +97,11 @@ func TestWorkbenchSettingsTwoGroupIAAndDefaultLinks(t *testing.T) {
 }
 
 func TestWorkbenchLinksSiteFilterAndTranslateModelPicker(t *testing.T) {
+	t.Parallel()
 	lf := &linkPageFake{demoLinkSettings: newDemoLinkSettings()}
 	mf := &modelFake{demoModelSettings: newDemoModelSettings([]character{{ID: "r1", Name: "白羽"}})}
 	q := make(chan func(), 64)
-	a := shellApp()
+	a := shellAppFlat()
 	a.rail, a.demoMode = 4, false
 	a.linkSettings.writer = lf
 	a.models.writer = mf
@@ -165,7 +167,8 @@ func TestWorkbenchLinksSiteFilterAndTranslateModelPicker(t *testing.T) {
 }
 
 func TestWorkbenchSettingsHideDeadRowsAndDeveloperToggle(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.rail, a.demoMode = 4, false
 	a.real = realSettingsOf(t, nil)
 	a.linkSettings.view.Plugins = []string{"link-reader", "plugin-02", "plugin-03", "plugin-04", "plugin-05"}
@@ -237,10 +240,11 @@ func TestWorkbenchSettingsHideDeadRowsAndDeveloperToggle(t *testing.T) {
 }
 
 func TestWorkbenchSettingsRealCrossTabSearch(t *testing.T) {
+	t.Parallel()
 	lf := &linkPageFake{demoLinkSettings: newDemoLinkSettings()}
 	mf := &modelFake{demoModelSettings: newDemoModelSettings([]character{{ID: "r1", Name: "白羽"}})}
 	q := make(chan func(), 64)
-	a := shellApp()
+	a := shellAppFlat()
 	a.rail, a.demoMode = 4, false
 	a.real = realSettingsOf(t, nil)
 	a.linkSettings.writer = lf
@@ -250,17 +254,23 @@ func TestWorkbenchSettingsRealCrossTabSearch(t *testing.T) {
 
 	drain := func(cond func() bool) {
 		t.Helper()
+		first := true
 		remoteWait(t, "后台任务完成", func() bool {
+			n := 0
 			for {
 				select {
 				case fn := <-q:
 					fn()
+					n++
 					continue
 				default:
 				}
 				break
 			}
-			tt.Frame()
+			if first || n > 0 {
+				first = false
+				tt.Frame()
+			}
 			return cond()
 		})
 	}
@@ -355,13 +365,14 @@ func TestWorkbenchSettingsRealCrossTabSearch(t *testing.T) {
 }
 
 func TestWorkbenchQQTraySyncedToggles(t *testing.T) {
+	t.Parallel()
 	opt := hostFixture(t)
 	st := desksettings.New(opt.DataDir)
 
-	a := shellApp()
+	a := shellAppFlat()
 	a.rail, a.demoMode = 4, false
 	a.real = realSettingsOf(t, nil)
-	a.postFn = func(fn func()) { fn() }
+	drain := postQueue(a)
 
 	var loginState atomic.Bool
 	sh := newShell(a, opt, false)
@@ -378,6 +389,7 @@ func TestWorkbenchQQTraySyncedToggles(t *testing.T) {
 	// 在 QQ 与接入页拨开“启动后自动接收 QQ” -> 同步写入 desktop-settings.json 且与 shell.autoRecv 一致
 	clickKey(t, tt, "desktop-auto-receive-switch")
 	remoteWait(t, "自动接收开关落盘同步", func() bool {
+		drain()
 		tt.Frame()
 		return sh.autoRecv.Load()
 	})
@@ -387,6 +399,7 @@ func TestWorkbenchQQTraySyncedToggles(t *testing.T) {
 
 	// 拨开“开机自动启动” -> 同步调用 setOpenAtLogin 且与托盘缓存一致
 	clickKey(t, tt, "desktop-open-at-login-switch")
+	drain()
 	tt.Frame()
 	if !loginState.Load() || !sh.cachedOpenAtLogin() {
 		t.Fatalf("开机自动启动未同步：loginState=%v cached=%v", loginState.Load(), sh.cachedOpenAtLogin())
@@ -397,6 +410,7 @@ func TestWorkbenchQQTraySyncedToggles(t *testing.T) {
 		t.Fatal(err)
 	}
 	sh.toggleOpenAtLogin(false)
+	drain()
 	tt.Frame()
 	if on, _ := a.deskToggles.autoReceive(); on {
 		t.Fatal("托盘关掉自动接收后设置页应同步为关")
@@ -407,6 +421,7 @@ func TestWorkbenchQQTraySyncedToggles(t *testing.T) {
 }
 
 func TestWorkbenchModelsFoldedLimitsAndNoDeadRows(t *testing.T) {
+	t.Parallel()
 	h := newWorkbenchModelHarness(t)
 
 	// 默认不显示 3 个死项：话题模型 / 话题压缩门槛 / 识图模型
@@ -439,11 +454,12 @@ func TestWorkbenchModelsFoldedLimitsAndNoDeadRows(t *testing.T) {
 
 // 回归：链接解析、模型按场合思考、免费接口的所有数值/短文本项改为行内单位滑块 / Stepper / 行内输入框，全程零弹窗。
 func TestWorkbenchSettingsInlineSlidersNoNumericModals(t *testing.T) {
+	t.Parallel()
 	lf := &linkPageFake{demoLinkSettings: newDemoLinkSettings()}
 	mf := &modelFake{demoModelSettings: newDemoModelSettings([]character{{ID: "r1", Name: "白羽"}})}
 	ff := newDemoFreeAPI()
 	q := make(chan func(), 64)
-	a := shellApp()
+	a := shellAppFlat()
 	a.rail, a.demoMode = 4, false
 	a.linkSettings.writer = lf
 	a.models.writer = mf
@@ -563,9 +579,10 @@ func TestWorkbenchSettingsInlineSlidersNoNumericModals(t *testing.T) {
 
 // 回归：各设置页的分段候选项切换时文字不截断、且外观滑块显示清晰单位。
 func TestWorkbenchSettingsSegmentedNoTruncationAndUnits(t *testing.T) {
+	t.Parallel()
 	lf := &linkPageFake{demoLinkSettings: newDemoLinkSettings()}
 	q := make(chan func(), 32)
-	a := shellApp()
+	a := shellAppFlat()
 	a.rail, a.demoMode = 4, false
 	a.linkSettings.writer = lf
 	a.postFn = func(fn func()) { q <- fn }
@@ -699,9 +716,10 @@ func (r *phase3RegFake) WriteSetting(_ context.Context, ch api.SettingChange, ve
 
 // Phase 3：QQ 与接入 12 项高配控件 + 白名单受控增删 + 共享 registryBinder 跨页连续写无版本碰撞。
 func TestWorkbenchSettingsQQControlsAndSharedBinder(t *testing.T) {
+	t.Parallel()
 	reg := newPhase3RegFake()
 	q := make(chan func(), 64)
-	a := shellApp()
+	a := shellAppFlat()
 	a.rail, a.demoMode = 4, false
 	a.reader = reg
 	a.real = realSettingsOf(t, nil)
@@ -831,11 +849,12 @@ func TestWorkbenchSettingsQQControlsAndSharedBinder(t *testing.T) {
 
 // Phase 3：链接解析 Tier A/B/C 新控件（发信人名单、重试 Stepper、推文卡片与画师、进阶限速/代理）+ 跨页搜索直达。
 func TestWorkbenchSettingsLinkPhase3ControlsAndSearch(t *testing.T) {
+	t.Parallel()
 	demo := newDemoLinkSettings()
 	demo.raw = []byte("linkReader:\n  expand:\n    senders:\n      mode: all\n      groups:\n        '90001':\n          mode: blacklist\n          users: ['20002']\n")
 	lf := &linkPageFake{demoLinkSettings: demo}
 	q := make(chan func(), 64)
-	a := shellApp()
+	a := shellAppFlat()
 	a.rail, a.demoMode = 4, false
 	a.linkSettings.writer = lf
 	a.real = realSettingsOf(t, nil)
@@ -844,17 +863,23 @@ func TestWorkbenchSettingsLinkPhase3ControlsAndSearch(t *testing.T) {
 
 	drain := func(cond func() bool) {
 		t.Helper()
+		first := true
 		remoteWait(t, "链接设置同步", func() bool {
+			n := 0
 			for {
 				select {
 				case fn := <-q:
 					fn()
+					n++
 					continue
 				default:
 				}
 				break
 			}
-			tt.Frame()
+			if first || n > 0 {
+				first = false
+				tt.Frame()
+			}
 			return cond()
 		})
 	}

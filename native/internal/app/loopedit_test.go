@@ -175,17 +175,25 @@ func TestLoopNotifyLevels(t *testing.T) {
 		want   int
 	}{{"", 1}, {loop.NotifyContent, 1}, {loop.NotifyErrors, 0}, {loop.NotifyNone, 0}}
 	for _, c := range cases {
-		e := newEnv(t)
-		a, d, log := attentionDesktop(t, e, llmtest.Script{Reply: llmtest.Text("有事")})
-		ctl, ctx := loopCtl(t, d), context.Background()
-		key := localKey("console:" + testChar)
-		if _, err := ctl.AddLoop(ctx, key, api.LoopSpec{Prompt: "看看", Kind: "interval", IntervalSec: 60, Notify: c.notify}); err != nil {
-			t.Fatal(err)
+		c := c
+		name := c.notify
+		if name == "" {
+			name = "default"
 		}
-		a.loops.Tick(ctx)
-		a.loops.Wait()
-		if got := len(log.kinds()); got != c.want {
-			t.Errorf("通知档 %q：提醒 %d 次，想要 %d", c.notify, got, c.want)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			a, d, log := attentionDesktop(t, e, llmtest.Script{Reply: llmtest.Text("有事")})
+			ctl, ctx := loopCtl(t, d), context.Background()
+			key := localKey("console:" + testChar)
+			if _, err := ctl.AddLoop(ctx, key, api.LoopSpec{Prompt: "看看", Kind: "interval", IntervalSec: 60, Notify: c.notify}); err != nil {
+				t.Fatal(err)
+			}
+			a.loops.Tick(ctx)
+			a.loops.Wait()
+			if got := len(log.kinds()); got != c.want {
+				t.Errorf("通知档 %q：提醒 %d 次，想要 %d", c.notify, got, c.want)
+			}
+		})
 	}
 }

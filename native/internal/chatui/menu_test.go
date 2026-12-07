@@ -75,6 +75,7 @@ func noDefaultMenu(t *testing.T, got string) {
 
 // 有选区时右键：复制（选中的）、回复这一段；点复制后剪贴板是选中的字；点回复走选区条同一个动作。
 func TestMessageMenuWithSelection(t *testing.T) {
+	t.Parallel()
 	for _, md := range []bool{false, true} {
 		r := newMenuRig(t, md, true, false)
 		x, y := r.selectMiddle(t)
@@ -110,6 +111,7 @@ func TestMessageMenuWithSelection(t *testing.T) {
 
 // 没有选区时右键：复制整条、回复（引用整条）。
 func TestMessageMenuWithoutSelection(t *testing.T) {
+	t.Parallel()
 	for _, md := range []bool{false, true} {
 		r := newMenuRig(t, md, true, false)
 		rect, ok := findText(r.tt, "第一句在这")
@@ -142,6 +144,7 @@ func TestMessageMenuWithoutSelection(t *testing.T) {
 
 // 不能回复的会话（本地群聊、QQ）：菜单只有复制，没有回复，也没有灰掉的项。
 func TestMessageMenuCopyOnlyWhenCannotReply(t *testing.T) {
+	t.Parallel()
 	for _, md := range []bool{false, true} {
 		r := newMenuRig(t, md, false, false)
 		rect, _ := findText(r.tt, "第一句在这")
@@ -157,6 +160,7 @@ func TestMessageMenuCopyOnlyWhenCannotReply(t *testing.T) {
 
 // 图片上右键：查看图片（旧界面只有这个动作）、回复；不是系统菜单。
 func TestMessageMenuOnImage(t *testing.T) {
+	t.Parallel()
 	r := newMenuRig(t, false, true, true)
 	r.m.Text = "配文"
 	r.tt.Frame()

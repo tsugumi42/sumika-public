@@ -15,6 +15,7 @@ import (
 // 覆盖读搜、思考、命令卡、改文件卡、审批块的计时 / 四种结果、自动放行和气泡，三档外观、私聊群聊。
 // 新加一种带图标的行没走 lead、或者自己拼间距，这里会红。
 func TestLeadColumnAligned(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 11, 6, 22, 0, 0, 0, time.Local)
 	diff := "-a\n+b\n"
 	her := func(id string, sec int, text string, steps ...*Step) *Msg {

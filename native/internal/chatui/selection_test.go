@@ -60,6 +60,7 @@ func (r *selRig) hasBar() bool {
 }
 
 func TestSelectionToolAppearsAfterSettleAndRepliesWithTheSelectedText(t *testing.T) {
+	t.Parallel()
 	r := newSelRig(t, selMsgText)
 	r.dragAcross(t, 0.3, 0.6)
 	if r.hasBar() {
@@ -95,6 +96,7 @@ func TestSelectionToolAppearsAfterSettleAndRepliesWithTheSelectedText(t *testing
 }
 
 func TestSelectionToolStaysAwayWhileDraggingAndWithoutSelection(t *testing.T) {
+	t.Parallel()
 	r := newSelRig(t, selMsgText)
 	rect, _ := r.tt.Find(selMsgText)
 	y := rect.Y + rect.H/2
@@ -117,6 +119,7 @@ func TestSelectionToolStaysAwayWhileDraggingAndWithoutSelection(t *testing.T) {
 }
 
 func TestSelectionToolEscDismissesUntilTheSelectionChanges(t *testing.T) {
+	t.Parallel()
 	r := newSelRig(t, selMsgText)
 	r.dragAcross(t, 0.2, 0.5)
 	r.settle()
@@ -141,6 +144,7 @@ func TestSelectionToolEscDismissesUntilTheSelectionChanges(t *testing.T) {
 }
 
 func TestSelectionToolAltReplyDoesNotTakeFocusAndCopyWritesTheText(t *testing.T) {
+	t.Parallel()
 	r := newSelRig(t, selMsgText)
 	r.dragAcross(t, 0.1, 0.4)
 	r.settle()
@@ -165,6 +169,7 @@ func TestSelectionToolAltReplyDoesNotTakeFocusAndCopyWritesTheText(t *testing.T)
 }
 
 func TestSelectionToolSkipsReplyWhenHostCannotQuote(t *testing.T) {
+	t.Parallel()
 	r := newSelRig(t, selMsgText)
 	r.tt = ui.NewTester(func(c *ui.Context) {
 		host := Host{T: Derive(DefaultSettings()), Column: 600, NoEnter: true, Selection: &r.bar}
@@ -183,6 +188,7 @@ func TestSelectionToolSkipsReplyWhenHostCannotQuote(t *testing.T) {
 }
 
 func TestSelectedStringJoinsPartsAndRestoresFaces(t *testing.T) {
+	t.Parallel()
 	faces := []inlineFace{{at: 1, copy: "[微笑]"}}
 	parts := []ui.SelectedText{{Text: "我￼你", Start: 0, End: 3}, {Text: "下一段不选", Start: 0, End: 0}, {Text: "第三段结尾", Start: 3, End: 5}}
 	if got := selectedString(parts, faces); got != "我[微笑]你\n结尾" {

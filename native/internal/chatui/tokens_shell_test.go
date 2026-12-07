@@ -12,6 +12,7 @@ import (
 // 薄壳的接线（规格-设计令牌 第十节第 3 步）：Palette 的每个颜色按同名字段取 design.Colors，
 // 尺寸按对照表取对应令牌。抄错一个字段名（比如把 Text2 接成 Text3）这里就红。
 func TestTokensShellWiring(t *testing.T) {
+	t.Parallel()
 	for _, dark := range []bool{false, true} {
 		for _, n := range []Neutral{NeutralCool, NeutralPlain, NeutralWarm} {
 			for _, wp := range []bool{true, false} {

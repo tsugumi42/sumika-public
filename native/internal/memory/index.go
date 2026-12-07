@@ -10,10 +10,12 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"sumika-native/internal/dbguard"
@@ -51,18 +53,31 @@ type Index struct {
 	mu           sync.RWMutex
 	vectors      map[string][]float32 // ref → 单位向量；mu 管这个字段和下面的 model
 	model        string
+	emptyText    atomic.Bool // 刚由已同步空模板建出的空库：SyncText(nil) 无须触发懒连接
+	emptyAliases atomic.Bool // 刚由空模板建出的空库：SyncAliases(empty) 无须触发懒连接
+	emptyVectors atomic.Bool // 刚由空模板建出的空库：SyncVectors(nil) 无须触发懒连接
 }
 
-func openSidecar(file string) (*sql.DB, error) {
+func openSidecarConn(file string, walAlready bool) (*sql.DB, error) {
 	q := url.Values{}
 	q.Add("_pragma", "busy_timeout(5000)")
-	q.Add("_pragma", "journal_mode(WAL)")
+	if !walAlready {
+		q.Add("_pragma", "journal_mode(WAL)")
+	}
 	p := strings.NewReplacer("%", "%25", "#", "%23", "?", "%3F").Replace(filepath.ToSlash(file))
 	db, err := sql.Open("sqlite", "file:"+p+"?"+q.Encode())
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+func openSidecar(file string) (*sql.DB, error) {
+	db, err := openSidecarConn(file, false)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := db.Exec(sidecarSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("建 %s 的表：%w", file, err)
@@ -77,6 +92,28 @@ func OpenIndex(ctx context.Context, file string) (*Index, error) {
 	dec, err := inspectMemoryGuard(ctx, file, tracks)
 	if err != nil {
 		return nil, err
+	}
+	if dec.Action == dbguard.ActionCreate {
+		unlock := lockMemoryTemplateBuild("sidecar")
+		defer unlock()
+		if tpl := memoryTemplate("sidecar"); tpl != nil {
+			if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(file, tpl, 0644); err != nil {
+				return nil, err
+			}
+			walAlready := len(tpl) >= 20 && tpl[18] == 2 && tpl[19] == 2
+			db, err := openSidecarConn(file, walAlready)
+			if err != nil {
+				return nil, err
+			}
+			idx := &Index{db: db, vectors: map[string][]float32{}, sentenceGate: make(chan struct{}, 1)}
+			idx.emptyText.Store(true)
+			idx.emptyAliases.Store(true)
+			idx.emptyVectors.Store(true)
+			return idx, nil
+		}
 	}
 	db, err := openSidecar(file)
 	if err != nil {
@@ -97,7 +134,13 @@ func OpenIndex(ctx context.Context, file string) (*Index, error) {
 			return nil, fmt.Errorf("写 %s 的版本表：%w", file, err)
 		}
 	}
-	return &Index{db: db, vectors: map[string][]float32{}, sentenceGate: make(chan struct{}, 1)}, nil
+	idx := &Index{db: db, vectors: map[string][]float32{}, sentenceGate: make(chan struct{}, 1)}
+	if dec.Action == dbguard.ActionCreate && canUseMemoryTemplate("sidecar") {
+		if err := idx.SyncText(nil); err == nil {
+			saveMemoryTemplate(db, file, "sidecar")
+		}
+	}
+	return idx, nil
 }
 
 func (x *Index) Close() error { return x.db.Close() }
@@ -120,6 +163,9 @@ func (x *Index) publish(model string, vectors map[string][]float32) {
 // 正文全是嵌入服务眼里的空白的条目跳过（SyncVectors 也不给它算）。
 // 模型取最近一次 SyncVectors 用的；还没同步过一次，全算缺的
 func (x *Index) MissingVectors(items []Item) (int, error) {
+	if len(items) == 0 {
+		return 0, nil
+	}
 	x.mu.RLock()
 	model := x.model
 	x.mu.RUnlock()
@@ -160,6 +206,10 @@ func contentHash(text string) string {
 
 // SyncText 让两张全文表和这批条目一致：条目（编号、正文、范围）没变就不动，变了整个重建（条数不多，几毫秒）。每个范围一行，查的时候在 SQL 里按范围限定、按编号去重
 func (x *Index) SyncText(items []Item) error {
+	if len(items) == 0 && x.emptyText.Load() {
+		return nil
+	}
+	x.emptyText.Store(false)
 	h := sha1.New()
 	for _, it := range items {
 		fmt.Fprintf(h, "%s\x00%s\x00%s\x01", it.Ref, it.Text, strings.Join(it.Scopes, ","))
@@ -215,6 +265,11 @@ func (x *Index) SyncVectors(ctx context.Context, items []Item, e embed.Embedder,
 	x.syncMu.Lock()
 	defer x.syncMu.Unlock()
 	model := e.Model()
+	if len(items) == 0 && x.emptyVectors.Load() {
+		x.publish(model, map[string][]float32{})
+		return 0, nil
+	}
+	x.emptyVectors.Store(false)
 	want := map[string]Item{}
 	for _, it := range items {
 		want[it.Ref] = it
@@ -297,6 +352,10 @@ type Person struct {
 
 // SyncAliases 用人名表重建别名表。少于 2 个字的名字不收（太容易撞上日常的一两个字，比如有人叫"草"）
 func (x *Index) SyncAliases(people []Person) error {
+	if len(people) == 0 && x.emptyAliases.Load() {
+		return nil
+	}
+	x.emptyAliases.Store(false)
 	tx, err := x.db.Begin()
 	if err != nil {
 		return err

@@ -20,6 +20,7 @@ import (
 // 只看历史（archive）模式也能恢复和抽验：读的是备份目录，写的是新目录，不碰那份历史；恢复前后现在的数据目录和配置一个字节没动，
 // App 的数据目录、配置也没换（命令不切换）；做完以后总览里有“上次抽验”
 func TestBackupVerifyAndRestoreInArchiveMode(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	p, err := paths.Init(filepath.Join(base, "data"))
 	if err != nil {
@@ -119,6 +120,7 @@ func TestBackupVerifyAndRestoreInArchiveMode(t *testing.T) {
 
 // 每周抽验跟着每天自动备份：装配把 Options.Drill 接到了 backup.daily（改了它，抽验的开关会变）
 func TestDrillOptionFollowsDailyConfig(t *testing.T) {
+	t.Parallel()
 	for _, daily := range []bool{true, false} {
 		base := t.TempDir()
 		p, _ := paths.Init(filepath.Join(base, "data"))

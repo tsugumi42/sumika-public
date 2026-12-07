@@ -9,6 +9,7 @@ import (
 
 // 没执行的（被拒、过期、撤回）：命令卡写"不允许：/ 没运行"、改文件卡写"没改"，右边不画停止图标（停止图标只给跑起来又被停下的）。
 func TestNotRunWording(t *testing.T) {
+	t.Parallel()
 	h := Host{T: Derive(DefaultSettings()), Column: 720}
 	steps := []*Step{
 		{ID: "c2", Kind: StepCommand, State: StepDenied, Target: "rm /", Approval: &Approval{State: ApprovalDenied}},

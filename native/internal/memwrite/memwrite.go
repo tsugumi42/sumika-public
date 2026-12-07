@@ -312,20 +312,12 @@ func (in Input) decide(ctx context.Context) plan {
 	if err := paths.CheckMemoryPath(in.Data, in.DB); err != nil {
 		return readOnly(checkReason(pctx, err, ReasonPathError, ReasonNotGoCopy))
 	}
-	// 前提 3：已迁移（只读查，不迁移）
-	if err := memory.CheckSchema(pctx, in.DB); err != nil {
+	// 前提 3：已迁移（只读查，不迁移），同连接顺便读首次开写 / 首次开整理标记
+	wrote, summarized, err := memory.PrecheckWrite(pctx, in.DB)
+	if err != nil {
 		if errors.Is(err, memory.ErrNeedsMigration) {
 			return readOnly(ReasonNotMigrated)
 		}
-		return readOnly(checkReason(pctx, err, ReasonSchemaError, ""))
-	}
-	// 首次开写 / 首次开整理：memory_meta 里有没有记过
-	_, wrote, err := memory.MetaValue(pctx, in.DB, memory.MetaWriteEnabledAt)
-	if err != nil {
-		return readOnly(checkReason(pctx, err, ReasonSchemaError, ""))
-	}
-	_, summarized, err := memory.MetaValue(pctx, in.DB, memory.MetaSummarizeEnabledAt)
-	if err != nil {
 		return readOnly(checkReason(pctx, err, ReasonSchemaError, ""))
 	}
 	p := plan{remember: true, firstWrite: !wrote, firstSu: !summarized}

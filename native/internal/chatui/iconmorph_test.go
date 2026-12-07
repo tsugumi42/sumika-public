@@ -93,6 +93,7 @@ func inkFrac(a *image.RGBA) float64 {
 
 // 路径解析：按 d 切成折线（不撒点）填出来，和 mygo 自己画的图标几乎逐像素一致；撒 96 点以后轮廓差得稍多一点但仍然很像。
 func TestShapeParseMatchesMygo(t *testing.T) {
+	t.Parallel()
 	for _, name := range morphIcons {
 		body := bodyOf(t, name)
 		want := paintIcon(name)
@@ -120,6 +121,7 @@ func TestShapeParseMatchesMygo(t *testing.T) {
 
 // 圆弧、省略写法、相对命令：边角用例，和 mygo 的 ParsePath 画出来对照。
 func TestFlattenPathForms(t *testing.T) {
+	t.Parallel()
 	for _, d := range []string{
 		"M4 4h16v16H4z",
 		"M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0z",
@@ -156,6 +158,7 @@ func TestFlattenPathForms(t *testing.T) {
 
 // 描边写法的图标不变形（Fluid：只变形填充形状）。
 func TestStrokeIconHasNoShape(t *testing.T) {
+	t.Parallel()
 	if _, ok := ParseShape(bodyOf(t, "add")); ok {
 		t.Error("描边写法的 add 不该有轮廓")
 	}
@@ -169,6 +172,7 @@ func TestStrokeIconHasNoShape(t *testing.T) {
 
 // 起点帧是起点的形状、终点帧和目标的形状逐像素一样（只是点的起点转过）；配对是一对一、多出来的从一个点长出来。
 func TestMorphEndpoints(t *testing.T) {
+	t.Parallel()
 	for _, pr := range [][2]string{{"copy", "check"}, {"send", "stop"}, {"menu", "close"}, {"play", "pause"}} {
 		a, _ := ParseShape(bodyOf(t, pr[0]))
 		b, _ := ParseShape(bodyOf(t, pr[1]))
@@ -203,6 +207,7 @@ func morphView(m *IconMorph, name *string, tk Tokens) func(c *ui.Context) {
 }
 
 func TestIconMorphFrames(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	for _, reduce := range []bool{false, true} {
 		for _, pr := range [][2]string{{"copy", "check"}, {"send", "stop"}, {"menu", "close"}, {"play", "pause"}} {
@@ -257,6 +262,7 @@ func TestIconMorphFrames(t *testing.T) {
 
 // 变到一半又换：从当时的形状接着流，下一帧和上一帧差不多，不跳回起点或跳到终点。
 func TestIconMorphInterrupt(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	name := "copy"
 	m := &IconMorph{}
@@ -287,6 +293,7 @@ func TestIconMorphInterrupt(t *testing.T) {
 
 // 没有轮廓的图标（描边写法）退回 mygo 的替换，也走完、不空转。
 func TestIconMorphFallback(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	name := "add"
 	m := &IconMorph{}
@@ -310,6 +317,7 @@ func TestIconMorphFallback(t *testing.T) {
 
 // 数据里没有的名字不在这里测；这里只确认 icons 包给的路径文本形状没变（单个 path、没有描边）。
 func TestIconBodiesAreSinglePathFills(t *testing.T) {
+	t.Parallel()
 	for _, n := range []string{"copy_2", "check", "send_plane", "stop_circle", "menu", "close", "play", "pause"} {
 		b, err := icons.Body(n, false)
 		if err != nil || strings.Contains(b, "stroke=") {

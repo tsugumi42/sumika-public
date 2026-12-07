@@ -9,6 +9,7 @@ import (
 )
 
 func TestBotSettingsSurface(t *testing.T) {
+	t.Parallel()
 	r := realSettingsOf(t, func(c *config.Config) {
 		c.Plugins.Sessions = map[string]map[string]bool{"qq:group:91001": {"repeater": true, "poke": false}}
 		c.Reply.Deny = map[string]string{"qq:91004": "blocked"}

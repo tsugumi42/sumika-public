@@ -49,6 +49,7 @@ func (h *localUIHarness) askCard(t *testing.T) {
 }
 
 func TestAskOwnerCardClickOption(t *testing.T) {
+	t.Parallel()
 	h := wbUI(t, llmtest.Script{Replies: []llmtest.Reply{llmtest.Call("ask1", "ask_owner", uiAskArgs), llmtest.Text("好的，按甲做")}}, nil)
 	h.wbSend(t, "编的任务")
 	h.askCard(t)
@@ -73,6 +74,7 @@ func TestAskOwnerCardClickOption(t *testing.T) {
 }
 
 func TestAskOwnerCardSkip(t *testing.T) {
+	t.Parallel()
 	h := wbUI(t, llmtest.Script{Replies: []llmtest.Reply{llmtest.Call("ask1", "ask_owner", uiAskArgs), llmtest.Text("那我自己定了")}}, nil)
 	h.wbSend(t, "编的任务")
 	h.askCard(t)
@@ -89,6 +91,7 @@ func TestAskOwnerCardSkip(t *testing.T) {
 // 打字就是回答：卡片开着、输入框有字时发送键回来；发出去结束等待，同一轮接着做，不重复开监听。
 // 窗口级 Esc 在卡片开着时不停止。
 func TestAskOwnerTypedAnswer(t *testing.T) {
+	t.Parallel()
 	h := wbUI(t, llmtest.Script{Replies: []llmtest.Reply{llmtest.Call("ask1", "ask_owner", uiAskArgs), llmtest.Text("收到，先做丙")}}, nil)
 	h.wbSend(t, "编的任务")
 	h.askCard(t)
@@ -133,6 +136,7 @@ func TestAskOwnerTypedAnswer(t *testing.T) {
 
 // 卡片开着时 Alt+回车（排队）不算回答：什么都不发，卡片还在，草稿留着（规格-向主人提问 第四节第 7 条）。
 func TestAskOwnerAltEnterDoesNotAnswer(t *testing.T) {
+	t.Parallel()
 	h := wbUI(t, llmtest.Script{Replies: []llmtest.Reply{llmtest.Call("ask1", "ask_owner", uiAskArgs), llmtest.Text("收到")}}, nil)
 	h.wbSend(t, "编的任务")
 	h.askCard(t)

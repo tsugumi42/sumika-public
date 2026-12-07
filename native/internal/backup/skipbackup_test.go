@@ -13,6 +13,7 @@ const bunManifestSample = `{"kind":"sumika-backup","version":1,"app":"sumika","f
 // 数据目录里放着的别的备份不带（换 exe 时留的手动备份、别处拷来的备份文件夹），每天和手动备份一样；清单 notes 记跳过了哪些、多大。
 // 别的东西照常带：插件的 manifest.json、角色目录里叫 backup 的子目录、名字像但不是的文件
 func TestRunSkipsBackupsInsideDataDir(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []Reason{ReasonDaily, ReasonManual} {
 		t.Run(string(reason), func(t *testing.T) {
 			f := newFx(t)
@@ -70,6 +71,7 @@ func TestRunSkipsBackupsInsideDataDir(t *testing.T) {
 
 // 备份很多份时 notes 只点名前几处，再给总数；没有这类备份时不写这一句
 func TestSkippedBackupNoteIsBoundedAndAbsentWhenNone(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	if err := os.RemoveAll(f.p.BackupsDir()); err != nil { // 夹具里放了一个旧版的 backups/
 		t.Fatal(err)
@@ -92,6 +94,7 @@ func TestSkippedBackupNoteIsBoundedAndAbsentWhenNone(t *testing.T) {
 }
 
 func TestSniffBackupManifest(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		body string
 		want bool
@@ -126,6 +129,7 @@ func manyKeys(n int) string {
 
 // backupNamed 的边界：只认顶层的 backup、backups 和 go/ 下 backup-swap- 开头的；名字相近的、别处的同名目录不认
 func TestBackupNamedBoundaries(t *testing.T) {
+	t.Parallel()
 	for rel, want := range map[string]bool{
 		"backup":                       true,
 		"backup/swap-1/a.db":           true,

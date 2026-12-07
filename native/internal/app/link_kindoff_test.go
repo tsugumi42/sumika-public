@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"sumika-native/internal/api"
 	"sumika-native/internal/config"
@@ -47,7 +46,7 @@ func TestDisabledKindFailureSendsNoFailureText(t *testing.T) {
 	setLink(t, a, api.LinkSettingsChange{Key: config.LinkKindEnabled, Site: "bilibili", Text: "live", Bool: false})
 	sendLink(t, e, a, "991", "https://live.bilibili.com/404 https://x.com/paper/status/76001")
 	waitFor(t, "开着的 X 链接展开", func() bool { return linkSawFrames(peer, "https://x.com/paper/status/76001") })
-	time.Sleep(400 * time.Millisecond)
+	settleAppIdle(t, a)
 	if linkSawFrames(peer, "没解析出来") {
 		t.Fatal("关掉的直播间取数失败也回了失败文字", peer.snapshot())
 	}
@@ -80,7 +79,7 @@ func TestGroupFailureOnlySwapsEmojiNoText(t *testing.T) {
 			e, a, peer := newRejectHostWith(t, f)
 			sendLink(t, e, a, "98"+id, "https://live.bilibili.com/"+id)
 			waitFor(t, "失败表情", func() bool { return linkSawFrames(peer, `"emoji_id":"`+config.DefaultLinks().Expand.FailEmoji+`"`) })
-			time.Sleep(400 * time.Millisecond)
+			settleAppIdle(t, a)
 			all := strings.Join(peer.snapshot(), "\n")
 			if strings.Contains(all, "没解析出来") || len(peer.sent()) != 0 {
 				t.Fatal("失败时不该发任何文字", peer.snapshot())

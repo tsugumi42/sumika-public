@@ -90,11 +90,113 @@ func (n *fakeNet) pngCalls(id string) int {
 	return n.pngN[id]
 }
 
-// uiQueue 假的界面线程：post 进来的先存着，测试里 drain 才执行
+// uiQueue 假的界面线程：post 进来的先存着，测试里 drain 才执行；bind 之后同时跟踪在途后台任务，支持事件驱动等待空闲。
 type uiQueue struct {
-	mu   sync.Mutex
-	fns  []func()
-	wake chan struct{} // 有新活排进来时通知一下（容量 1），让等待的一方不用靠睡眠轮询
+	mu       sync.Mutex
+	fns      []func()
+	wake     chan struct{} // 有新活排进来或在途归零时通知一下（容量 1），让等待的一方不用靠睡眠轮询
+	tracked  bool
+	inflight int
+}
+
+func (q *uiQueue) bind(a *app) {
+	q.mu.Lock()
+	q.tracked = true
+	q.mu.Unlock()
+	a.postFn = q.post
+	a.bgTrack = q.track
+}
+
+func (q *uiQueue) track(delta int) {
+	q.mu.Lock()
+	q.inflight += delta
+	if q.wake == nil {
+		q.wake = make(chan struct{}, 1)
+	}
+	w := q.wake
+	idle := q.inflight <= 0
+	q.mu.Unlock()
+	if idle {
+		select {
+		case w <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (q *uiQueue) waitIdle(limit time.Duration) {
+	deadline := time.Now().Add(limit)
+	for {
+		if q.drain() > 0 {
+			continue
+		}
+		q.mu.Lock()
+		if q.wake == nil {
+			q.wake = make(chan struct{}, 1)
+		}
+		w := q.wake
+		done := len(q.fns) == 0 && q.inflight <= 0
+		q.mu.Unlock()
+		if done {
+			return
+		}
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			return
+		}
+		t := time.NewTimer(rem)
+		select {
+		case <-w:
+			t.Stop()
+		case <-t.C:
+			return
+		}
+	}
+}
+
+// gateWait 在假读服务的门上阻塞前暂扣一次在途计数，让事件驱动的 settleMem 能立即看出“请求停在门上”，
+// 放行（gateRelease）时同步加回，取消时若尚未放行则自行加回，保证在途计数严格平衡。
+func gateWait(q *uiQueue, mu *sync.Mutex, gate *chan struct{}, parked *int, ctx context.Context) error {
+	mu.Lock()
+	ch := *gate
+	if ch == nil {
+		mu.Unlock()
+		return nil
+	}
+	*parked++
+	if q != nil {
+		q.track(-1)
+	}
+	mu.Unlock()
+	select {
+	case <-ch:
+		return nil
+	case <-ctx.Done():
+		mu.Lock()
+		if *gate == ch {
+			*parked--
+			if q != nil {
+				q.track(1)
+			}
+		}
+		mu.Unlock()
+		return ctx.Err()
+	}
+}
+
+func gateRelease(q *uiQueue, mu *sync.Mutex, gate *chan struct{}, parked *int) {
+	mu.Lock()
+	defer mu.Unlock()
+	if *gate == nil {
+		return
+	}
+	n := *parked
+	*parked = 0
+	if q != nil && n > 0 {
+		q.track(n)
+	}
+	close(*gate)
+	*gate = nil
 }
 
 func (q *uiQueue) post(fn func()) {
@@ -132,6 +234,12 @@ func (q *uiQueue) drain() int {
 	q.mu.Lock()
 	fns := q.fns
 	q.fns = nil
+	if q.wake != nil {
+		select {
+		case <-q.wake:
+		default:
+		}
+	}
 	q.mu.Unlock()
 	for _, fn := range fns {
 		fn()
@@ -309,6 +417,7 @@ func TestTableErrorRetry(t *testing.T) {
 // ───────────── T-fail（小黄脸部分）─────────────
 
 func TestFaceFetchOnceAnd404(t *testing.T) {
+	t.Parallel()
 	n := &fakeNet{png: map[string][]byte{"14": facePNG(40, 40, red)}}
 	m := faceMsg(false, "a", "你好", "#14", "再见", "#99")
 	a, q := faceApp(t, n, m)
@@ -352,6 +461,7 @@ func TestFaceFetchOnceAnd404(t *testing.T) {
 }
 
 func TestFaceNetworkErrorIsMissingOnce(t *testing.T) {
+	t.Parallel()
 	n := &fakeNet{pngErr: map[string]error{"21": errors.New("连接被重置")}}
 	m := faceMsg(false, "a", "#21")
 	a, q := faceApp(t, n, m)
@@ -373,6 +483,7 @@ func TestFaceNetworkErrorIsMissingOnce(t *testing.T) {
 
 // 坏图（取到的不是 PNG）也是确认没有，不 panic
 func TestFaceBadPNG(t *testing.T) {
+	t.Parallel()
 	n := &fakeNet{png: map[string][]byte{"14": []byte("not a png")}}
 	m := faceMsg(false, "a", "#14")
 	a, q := faceApp(t, n, m)
@@ -414,6 +525,7 @@ func TestMarkdownFacesNamed(t *testing.T) {
 
 // 取图的 goroutine 卡着时窗口关了：goroutine 退出，不回写，post 里的活不执行
 func TestCloseStopsFaceFetch(t *testing.T) {
+	t.Parallel()
 	n := &fakeNet{png: map[string][]byte{"14": facePNG(8, 8, red)}, gate: make(chan struct{})}
 	m := faceMsg(false, "a", "#14", "#21")
 	a, q := faceApp(t, n, m)
@@ -440,6 +552,7 @@ func TestCloseStopsFaceFetch(t *testing.T) {
 
 // 取图不看 ctx（取到了才发现窗口关了）：取到的结果也不能写进去
 func TestCloseDropsLateFaceResult(t *testing.T) {
+	t.Parallel()
 	n := &fakeNet{png: map[string][]byte{"14": facePNG(8, 8, red)}, gate: make(chan struct{}), ignore: true}
 	m := faceMsg(false, "a", "#14")
 	a, q := faceApp(t, n, m)
@@ -633,8 +746,8 @@ func TestMockFaces(t *testing.T) {
 
 // 第零步 e：小黄脸 PNG 的解码和缩放耗时。真实的尺寸分布没量（不读 data/，第八节第 38 条），
 // 用几种常见边长的合成 PNG；每个尺寸解 200 次取均值（QueryPerformanceCounter 的分辨率下）
+// 注意：本测试断言单张解码墙钟耗时上限，不加 t.Parallel()，避免 -race 高并发下因 CPU 争抢误报。
 func TestDecodeFaceCost(t *testing.T) {
-	t.Parallel()
 	for _, side := range []int{32, 64, 128, 160, 256} {
 		data := facePNG(side, side, red)
 		decodeFace(data) // 预热

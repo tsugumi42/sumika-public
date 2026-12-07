@@ -34,6 +34,7 @@ func TestTextSizeScalesBothThemes(t *testing.T) {
 
 // 16 和 18 下各页面的文字高度变大，且设置页的文字不出界。
 func TestTextSizePagesFit(t *testing.T) {
+	t.Parallel()
 	for _, rail := range []int{0, 1, 2, 3, 4} {
 		var heights [2]float32
 		for i, size := range []float32{16, 18} {

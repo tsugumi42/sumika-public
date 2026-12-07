@@ -33,6 +33,7 @@ func newComposerRigSized(t *testing.T, w, h float32) *composerRig {
 }
 
 func TestComposerEnterSendsAndShiftEnterBreaksLine(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	if err := r.tester.Click("发一条消息"); err != nil {
 		t.Fatal(err)
@@ -56,6 +57,7 @@ func TestComposerEnterSendsAndShiftEnterBreaksLine(t *testing.T) {
 }
 
 func TestComposerSendButtonNeedsText(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	_ = r.tester.Click("发送")
 	r.tester.Frame()
@@ -73,6 +75,7 @@ func TestComposerSendButtonNeedsText(t *testing.T) {
 }
 
 func TestComposerBusySwapsSendForStop(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	r.p.Main.Text = "再来一条"
 	r.host.Busy = true
@@ -100,6 +103,7 @@ func TestComposerBusySwapsSendForStop(t *testing.T) {
 func quoted(id, text string) Quoted { return Quoted{MessageID: id, Name: "小明", Text: text} }
 
 func TestComposerCardsKeepAddedOrderAndDedupe(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	a := p.AddQuote(quoted("m1", "第一段"), true)
 	b := p.AddQuote(quoted("m2", "第二段"), true)
@@ -122,6 +126,7 @@ func TestComposerCardsKeepAddedOrderAndDedupe(t *testing.T) {
 }
 
 func TestComposerEscRemovesLastEmptyCardOnly(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	a := p.AddQuote(quoted("m1", "甲"), false)
 	b := p.AddQuote(quoted("m2", "乙"), false)
@@ -147,6 +152,7 @@ func TestComposerEscRemovesLastEmptyCardOnly(t *testing.T) {
 }
 
 func TestComposerAcceptKeepsCardsAddedWhileSending(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	a := p.AddQuote(quoted("m1", "甲"), false)
 	a.Text = "回复甲"
@@ -168,6 +174,7 @@ func TestComposerAcceptKeepsCardsAddedWhileSending(t *testing.T) {
 }
 
 func TestComposerRejectKeepsEverythingAndMarksTheBlock(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	a := p.AddQuote(quoted("m1", "甲"), false)
 	b := p.AddQuote(quoted("m2", "乙"), false)
@@ -185,6 +192,7 @@ func TestComposerRejectKeepsEverythingAndMarksTheBlock(t *testing.T) {
 }
 
 func TestComposerCheckFlagsEmptyCardAndClearsWhenEdited(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	empty := r.p.AddQuote(quoted("m1", "甲"), false)
 	filled := r.p.AddQuote(quoted("m2", "乙"), false)
@@ -205,6 +213,7 @@ func TestComposerCheckFlagsEmptyCardAndClearsWhenEdited(t *testing.T) {
 }
 
 func TestComposerCardsDrawAndRemoveByButtonAndEsc(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	r.p.AddQuote(Quoted{MessageID: "m1", Name: "小明", Text: "被引的第一句"}, false)
 	r.p.AddQuote(Quoted{MessageID: "m2", Name: "小红", Text: "被引的第二句"}, false)
@@ -236,6 +245,7 @@ func TestComposerCardsDrawAndRemoveByButtonAndEsc(t *testing.T) {
 }
 
 func TestComposerFocusGoesToNewCardAndTypingLandsThere(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	r.p.AddQuote(Quoted{MessageID: "m1", Name: "小明", Text: "引的这句"}, true)
 	r.tester.Frame()
@@ -251,6 +261,7 @@ func TestComposerFocusGoesToNewCardAndTypingLandsThere(t *testing.T) {
 }
 
 func TestComposerLongSnippetStaysInsideCard(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	long := strings.Repeat("很长很长的一段话没有空格", 80) + strings.Repeat("a", 300)
 	r.p.AddQuote(Quoted{MessageID: "m1", Name: "名字特别特别特别特别特别特别特别特别特别特别长的人", Text: long}, false)
@@ -265,6 +276,7 @@ func TestComposerLongSnippetStaysInsideCard(t *testing.T) {
 }
 
 func TestComposerAddQuoteWithoutFocusReturnsFocusToTheActiveBlock(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	first := p.AddQuote(quoted("m1", "甲"), true)
 	p.active = first.ID
@@ -281,6 +293,7 @@ func TestComposerAddQuoteWithoutFocusReturnsFocusToTheActiveBlock(t *testing.T) 
 }
 
 func TestComposerManyCardsScrollInsideAndKeepTheInputReachable(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	for i := range 20 {
 		c := r.p.AddQuote(Quoted{MessageID: fmt.Sprintf("m%d", i), Name: "小明", Text: strings.Repeat("被引的一段话", 6)}, false)
@@ -301,6 +314,7 @@ func TestComposerManyCardsScrollInsideAndKeepTheInputReachable(t *testing.T) {
 }
 
 func TestComposerNarrowWindowKeepsEverythingInside(t *testing.T) {
+	t.Parallel()
 	r := newComposerRigSized(t, 320, 480)
 	r.p.AddQuote(Quoted{MessageID: "m1", Name: "名字很长很长很长很长很长的人", Text: strings.Repeat("很长的一段话", 20)}, false)
 	for i := range 5 {
@@ -318,6 +332,7 @@ func TestComposerNarrowWindowKeepsEverythingInside(t *testing.T) {
 }
 
 func TestComposerSmallButtonsShowHoverAndPressedStates(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	r.p.AddQuote(Quoted{MessageID: "m1", Name: "小明", Text: "被引"}, false)
 	r.p.Main.Text = "有字"
@@ -359,6 +374,7 @@ func shotPixel(tt *ui.Tester, x, y float32) [4]uint8 {
 }
 
 func TestComposerShortWindowStillShowsTheInputAndSend(t *testing.T) {
+	t.Parallel()
 	r := newComposerRigSized(t, 640, 560)
 	for i := range 6 {
 		r.p.AddQuote(Quoted{MessageID: fmt.Sprintf("m%d", i), Name: "小明", Text: strings.Repeat("被引的一段话", 8)}, false)
@@ -378,6 +394,7 @@ func TestComposerShortWindowStillShowsTheInputAndSend(t *testing.T) {
 }
 
 func TestComposerTabMovesFromCardToMainInputThenSend(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	r.p.AddQuote(Quoted{MessageID: "m1", Name: "小明", Text: "被引"}, false)
 	r.p.Main.Text = "有字"
@@ -398,6 +415,7 @@ func TestComposerTabMovesFromCardToMainInputThenSend(t *testing.T) {
 }
 
 func TestComposerBusySteerQueueAndStopButton(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	steers, queues := 0, 0
 	r.host.OnSteer, r.host.OnQueue = func() { steers++ }, func() { queues++ }
@@ -465,6 +483,7 @@ func TestComposerBusySteerQueueAndStopButton(t *testing.T) {
 }
 
 func TestComposerIdleAltEnterSendsAndEscInInputKeepsOldWay(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	r.host.OnSteer, r.host.OnQueue = func() {}, func() {}
 	if err := r.tester.Click("发一条消息"); err != nil {

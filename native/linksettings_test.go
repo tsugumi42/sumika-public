@@ -52,11 +52,11 @@ func newLinkHarness(t *testing.T, width, height, count int) *linkHarness {
 	}
 	h := &linkHarness{fake: f, q: make(chan func(), 32), width: width, height: height}
 	h.a = &app{realTab: tabPlugins}
+	setFlatSurface(h.a)
 	h.a.linkSettings.writer = f
 	h.a.postFn = func(fn func()) { h.q <- fn }
-	h.tt = ui.NewTester(legacySettingsBodyView(h.a.pageLinkSettings), width, height)
+	h.tt = ui.NewTesterWith(legacySettingsBodyView(h.a.pageLinkSettings), width, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	h.tt.SetScale(1.25)
-	h.tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	h.tt.Frame()
 	h.wait(t)
 	return h
@@ -89,12 +89,12 @@ func (h *linkHarness) click(t *testing.T, label string) {
 		if r.Y < 0 {
 			dy = -400
 		}
-		h.tt.Scroll(float32(h.width-20), float32(h.height/2), 0, dy)
-		h.tt.Frame()
+		h.tt.Scroll(float32(h.width-20), float32(h.height/2), 0, dy) // mygo Tester.Scroll 内部已 settle
 	}
 	t.Fatalf("不能滚动到 %s", label)
 }
 func TestPluginSettingsInteraction(t *testing.T) {
+	t.Parallel()
 	h := newLinkHarness(t, 2048, 3000, 1000)
 	h.click(t, "链接解析（link-reader）")
 	h.click(t, "选择会话")
@@ -177,6 +177,7 @@ func xSite() linktemplate.Site {
 }
 
 func TestLinkTemplateEditor(t *testing.T) {
+	t.Parallel()
 	h := newLinkHarness(t, 2048, 3000, 20)
 	h.click(t, "链接解析（link-reader）")
 	h.click(t, "X / 推特")
@@ -221,6 +222,7 @@ func TestLinkTemplateEditor(t *testing.T) {
 
 // x、telegram 的“合并转发字节门槛”显示字节门槛，别的站点仍显示字数门槛（ADR-391）。
 func TestLinkForwardLimitShowsBytesForX(t *testing.T) {
+	t.Parallel()
 	h := newLinkHarness(t, 2048, 3000, 20)
 	h.click(t, "链接解析（link-reader）")
 	h.click(t, "X / 推特")
@@ -253,6 +255,7 @@ func TestLinkForwardLimitShowsBytesForX(t *testing.T) {
 // “选择展开会话”弹窗里的 ui.List 用中性底色（p.Selected / p.Ink）+ KeepAccent 标选中行，
 // 列表获焦时不铺 Accent 底色（不和已勾选方框的 p.Accent 融为一体），焦回搜索框后底色也保持稳定。
 func TestLinkMultiselectSelectionContrast(t *testing.T) {
+	t.Parallel()
 	f := &linkPageFake{demoLinkSettings: newDemoLinkSettings()}
 	q := make(chan func(), 32)
 	a := shellAppFlat()

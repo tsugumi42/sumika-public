@@ -14,8 +14,11 @@ import (
 )
 
 func TestDataLocationSurface(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int{900, 2048} {
+		width := width
 		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			t.Parallel()
 			exe := t.TempDir()
 			root := filepath.Join(exe, "当前根目录")
 			target := filepath.Join(exe, "新根目录")
@@ -32,6 +35,7 @@ func TestDataLocationSurface(t *testing.T) {
 			}
 			q := make(chan func(), 8)
 			a := &app{realTab: tabData, postFn: func(fn func()) { q <- fn }}
+			setFlatSurface(a)
 			a.selectWorkbenchSettingsTab(wbCatData)
 			sh := newShell(a, backend.Options{}, false)
 			sh.host = newHost(sh.opt, func(hostState) {})
@@ -96,6 +100,7 @@ func TestDataLocationSurface(t *testing.T) {
 }
 
 func TestDataLocationErrorAndDemo(t *testing.T) {
+	t.Parallel()
 	exe := t.TempDir()
 	file := filepath.Join(exe, "sumika.root")
 	if err := os.WriteFile(file, []byte("\nmissing"), 0o644); err != nil {

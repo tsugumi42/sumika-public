@@ -11,6 +11,7 @@ import (
 
 // 宿主那份快照拷成 doctor 的协议结构：时间、模式、各项和子项都原样过去。
 func TestEnvDoctorSnapshotCopiesItemsAndSubs(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.Local)
 	s := envcheck.Snapshot{At: at, Mode: envcheck.ModeReceive, Items: []envcheck.Item{{
 		ID: "env.tools", Group: "外部程序", Name: "外部程序", State: envcheck.Warn,
@@ -37,6 +38,7 @@ func TestEnvDoctorSnapshotCopiesItemsAndSubs(t *testing.T) {
 
 // status 的那句：有问题、要注意、不知道都照实说，全正常才写“正常”。
 func TestEnvStatusLine(t *testing.T) {
+	t.Parallel()
 	item := func(state envcheck.State) envcheck.Item { return envcheck.Item{State: state} }
 	cases := []struct {
 		name  string

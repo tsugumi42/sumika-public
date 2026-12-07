@@ -90,10 +90,7 @@ func TestAutoReceiveOffByDefault(t *testing.T) {
 
 // 开着：起来以后走 host.startReceive（夹具里 receive 一定开不了，回到只看历史并写明原因，正好证明确实试了）
 func TestAutoReceiveOnStartsThroughHostStartReceive(t *testing.T) {
-	// 真实退避合计 255 秒；这里只看“失败后回到只看历史并写明原因”，退避本身另有 retryAutoReceive 的测试
-	old := autoReceiveDelays
-	autoReceiveDelays = []time.Duration{time.Millisecond}
-	t.Cleanup(func() { autoReceiveDelays = old })
+	t.Parallel()
 	opt := hostFixture(t)
 	first, _ := autoShell(t, opt)
 	first.initSettings()
@@ -102,6 +99,8 @@ func TestAutoReceiveOnStartsThroughHostStartReceive(t *testing.T) {
 	}
 	// 下一次启动：新的外壳，从文件读
 	sh, log := autoShell(t, opt)
+	// 真实退避合计 255 秒；这里只看“失败后回到只看历史并写明原因”，退避本身另有 retryAutoReceive 的测试
+	sh.autoDelays = []time.Duration{time.Millisecond}
 	sh.initSettings()
 	if !sh.autoRecv.Load() {
 		t.Fatal("重启以后开关丢了")

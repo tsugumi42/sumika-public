@@ -80,6 +80,7 @@ func (s *catalogServer) url() string { return "http://" + s.addr + "/v1" }
 
 // 来源关着启动：照常起来（进接收中），模型能力取自上一份缓存，ReadAt 是缓存的时间（规格 6.1 验收第 1 条）
 func TestModelCatalogCacheKeepsStartupRunning(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	// 先活着一遍：列模型成功、把目录写进缓存
 	a := e.open()
@@ -106,6 +107,7 @@ func TestModelCatalogCacheKeepsStartupRunning(t *testing.T) {
 
 // 启动后把来源打开：退避时间内自己恢复，CatalogError 清空、目录换成新的、缓存也换了，不用重启（验收第 2 条）
 func TestModelCatalogRecoversWithoutRestart(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	srv := newCatalogServer(t) // 现在关着
 	gate := newCatalogGate()
@@ -168,6 +170,7 @@ func TestModelCatalogRecoversWithoutRestart(t *testing.T) {
 
 // 列模型超时、超大、非 JSON：各报对的错，都不挡启动（验收第 3 条）
 func TestModelCatalogFailuresDoNotBlockStartup(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		timeout time.Duration
@@ -215,6 +218,7 @@ func TestModelCatalogFailuresDoNotBlockStartup(t *testing.T) {
 
 // 缓存的来源地址和现在配置的不一样：不用（验收第 4 条）
 func TestModelCatalogCacheIgnoresOtherSource(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	p, err := paths.Open(e.data)
 	if err != nil {
@@ -237,6 +241,7 @@ func TestModelCatalogCacheIgnoresOtherSource(t *testing.T) {
 
 // 目录好的、角色用的模型不在列表：照常进接收中，日志说一次；发消息才报"不在模型列表"（验收第 5 条）
 func TestModelNotInCatalogDoesNotBlockStartup(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"data":[{"id":"other/one","context_length":8192}]}`)
@@ -263,6 +268,7 @@ func TestModelNotInCatalogDoesNotBlockStartup(t *testing.T) {
 
 // 目录取不到时发消息：报"模型来源连不上"，不报"模型不存在"（验收第 6 条）
 func TestSendWithoutCatalogReportsSourceDown(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.llm.Close()
 	a := e.open()
@@ -281,6 +287,7 @@ func TestSendWithoutCatalogReportsSourceDown(t *testing.T) {
 
 // 退避的节奏照规格：30 秒、1 分、2 分、5 分，之后一直 5 分（6.1 第 5 条）
 func TestCatalogRetryDelays(t *testing.T) {
+	t.Parallel()
 	want := []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute}
 	if len(catalogRetryDelays) != len(want) {
 		t.Fatalf("退避有 %d 档，想要 %d 档", len(catalogRetryDelays), len(want))

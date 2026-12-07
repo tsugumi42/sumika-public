@@ -340,10 +340,7 @@ func TestSpeakers(t *testing.T) {
 // ───────────── 渲染测试的共用视图 ─────────────
 
 func testerOf(w, h int, view func(c *ui.Context)) *ui.Tester {
-	tt := ui.NewTester(view, w, h)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true}) // 入场动画直接到位
-	tt.Frame()
-	return tt
+	return ui.NewTesterWith(view, w, h, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}}) // 入场动画直接到位
 }
 
 func page(c *ui.Context, children func()) {

@@ -86,6 +86,7 @@ func envItem(t *testing.T, snap envcheck.Snapshot, id string) envcheck.Item {
 
 // 验收第 2 条：配置开了 QQ、密钥库锁着，接收开不了退到只看历史，基础部分照样报出密钥和账号两条 bad。
 func TestHostEnvSnapshotLockedSecretsAfterReceiveFallback(t *testing.T) {
+	t.Parallel()
 	opt := hostEnvOptions(t, "qq:\n  accounts:\n    - id: \"90001\"\n      character: a\n      url: \"ws://127.0.0.1:1\"\n")
 	writeLockedSecrets(t, opt.DataDir)
 
@@ -120,6 +121,7 @@ func TestHostEnvSnapshotLockedSecretsAfterReceiveFallback(t *testing.T) {
 
 // 后台没开：基础部分有值，运行部分 unknown 且原因是“后台没开”。
 func TestHostEnvSnapshotWithoutBackend(t *testing.T) {
+	t.Parallel()
 	opt := hostEnvOptions(t, "qq: {}\n")
 	var log stateLog
 	h := newHost(opt, log.add)
@@ -145,6 +147,7 @@ func TestHostEnvSnapshotWithoutBackend(t *testing.T) {
 
 // 验收第 1 条：PATH 里没有 pwsh 时，命令分析器 warn，外部程序里的 pwsh 子项 warn、powershell 仍找到。
 func TestHostEnvSnapshotAnalyzerWithoutPwsh(t *testing.T) {
+	t.Parallel()
 	opt := hostEnvOptions(t, "qq: {}\n")
 	var log stateLog
 	h := newHost(opt, log.add)
@@ -194,6 +197,7 @@ func TestHostEnvSnapshotAnalyzerWithoutPwsh(t *testing.T) {
 
 // 坑 11：从没连上的 MCP 服务（不在 S11 的隔离/重连用完里）也要报 bad。
 func TestHostEnvSnapshotMCPNeverConnected(t *testing.T) {
+	t.Parallel()
 	opt := hostEnvOptions(t, "qq: {}\n")
 	var log stateLog
 	h := newHost(opt, log.add)
@@ -213,6 +217,7 @@ func TestHostEnvSnapshotMCPNeverConnected(t *testing.T) {
 
 // 插件 failed 要报 bad，例子（详情）里有插件 id。
 func TestHostEnvSnapshotPluginFailed(t *testing.T) {
+	t.Parallel()
 	opt := hostEnvOptions(t, "qq: {}\n")
 	var log stateLog
 	h := newHost(opt, log.add)
@@ -230,6 +235,7 @@ func TestHostEnvSnapshotPluginFailed(t *testing.T) {
 
 // 环境快照重算后交给界面（不走阶段发布），并记进最近一次状态：下一次阶段发布带着同一份。
 func TestHostEnvSnapshotTravelsWithHostState(t *testing.T) {
+	t.Parallel()
 	opt := hostEnvOptions(t, "qq: {}\n")
 	var log stateLog
 	h := newHost(opt, log.add)
@@ -253,6 +259,7 @@ func TestHostEnvSnapshotTravelsWithHostState(t *testing.T) {
 // 版本命令卡住时，宿主持 op 锁只做查路径；开始接收（拿 op 锁）不能被版本等待挡住。
 // waitVersions 顶上版本等待，模拟假版本命令睡住；取到版本后快照再补一次。
 func TestHostVersionWaitDoesNotHoldOpLock(t *testing.T) {
+	t.Parallel()
 	opt := hostEnvOptions(t, "qq: {}\n")
 	var log stateLog
 	h := newHost(opt, log.add)

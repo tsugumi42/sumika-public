@@ -13,6 +13,7 @@ const wbMDText = "先说一段普通的话，里面有 **加粗** 的字。\n\n-
 // 她的 Markdown 回复里拖选普通段落、列表项、代码块，都弹出选区条，点“回复”后输入框多一张引用卡，
 // 引的是选中的渲染后文字；一条消息可以连着引多段。
 func TestWorkbenchSelectionReplyInMarkdown(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	r.a.msgs[0].text, r.a.msgs[0].md = wbMDText, true

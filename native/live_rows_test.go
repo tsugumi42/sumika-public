@@ -14,7 +14,7 @@ import (
 )
 
 func liveApp() (*app, string) {
-	a := shellApp()
+	a := shellAppFlat()
 	conv := "console:r1"
 	a.sel, a.title, a.group, a.rail = conv, "白羽", false, 0
 	a.msgs = nil
@@ -237,6 +237,7 @@ func removeRow(list []*msg, x *msg) []*msg {
 
 // 一整轮：发出当场就在列表里；出字时输入框不变高，回复在消息列里；收尾后没有临时行，也不重复。
 func TestLiveRowsEndToEnd(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	h := wbUI(t, llmtest.Script{Reply: llmtest.Text("前半句", "，完整回复"), Hold: func(n int) int {
 		if n == 2 {
@@ -316,6 +317,7 @@ func anyLive(a *app) bool {
 
 // 想了、调了工具、再回复：过程气泡实时出现，真回复到了挂在它前面；切走再回来从后台读，内容还在。
 func TestLiveProcessEndToEnd(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	h := wbUI(t, llmtest.Script{Replies: []llmtest.Reply{
 		{Reasoning: []string{"先", "想想"}, ToolCalls: []llmtest.ToolCall{{ID: "c1", Name: "clipboard", Args: []string{`{"action":"read"}`}}}, Usage: json.RawMessage(`{"prompt_tokens":100,"completion_tokens":10}`)},
@@ -397,6 +399,7 @@ func TestSubtitleShowsTyping(t *testing.T) {
 
 // 本地群聊：回复也在消息列里流式长出来，名字是说话的那位，真消息原地接替；不再有输入框上方的草稿框。
 func TestLiveGroupEndToEnd(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	reply0 := llmtest.Text("前半句", "，群里的回复")
 	reply0.Reasoning = []string{"编的思考"}
@@ -500,6 +503,7 @@ func TestLiveGroupResetRedoesStep(t *testing.T) {
 
 // 本地群聊点停止：马上收掉“正在输入”和流式状态，晚到的进度不再开新行。
 func TestLiveGroupStopClearsAtOnce(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	defer close(release)
 	h := wbUI(t, llmtest.Script{Reply: llmtest.Text("前半句", "，后半句")}, release)

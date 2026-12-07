@@ -96,11 +96,12 @@ type dayState struct {
 
 // Log 是宿主这边的写日志的。零值和 nil 都不写
 type Log struct {
-	root   string
-	o      Options
-	mu     sync.Mutex
-	days   map[string]*dayState // 插件|日期 → 当天写了几行
-	logged map[string]bool
+	root      string
+	o         Options
+	mu        sync.Mutex
+	rootReady bool
+	days      map[string]*dayState // 插件|日期 → 当天写了几行
+	logged    map[string]bool
 }
 
 // New 造一个；DataDir 为空返回的也能用，只是什么都不写
@@ -164,14 +165,31 @@ func (l *Log) Write(plugin string, gen int, event string, e Event, tool string) 
 	key := plugin + "|" + date
 	st := l.days[key]
 	if st == nil {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if !l.rootReady {
+			if err := os.MkdirAll(l.root, 0o755); err != nil {
+				l.logOnce("io:"+plugin, "插件日志：写 %s 的日志没成功，之后这类失败不再重复记：%v", plugin, err)
+				return
+			}
+			l.rootReady = true
+		}
+		if err := os.Mkdir(dir, 0o755); err == nil {
+			// 新建的空目录不可能有旧日志或当天已有行数，跳过 ReadDir 与 ReadFile
+			st = &dayState{}
+		} else if os.IsExist(err) {
+			l.dropOld(plugin, dir, when)
+			st = &dayState{count: countLines(file)}
+			if st.count > l.o.DailyMax {
+				st.limited = true // 重启后接着写同一天：上限已经到过
+			}
+		} else if err := os.MkdirAll(dir, 0o755); err != nil {
 			l.logOnce("io:"+plugin, "插件日志：写 %s 的日志没成功，之后这类失败不再重复记：%v", plugin, err)
 			return
-		}
-		l.dropOld(plugin, dir, when)
-		st = &dayState{count: countLines(file)}
-		if st.count > l.o.DailyMax {
-			st.limited = true // 重启后接着写同一天：上限已经到过
+		} else {
+			l.dropOld(plugin, dir, when)
+			st = &dayState{count: countLines(file)}
+			if st.count > l.o.DailyMax {
+				st.limited = true // 重启后接着写同一天：上限已经到过
+			}
 		}
 		for k := range l.days {
 			if strings.HasPrefix(k, plugin+"|") {

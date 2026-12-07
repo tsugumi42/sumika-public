@@ -119,7 +119,7 @@ jobs:
           set -o pipefail
           bun -e '
             const { SCRIPT_TESTS } = await import("./scripts/server-verify.ts")
-            const p = Bun.spawnSync([process.execPath, "test", ...SCRIPT_TESTS], { stdout: "inherit", stderr: "inherit" })
+            const p = Bun.spawnSync([process.execPath, "test", "--parallel=8", ...SCRIPT_TESTS], { stdout: "inherit", stderr: "inherit" })
             process.exit(p.exitCode ?? 1)
           ' 2>&1 | tee bun-test-scripts.txt
 

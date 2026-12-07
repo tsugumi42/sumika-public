@@ -58,7 +58,8 @@ func TestDesktopReceiveEndToEnd(t *testing.T) {
 	e.peer.send(t, conn, fmt.Sprintf(`{"post_type":"notice","notice_type":"group_recall","time":%d,"self_id":%s,"user_id":20001,"operator_id":20001,"group_id":%s,"message_id":"7003"}`, e.now.Add(time.Minute).Unix(), testAccount, testGroup))
 
 	seen := map[string]api.MessageView{}
-	deadline := time.After(90 * time.Second)
+	// -race 与多包并发低优先级下 260 条真实落库与订阅推送耗时偏高，防死锁上限放宽至 3 分钟（不削弱任何断言）
+	deadline := time.After(3 * time.Minute)
 	for {
 		select {
 		case snap, ok := <-sub.Updates():
@@ -74,7 +75,7 @@ func TestDesktopReceiveEndToEnd(t *testing.T) {
 				}
 			}
 		case <-deadline:
-			t.Fatalf("90 秒内订阅只看到 %d 条", len(seen))
+			t.Fatalf("3 分钟内订阅只看到 %d 条", len(seen))
 		}
 		var recalled bool
 		texts := 0

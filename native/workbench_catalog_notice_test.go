@@ -12,7 +12,7 @@ import (
 
 func catalogNoticeApp(t *testing.T) (*app, *ui.Tester) {
 	t.Helper()
-	a := shellApp()
+	a := shellAppFlat()
 	a.demoMode = false
 	a.reader = &fakeInputs{}
 	a.host = hostState{Mode: backend.Receive, CatalogSource: "http://127.0.0.1:3425/v1", CatalogError: "编造的网关不可用"}
@@ -20,6 +20,7 @@ func catalogNoticeApp(t *testing.T) (*app, *ui.Tester) {
 }
 
 func TestCatalogNoticeShowsWhenSourceDown(t *testing.T) {
+	t.Parallel()
 	_, tt := catalogNoticeApp(t)
 	want := "模型来源连不上（127.0.0.1:3425）：打开 Magpie，或在设置 · 模型里换地址"
 	if !tt.HasText(want) {
@@ -31,6 +32,7 @@ func TestCatalogNoticeShowsWhenSourceDown(t *testing.T) {
 }
 
 func TestCatalogNoticeOpensModelSettings(t *testing.T) {
+	t.Parallel()
 	a, tt := catalogNoticeApp(t)
 	if err := tt.Click("去设置"); err != nil {
 		t.Fatal(err)
@@ -45,6 +47,7 @@ func TestCatalogNoticeOpensModelSettings(t *testing.T) {
 }
 
 func TestCatalogNoticeClearsAfterRecovery(t *testing.T) {
+	t.Parallel()
 	a, tt := catalogNoticeApp(t)
 	if !tt.HasText("模型来源连不上") {
 		t.Fatalf("先要有这一行：%q", tt.Texts())
@@ -58,6 +61,7 @@ func TestCatalogNoticeClearsAfterRecovery(t *testing.T) {
 }
 
 func TestCatalogNoticeYieldsToArchiveNote(t *testing.T) {
+	t.Parallel()
 	a, tt := catalogNoticeApp(t)
 	a.host.Mode = backend.Archive // 只看历史：先显示“请先启动后台”
 	tt.Frame()

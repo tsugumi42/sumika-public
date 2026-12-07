@@ -59,6 +59,7 @@ func eq(t *testing.T, got, want []string) {
 }
 
 func TestKnownNumbersBlockAnywhere(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{
 		"号是 " + fakeReal, "qq_group_" + fakeGroup, "onebot_" + fakeReal + ".json", `"uid":"` + fakeReal + `"`,
 		"qq:private:" + fakeReal + ":" + fakeGroup, "https://example.invalid/u/" + fakeReal, "bug " + fakeReal,
@@ -77,6 +78,7 @@ func TestKnownNumbersBlockAnywhere(t *testing.T) {
 }
 
 func TestUnknownNumbers(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		text string
 		want []string
@@ -91,6 +93,7 @@ func TestUnknownNumbers(t *testing.T) {
 }
 
 func TestNumberContext(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{"qq: " + ctx, "群号 " + ctx, "uin=" + ctx9, `user_id "` + ctx + `"`, "好友 " + ctx9} {
 		if !blocked(text) {
 			t.Errorf("号码上下文里的陌生数字应该拦：%s", text)
@@ -99,11 +102,13 @@ func TestNumberContext(t *testing.T) {
 }
 
 func TestMobile(t *testing.T) {
+	t.Parallel()
 	eq(t, kinds("电话 "+fakePhone), []string{"拦:" + fakePhone})
 	eq(t, kinds("https://x.invalid/"+fakePhone), nil)
 }
 
 func TestNamesKeysEmails(t *testing.T) {
+	t.Parallel()
 	eq(t, kinds("昨天编的昵称甲说"), []string{"拦:编的昵称甲"})
 	eq(t, kinds("Zorvex said"), []string{"拦:Zorvex"})
 	eq(t, kinds("AZorvexB"), nil)
@@ -128,6 +133,7 @@ func TestNamesKeysEmails(t *testing.T) {
 }
 
 func TestLockFiles(t *testing.T) {
+	t.Parallel()
 	k := testKnown()
 	if h := Scan([]Line{{Where: "bun.lock:3", Text: fakeReal, File: "bun.lock"}}, k); len(h) != 0 {
 		t.Error("锁文件不扫")
@@ -147,6 +153,7 @@ func mustCollect(t *testing.T, diff string, label func(string, int) string) []Li
 }
 
 func TestCollect(t *testing.T) {
+	t.Parallel()
 	diff := strings.Join([]string{
 		"diff --git a/a.md b/a.md", "index 1..2 100644", "--- a/a.md", "+++ b/a.md", "@@ -0,0 +1,2 @@",
 		"++ b/x " + fakeReal, "+普通的一行",
@@ -182,6 +189,7 @@ func TestCollect(t *testing.T) {
 
 // 文件名漏扫的两处：新建空文件只有 diff --git 行，没有 +++；路径里有引号、制表符等特殊字符时 git 给路径加双引号并转义
 func TestCollectFileNames(t *testing.T) {
+	t.Parallel()
 	label := func(f string, n int) string { return fmt.Sprintf("%s:%d", f, n) }
 	names := func(diff string) []string {
 		var ns []string
@@ -225,6 +233,7 @@ func TestCollectFileNames(t *testing.T) {
 }
 
 func TestAllowKeyScope(t *testing.T) {
+	t.Parallel()
 	k := testKnown()
 	one := func(text, file string) Hit { return Scan([]Line{{Where: file + ":1", Text: text, File: file}}, k)[0] }
 	a, b := one(fakeReal, "a.md"), one(fakeReal, "b.md")
@@ -276,6 +285,7 @@ func encHits(hits []Hit) string {
 }
 
 func TestParityWithOldScan(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("testdata/parity.json")
 	if err != nil {
 		t.Fatal(err)
@@ -339,6 +349,7 @@ var (
 )
 
 func TestHandWrittenTailMatchersAgreeWithRegex(t *testing.T) {
+	t.Parallel()
 	pieces := []string{"qq", "uin", "user", "_", "id", "group", "gid", "uid", "群", "号", "账", "好友", "bug", "issue", "issues", "crbug", "pr", "cve-", "2026", "-", "max-age=", "port", "0x", "v", "x",
 		" ", "  ", "	", "　", " ", ":", "：", "=", "＝", "#", "\"", "'", "`", "http://", "https://", "a", "/", "5", "é"}
 	rnd := uint64(88172645463325252)
@@ -378,6 +389,7 @@ func TestHandWrittenTailMatchersAgreeWithRegex(t *testing.T) {
 
 // 一行几十万字符（压缩过的 JSON）也要在秒级扫完；换成手写判断之前用正则要几分钟。
 func TestLongLineIsFast(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	for i := 0; i < 40000; i++ {
 		b.WriteString("x 13572468 yy ")
@@ -394,6 +406,7 @@ func TestLongLineIsFast(t *testing.T) {
 
 // 边界判断逐条（数字段前后、sk- 词头、ASCII 大小写），不依赖对拍文件。
 func TestBoundaries(t *testing.T) {
+	t.Parallel()
 	// 数字段前面：数字 . - / # 字母 都不算号码的开头，别的字符算
 	for _, p := range []string{".", "-", "/", "#", "a", "Z"} {
 		eq(t, kinds(p+"13572468"), nil)
@@ -446,6 +459,7 @@ func TestBoundaries(t *testing.T) {
 // 词尾 Σ：JS 的 toLowerCase 变 ς，不是 σ。名单里的 Σίσυφος-fake 归一后是 σίσυφος-fake（词首 Σ 变 σ），
 // 文本 ΣΊΣΥΦΟΣ-FAKE 的最后一个 Σ 在词尾（后面是 -），要变 ς 才对得上；旧版拦，新版补这条以前放过。
 func TestFinalSigma(t *testing.T) {
+	t.Parallel()
 	k := NewKnown(nil, nil, []string{NormMail("Σίσυφος-fake")})
 	if got := NormMail("Σίσυφος-fake"); got != "σίσυφος-fake" {
 		t.Fatalf("名单归一：%q", got)
@@ -463,6 +477,7 @@ func TestFinalSigma(t *testing.T) {
 }
 
 func TestMaskLikeOld(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		s    string
 		keep int

@@ -24,6 +24,7 @@ func (f *delayedStopInputs) StopLocalRun(context.Context, api.ConversationKey, s
 }
 
 func TestWorkbenchStopShowsStoppedUntilToolDrains(t *testing.T) {
+	t.Parallel()
 	f := &delayedStopInputs{fakeInputs: &fakeInputs{}, updates: make(chan api.Snapshot[api.LocalRunSnapshot], 4)}
 	r := newWbRig(t, f.fakeInputs)
 	r.a.reader = f

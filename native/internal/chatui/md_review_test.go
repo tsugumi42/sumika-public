@@ -23,6 +23,7 @@ func renderOne(h Host, m *Msg) (*node, layout) {
 
 // 画出来一样的两种写法，量出来要一样宽（mygo 怎么画就怎么量：行内 HTML 标签不出字、公式是等宽小字、图片是 "[说明]"）。
 func TestMarkdownEquivalentWidths(t *testing.T) {
+	t.Parallel()
 	uitest.RequireWindowsFontMetrics(t, "markdown 等价写法的量宽")
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 720, MD: NewMD()}
@@ -43,6 +44,7 @@ func TestMarkdownEquivalentWidths(t *testing.T) {
 
 // <br> 是换行：量成两行、不当单行胶囊，画出来的高和量的一样。
 func TestMarkdownBrIsLineBreak(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 720, NoEnter: true, MD: NewMD()}
 	root, l := renderOne(h, &Msg{ID: "m", Sender: "r1", At: time.Date(2026, 11, 6, 12, 0, 0, 0, time.Local), Text: "第一行<br>第二行", Markdown: true})
@@ -56,6 +58,7 @@ func TestMarkdownBrIsLineBreak(t *testing.T) {
 
 // 还没有字（刚开始出、只有思考段）时画一行空的占位，和量的一样，第一个字来时气泡不跳。
 func TestMarkdownEmptyStreaming(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	for _, text := range []string{"", "<think>想想看"} {
 		h := Host{T: tk, Column: 720, NoEnter: true, MD: NewMD()}
@@ -68,6 +71,7 @@ func TestMarkdownEmptyStreaming(t *testing.T) {
 
 // 四个反引号的围栏里，三个反引号那一行不算结束；结束以后的单个换行照常补成硬换行。
 func TestHardBreaksLongFence(t *testing.T) {
+	t.Parallel()
 	in := "````\n```\nx\ny\n````\nz\nw"
 	want := "````\n```\nx\ny\n````\nz  \nw"
 	if got := hardBreaks(in); got != want {
@@ -77,6 +81,7 @@ func TestHardBreaksLongFence(t *testing.T) {
 
 // 代码块标题行：语言名离框上边和离框左边一样远（复制按钮浮在右上角，不撑高这一行）；复制按钮离框上、右也一样远。
 func TestCodeBlockHeadInset(t *testing.T) {
+	t.Parallel()
 	for _, s := range []Settings{DefaultSettings(), {Text: TextMin, Radius: RadiusMin, Density: DensityMin}, {Text: TextMax, Radius: RadiusMax, Density: DensityMax}} {
 		tk := Derive(s)
 		h := Host{T: tk, Column: 720, NoEnter: true, MD: NewMD()}

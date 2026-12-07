@@ -9,6 +9,7 @@ import (
 
 // 壁纸只在尺寸、主题、角色色变化时重画；同一尺寸连续几帧只画一次（规格六）。
 func TestWallpaperCache(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	var wp Wallpaper
 	var w float32 = 1200
@@ -44,6 +45,7 @@ func BenchmarkWallpaper(b *testing.B) {
 
 // 光晕照 Bun 在椭圆半径的 72% 处淡到透明（审查 B9）：半径 80% 处是纯底色，50% 处还带角色色。
 func TestWallpaperGlowFalloff(t *testing.T) {
+	t.Parallel()
 	w, h := 400, 300
 	base, dot, accent := ui.RGB(240, 240, 240), ui.RGB(240, 240, 240), ui.RGB(0, 160, 160) // 波点和底色同色，只看光晕
 	img := renderWallpaper(w, h, 1, base, dot, accent)

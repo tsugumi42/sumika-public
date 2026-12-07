@@ -293,7 +293,11 @@ func NewHub(ctx context.Context, cfg Config, stores store.Stores, client modelca
 	staged.mu.Unlock()
 	h.plugins.lifetime = h.Cfg.Lifetime
 	// 插件日志按数据目录写；测试和没配数据目录时 Root 是空的，什么也不写
-	h.plugins.trace = plugintrace.New(plugintrace.Options{DataDir: cfg.Data.Root, Logf: h.plugins.logf, Now: cfg.Now})
+	traceRoot := cfg.Data.Root
+	if cfg.DisablePluginTrace {
+		traceRoot = ""
+	}
+	h.plugins.trace = plugintrace.New(plugintrace.Options{DataDir: traceRoot, Logf: h.plugins.logf, Now: cfg.Now})
 	h.initializeBudget()
 	if st := h.trace(); st != nil {
 		now := time.Now

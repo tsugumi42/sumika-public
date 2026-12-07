@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -17,28 +19,113 @@ import (
 
 // 全部用 t.TempDir 造名单和小仓库，号码、名字都是编的，不碰真实 data/。
 
-func clearGitEnv(t *testing.T) {
-	t.Helper()
+var (
+	privateMainTmp string
+	privateTplOnce sync.Once
+	privateTplDir  string
+	privateTplErr  error
+)
+
+func TestMain(m *testing.M) {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		if strings.HasPrefix(strings.ToUpper(k), "GIT_") {
-			t.Setenv(k, "") // 先登记恢复
 			os.Unsetenv(k)
 		}
 	}
+	tmp, err := os.MkdirTemp("", "private-test-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "创建临时目录失败：%v\n", err)
+		os.Exit(1)
+	}
+	privateMainTmp = tmp
+	emptyCfg := filepath.Join(tmp, "gitconfig")
+	if err := os.WriteFile(emptyCfg, nil, 0o644); err != nil {
+		os.RemoveAll(tmp)
+		fmt.Fprintf(os.Stderr, "写空 gitconfig 失败：%v\n", err)
+		os.Exit(1)
+	}
+	os.Setenv("GOWORK", "off")
+	os.Setenv("GIT_CONFIG_GLOBAL", emptyCfg)
+	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+	mb := filepath.Join(tmp, "mb.db")
+	if err := execAllErr(mb,
+		"CREATE TABLE person_info(user_id TEXT, person_name TEXT, user_nickname TEXT, group_cardname TEXT)",
+		"CREATE TABLE chat_sessions(group_id TEXT, user_id TEXT, account_id TEXT, group_name TEXT)",
+		"CREATE TABLE mai_messages(user_id TEXT, group_id TEXT, account_id TEXT)",
+		"CREATE TABLE bot_platform_accounts(account_id TEXT)",
+		"INSERT INTO person_info VALUES ('4545676','编的麦麦名',NULL,NULL)",
+		"INSERT INTO chat_sessions VALUES ('8989010',NULL,'2323454','编的会话群')",
+		"INSERT INTO mai_messages VALUES ('6262626',NULL,NULL)",
+		"INSERT INTO bot_platform_accounts VALUES ('7373737')",
+	); err != nil {
+		os.RemoveAll(tmp)
+		fmt.Fprintf(os.Stderr, "预建 mb.db 失败：%v\n", err)
+		os.Exit(1)
+	}
+	os.Setenv("SUMIKA_SCAN_MAIBOT", mb)
+
+	code := m.Run()
+	os.RemoveAll(tmp)
+	os.Exit(code)
+}
+
+func execAllErr(path string, stmts ...string) error {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	for _, s := range stmts {
+		if _, err := tx.Exec(s); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("%s：%w", s, err)
+		}
+	}
+	return tx.Commit()
 }
 
 func execAll(t *testing.T, path string, stmts ...string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
+	if err := execAllErr(path, stmts...); err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	for _, s := range stmts {
-		if _, err := db.Exec(s); err != nil {
-			t.Fatalf("%s：%v", s, err)
+}
+
+func copyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, b, info.Mode().Perm())
+	})
+	if err != nil {
+		t.Fatalf("复制模板仓库失败：%v", err)
 	}
 }
 
@@ -85,6 +172,7 @@ func fixtures(t *testing.T, dir string) Sources {
 }
 
 func TestLoadKnownReadsAllSources(t *testing.T) {
+	t.Parallel()
 	k, notes, err := LoadKnown(fixtures(t, t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +206,7 @@ func TestLoadKnownReadsAllSources(t *testing.T) {
 }
 
 func TestLoadKnownBrokenSources(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src := fixtures(t, dir)
 	write(t, src.PrivateJSON, "["+fakeMail+"]")
@@ -157,32 +246,95 @@ func gitIn(t *testing.T, dir string, mail string, args ...string) string {
 	return string(out)
 }
 
+func buildRepoTemplate() (string, error) {
+	privateTplOnce.Do(func() {
+		dir := filepath.Join(privateMainTmp, "tpl-repo")
+		if err := os.MkdirAll(filepath.Join(dir, "data/dev"), 0o755); err != nil {
+			privateTplErr = err
+			return
+		}
+		runGit := func(args ...string) error {
+			out, code, err := gitrun.Run(dir, nil, nil, append([]string{"-c", "user.name=编", "-c", "user.email=x@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+			if err != nil || code != 0 {
+				return fmt.Errorf("git %v 失败：code=%d err=%v out=%s", args, code, err, out)
+			}
+			return nil
+		}
+		if err := runGit("init", "-q"); err != nil {
+			privateTplErr = err
+			return
+		}
+		devDir := filepath.Join(dir, "data/dev")
+		qq := filepath.Join(devDir, "qq.db")
+		if err := execAllErr(qq,
+			"CREATE TABLE events(actor_kind TEXT, actor_id TEXT, conversation TEXT)",
+			"CREATE TABLE qq_people(uid TEXT, nickname TEXT, cards_json TEXT, aliases_json TEXT)",
+			"CREATE TABLE qq_groups(gid TEXT, name TEXT)",
+			"CREATE TABLE qq_sync(account TEXT)",
+			"INSERT INTO events VALUES ('human','qq:1111222','qq:group:3333444'),('character','qq:9999000','qq:private:9999000:5555666')",
+			`INSERT INTO qq_people VALUES ('7777888','编的人名','{"g":"编的名片"}','["编的别名"]')`,
+			"INSERT INTO qq_groups VALUES ('1212343','编的群名')",
+			"INSERT INTO qq_sync VALUES ('3131313')",
+		); err != nil {
+			privateTplErr = err
+			return
+		}
+		b, err := os.ReadFile(qq)
+		if err != nil {
+			privateTplErr = err
+			return
+		}
+		writeErr := func(p string, data []byte) error {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				return err
+			}
+			return os.WriteFile(p, data, 0o644)
+		}
+		privBytes, _ := json.Marshal([]any{strings.ToUpper(fakeMail), "ab", 42})
+		cfgText := strings.Join([]string{
+			"qq:", "  accounts:", "    - id: 4242424 # 她的小号", "  owner: 5656565", "  port: 30010", "  groups:", "    - 5151515",
+			"  # 群改前备份 sumika.yml.bak-20261108", "magpie:", "  timeout: 12000000", "linkReader:", "  expand:", `    conversations: ["qq:group:6464646"]`, "",
+		}, "\n")
+		files := []struct {
+			p string
+			d []byte
+		}{
+			{filepath.Join(dir, "data/go/chat/qq.db"), b},
+			{filepath.Join(devDir, "groups.json"), []byte(`{"6767898":{"name":"编的群表名"}}`)},
+			{filepath.Join(devDir, "human-replies/groups.json"), []byte(`{"6767898":{"name":"编的群表名"}}`)},
+			{filepath.Join(devDir, "c.yml"), []byte(cfgText)},
+			{filepath.Join(devDir, "p.json"), privBytes},
+			{filepath.Join(devDir, "private-strings.json"), privBytes},
+			{filepath.Join(dir, ".gitignore"), []byte("data/\n")},
+			{filepath.Join(dir, "README.md"), []byte("起点\n")},
+		}
+		for _, f := range files {
+			if err := writeErr(f.p, f.d); err != nil {
+				privateTplErr = err
+				return
+			}
+		}
+		if err := runGit("add", ".gitignore", "README.md"); err != nil {
+			privateTplErr = err
+			return
+		}
+		if err := runGit("commit", "-q", "-m", "起点"); err != nil {
+			privateTplErr = err
+			return
+		}
+		privateTplDir = dir
+	})
+	return privateTplDir, privateTplErr
+}
+
 func repo(t *testing.T) (dir string) {
 	t.Helper()
-	clearGitEnv(t)
-	// 扫描跑 git 用测试自己的干净配置：不读这台机器的全局、系统配置（敌对配置在专门的用例里写进仓库）
-	empty := filepath.Join(t.TempDir(), "gitconfig")
-	write(t, empty, "")
-	t.Setenv("GIT_CONFIG_GLOBAL", empty)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	tpl, err := buildRepoTemplate()
+	if err != nil {
+		t.Fatalf("建模板仓库失败：%v", err)
+	}
 	dir = t.TempDir()
-	gitIn(t, dir, "x@example.com", "init", "-q")
-	if err := os.MkdirAll(filepath.Join(dir, "data/dev"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	src := fixtures(t, filepath.Join(dir, "data/dev"))
-	if err := os.MkdirAll(filepath.Join(dir, "data/go/chat"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(src.QQDB)
-	write(t, filepath.Join(dir, "data/go/chat/qq.db"), string(b))
-	write(t, filepath.Join(dir, "data/dev/private-strings.json"), mustFile(t, src.PrivateJSON))
-	write(t, filepath.Join(dir, "data/dev/human-replies/groups.json"), mustFile(t, src.GroupsJSON))
-	t.Setenv("SUMIKA_SCAN_MAIBOT", src.MaibotDB)
-	write(t, filepath.Join(dir, ".gitignore"), "data/\n")
-	write(t, filepath.Join(dir, "README.md"), "起点\n")
-	gitIn(t, dir, "x@example.com", "add", ".gitignore", "README.md")
-	gitIn(t, dir, "x@example.com", "commit", "-q", "-m", "起点")
+	copyTree(t, tpl, dir)
 	return dir
 }
 
@@ -202,6 +354,7 @@ func run(dir string, args ...string) (int, string) {
 }
 
 func TestRunStaged(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	write(t, filepath.Join(dir, "a.md"), "号 1111222\n")
 	gitIn(t, dir, "x@example.com", "add", "a.md")
@@ -227,6 +380,7 @@ func TestRunStaged(t *testing.T) {
 }
 
 func TestRunMissingList(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	if err := os.Remove(filepath.Join(dir, "data/go/chat/qq.db")); err != nil {
 		t.Fatal(err)
@@ -242,6 +396,7 @@ func TestRunMissingList(t *testing.T) {
 }
 
 func TestRunRange(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	base := strings.TrimSpace(gitIn(t, dir, "x@example.com", "rev-parse", "HEAD"))
 	write(t, filepath.Join(dir, "b.md"), "普通\n")
@@ -279,6 +434,7 @@ func TestRunRange(t *testing.T) {
 
 // 推送前把“这次会新发到远端的全部提交”写成 “本地提交 --not 远端已有的提交”：后面的参数整个交给 rev-list
 func TestRunRangeNot(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	base := strings.TrimSpace(gitIn(t, dir, "x@example.com", "rev-parse", "HEAD"))
 	write(t, filepath.Join(dir, "b.md"), "号 1111222\n")
@@ -304,6 +460,7 @@ func TestRunRangeNot(t *testing.T) {
 
 // 含 NUL 的文本文件、标了 -diff 的文本文件，git 默认当二进制不给内容；--text 之后也要扫
 func TestRunTextWithNul(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	base := strings.TrimSpace(gitIn(t, dir, "x@example.com", "rev-parse", "HEAD"))
 	write(t, filepath.Join(dir, "n.md"), "号 1111222\x00尾\n")
@@ -327,6 +484,7 @@ func TestRunTextWithNul(t *testing.T) {
 
 // 章鱼合并（三个以上父提交）：git 的 --remerge-diff 对它只在 stderr 打 Skipping、标准输出是空的、退出码 0，所以用 -m；合并时手加的文件里的号码要拦下
 func TestRunOctopusMerge(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("起很多个 git 的慢用例（每个 5～10 秒），-short 跳过，每日整套和合并前手动跑")
 	}
@@ -379,6 +537,7 @@ func TestRunRangeBatches(t *testing.T) {
 
 // 新建的空文件没有 +++ 行，文件名也要扫
 func TestRunEmptyFileName(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	base := strings.TrimSpace(gitIn(t, dir, "x@example.com", "rev-parse", "HEAD"))
 	write(t, filepath.Join(dir, "qq_1111222.md"), "")
@@ -391,6 +550,7 @@ func TestRunEmptyFileName(t *testing.T) {
 
 // 分支名、tag 名和带标注 tag 的标签对象文本也扫
 func TestRunRefNamesAndTagObject(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("起很多个 git 的慢用例（每个 5～10 秒），-short 跳过，每日整套和合并前手动跑")
 	}
@@ -419,6 +579,7 @@ func TestRunRefNamesAndTagObject(t *testing.T) {
 // 用户配置能让 git 的输出变样：diff.noprefix（文件名没有 a/ b/ 前缀）、textconv（把文件内容换成别的）、log.showRoot=false（根提交不出 diff）、
 // log.showSignature。扫描自己带参数盖过它们；这里把这些“敌对配置”全写进测试仓库，证明仍然拦得住。
 func TestRunHostileConfig(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	base := strings.TrimSpace(gitIn(t, dir, "x@example.com", "rev-parse", "HEAD"))
 	for _, kv := range [][2]string{{"diff.noprefix", "true"}, {"diff.mnemonicPrefix", "true"}, {"log.showRoot", "false"}, {"log.showSignature", "true"}, {"diff.evil.textconv", "git hash-object"}} {
@@ -461,6 +622,7 @@ func TestRunHostileConfig(t *testing.T) {
 
 // refs/replace/ 能让 git 把一个提交换成另一个的内容；扫描设了 GIT_NO_REPLACE_OBJECTS
 func TestRunReplaceObjects(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	base := strings.TrimSpace(gitIn(t, dir, "x@example.com", "rev-parse", "HEAD"))
 	cur := strings.TrimSpace(gitIn(t, dir, "x@example.com", "rev-parse", "--abbrev-ref", "HEAD"))
@@ -482,6 +644,7 @@ func TestRunReplaceObjects(t *testing.T) {
 
 // 手工造的提交对象：说明里有 NUL（%B 取到 NUL 就断了）、头里有额外字段（x-note）
 func TestRunForgedCommitObjects(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	base := strings.TrimSpace(gitIn(t, dir, "x@example.com", "rev-parse", "HEAD"))
 	tree := strings.TrimSpace(gitIn(t, dir, "x@example.com", "rev-parse", "HEAD^{tree}"))
@@ -510,6 +673,7 @@ func TestRunForgedCommitObjects(t *testing.T) {
 
 // 标签嵌套超过上限：读不完就报错，不放行
 func TestRunTagNestingLimit(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("起很多个 git 的慢用例（每个 5～10 秒），-short 跳过，每日整套和合并前手动跑")
 	}
@@ -532,6 +696,7 @@ func TestRunTagNestingLimit(t *testing.T) {
 }
 
 func TestCommitLines(t *testing.T) {
+	t.Parallel()
 	h := strings.Repeat("a", 40)
 	text := "tree " + h + "\nparent " + h + "\nauthor 甲 <j@example.com> 1700000000 +0800\ncommitter 乙 <y@example.com> 1700000001 +0800\ngpgsig -----BEGIN\n 续行里有 号 1111222\n -----END\nx-note 额外\n\n标题\n\n正文\x00还有\n"
 	var where []string
@@ -565,6 +730,7 @@ func TestCommitLines(t *testing.T) {
 }
 
 func TestCheckMarkers(t *testing.T) {
+	t.Parallel()
 	if err := checkMarkers([]string{"a", "b"}, []string{"a", "b"}, false); err != nil {
 		t.Errorf("对得上：%v", err)
 	}
@@ -580,6 +746,7 @@ func TestCheckMarkers(t *testing.T) {
 }
 
 func TestCollectUnknownPrefix(t *testing.T) {
+	t.Parallel()
 	label := func(f string, n int) string { return fmt.Sprintf("%s:%d", f, n) }
 	if _, err := Collect("diff --git x/y.md z/y.md\nnew file mode 100644\n", label); err == nil {
 		t.Error("认不出 a/ b/ 前缀要报错，不能静默跳过")
@@ -590,6 +757,7 @@ func TestCollectUnknownPrefix(t *testing.T) {
 }
 
 func TestRunAllowFlow(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	write(t, filepath.Join(dir, "a.md"), "陌生数字 13572468\n")
 	gitIn(t, dir, "x@example.com", "add", "a.md")
@@ -616,6 +784,7 @@ func TestRunAllowFlow(t *testing.T) {
 }
 
 func TestRunUsage(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	if code, out := run(dir, "--bogus"); code != 2 || !strings.Contains(out, "用法：") {
 		t.Errorf("code=%d out=%s", code, out)
@@ -648,6 +817,7 @@ func TestRunTree(t *testing.T) {
 
 // 配置的 qq 子树里写 .inf、-.inf、.nan 时旧版（Bun.YAML）读成 Infinity 等字符串，不是号码；新版以前在 jsNum 里越界 panic。
 func TestJSNumSpecials(t *testing.T) {
+	t.Parallel()
 	cases := map[float64]string{0: "0", 1: "1", -12345678: "-12345678", 1.5: "1.5", 1e21: "1e+21", 1.5e-7: "1.5e-7", 123456789012345680000: "123456789012345680000"}
 	for f, want := range cases {
 		if got := jsNum(f); got != want {
@@ -661,6 +831,7 @@ func TestJSNumSpecials(t *testing.T) {
 }
 
 func TestLoadKnownYAMLInf(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "c.yml"), "qq:\n  a: .inf\n  b: -.inf\n  c: .nan\n  id: 24681357\n")
 	k, _, err := LoadKnown(Sources{ConfigYML: filepath.Join(dir, "c.yml")})
@@ -675,6 +846,7 @@ func TestLoadKnownYAMLInf(t *testing.T) {
 // 配置读取对拍：yaml-parity.json 是旧版（Bun.YAML）对这批编造配置收到的号码，顺序也比。
 // 旧版放过、新版有意报错（退出码 2）的写法标 strict：重复键、复杂键。
 func TestConfigParityWithOld(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile("testdata/yaml-parity.json")
 	if err != nil {
 		t.Fatal(err)
@@ -713,7 +885,7 @@ func TestConfigParityWithOld(t *testing.T) {
 
 // SUMIKA_SCAN_DATA 把名单和误报登记的位置指到编造的目录（导出自检的测试用它，不用 SUMIKA_DEV_ROOT，免得程序按假源码根去重编）。
 func TestScanDataEnv(t *testing.T) {
-	clearGitEnv(t)
+	t.Setenv("SUMIKA_SCAN_MAIBOT", "")
 	// 编造的号码在运行时拼出来：源码里写成“号 + 整串数字”的话，导出自检扫整棵树时会把这个测试文件自己当成泄露拦下（2026-11-19）
 	num := "2468" + "1357"
 	data := t.TempDir()

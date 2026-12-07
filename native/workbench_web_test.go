@@ -187,6 +187,7 @@ func TestMoveRows(t *testing.T) {
 // 设置 → 工具与审批 → 联网：两张顺序表按配置里的顺序列出；没填 key 的灰显并写明会跳过；
 // 能查到余额的写“剩余 N”；不要 key 的写“免费”。
 func TestWebOrderListsStatuses(t *testing.T) {
+	t.Parallel()
 	reg := newWebReg()
 	a, tt, _ := webUIApp(t, reg)
 	st := &a.webUI
@@ -219,6 +220,7 @@ func TestWebOrderListsStatuses(t *testing.T) {
 
 // 拖一行到另一行后面：整张表写回设置注册表，顺序当场变；没读到的家补在最后一并写回。
 func TestWebOrderDragWritesBack(t *testing.T) {
+	t.Parallel()
 	reg := newWebReg()
 	a, tt, pump := webUIApp(t, reg)
 	dragWebRow(t, tt, "web.searchOrder", "duckduckgo", "deepseek", false)
@@ -250,6 +252,7 @@ func TestWebOrderDragWritesBack(t *testing.T) {
 
 // 写失败：写明没改成，页面回到后台真实的顺序，不假装成功。
 func TestWebOrderWriteFailureRevertsAndSaysSo(t *testing.T) {
+	t.Parallel()
 	reg := newWebReg()
 	reg.fail = errors.New("配置文件被占用")
 	a, tt, pump := webUIApp(t, reg)
@@ -269,6 +272,7 @@ func TestWebOrderWriteFailureRevertsAndSaysSo(t *testing.T) {
 
 // 用户已经给了顺序列表里没有的家（旧配置只写了几家）：补在最后显示，拖动时一并写回。
 func TestWebOrderShowsMissingProvidersAtEnd(t *testing.T) {
+	t.Parallel()
 	reg := newWebReg()
 	reg.vals["web.searchOrder"] = []any{"tavily", "nope", "tavily", "deepseek"}
 	a, tt, _ := webUIApp(t, reg)
@@ -283,6 +287,7 @@ func TestWebOrderShowsMissingProvidersAtEnd(t *testing.T) {
 
 // 联网没开：照样能排，但写明还没开。后台没有设置注册表：整节不画。
 func TestWebOrderDisabledAndNoRegistry(t *testing.T) {
+	t.Parallel()
 	reg := newWebReg()
 	reg.vals["web.enabled"] = false
 	_, tt, _ := webUIApp(t, reg)

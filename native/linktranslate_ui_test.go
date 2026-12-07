@@ -11,6 +11,7 @@ import (
 
 // 翻译开关：总开关和目标语言、时限在展开设置里；只有接了 $译文 的网站（现在是 X）在自己的页面里有翻译开关。
 func TestTranslateSwitchesInPage(t *testing.T) {
+	t.Parallel()
 	p := newPlatformHarness(t, 2048, 1030, false)
 	p.openLinks(t)
 	for _, n := range []string{"翻译目标语言", "翻译用的模型"} {
@@ -57,6 +58,7 @@ func TestTranslatableCatalog(t *testing.T) {
 }
 
 func TestTranslatePageShot(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("LINK_SHOT_DIR")
 	if dir == "" {
 		t.Skip("LINK_SHOT_DIR 没设")

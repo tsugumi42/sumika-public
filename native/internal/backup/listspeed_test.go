@@ -11,6 +11,7 @@ import (
 
 // 每次备份结束时算好实际占用写进 .usage.json；backup list 只读它，不遍历备份里的文件、不逐个取文件身份
 func TestOverviewReadsSavedUsageWithoutWalking(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	u, ok := readUsage(f.dir(), testSource)
@@ -40,6 +41,7 @@ func TestOverviewReadsSavedUsageWithoutWalking(t *testing.T) {
 
 // 没有算好的占用（旧备份目录、小文件被删）：按各份清单估算（自己占的加起来），标明是估算
 func TestOverviewEstimatesWhenNoSavedUsage(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	f.mustRun(ReasonDaily)
 	f.clock.Add(21 * time.Hour)
@@ -66,6 +68,7 @@ func TestOverviewEstimatesWhenNoSavedUsage(t *testing.T) {
 
 // 读清单的头不解文件列表：files 写在最后，头齐了就停；后面就算是坏的也不影响（证明没读它）
 func TestReadHeaderStopsBeforeFileList(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	folder := filepath.Join(dir, "每天-20261001-0530")
 	if err := os.MkdirAll(folder, 0o755); err != nil {
@@ -97,6 +100,7 @@ func TestReadHeaderStopsBeforeFileList(t *testing.T) {
 
 // 带很多文件的清单：读头的耗时不随文件数增长（读头不解文件列表）。只在同一台机器上比两个量级，不比绝对时间
 func TestScanCostDoesNotGrowWithFileCount(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	mk := func(name string, n int) {
 		folder := filepath.Join(dir, name)

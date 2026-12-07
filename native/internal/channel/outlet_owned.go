@@ -23,8 +23,10 @@ func (o *Outlet) waitReleases(limit time.Duration) {
 		o.mu.Unlock()
 		return
 	}
-	ch := make(chan struct{})
-	o.releaseDone = ch
+	if o.releaseDone == nil {
+		o.releaseDone = make(chan struct{})
+	}
+	ch := o.releaseDone
 	o.mu.Unlock()
 	if limit <= 0 {
 		<-ch

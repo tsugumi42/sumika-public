@@ -77,16 +77,24 @@ func tracksTemplateKey(tracks []dbguard.Track) string {
 // 错误原样返回，调用方用 errors.As 能取到 *dbguard.Unavailable；整体报错、不启动的行为由调用方决定。
 func openGuarded(file string, tracks []dbguard.Track, snapshotDir, relName string) (*sql.DB, dbguard.Report, error) {
 	key := tracksTemplateKey(tracks)
+	unlock := lockTemplateBuild(key)
+	defer unlock()
+	fromTemplate := false
 	db, rep, err := dbguard.Open(context.Background(), file, tracks, dbguard.Options{
-		SnapshotDir: snapshotDir,
-		RelName:     relName,
-		OpenDB:      func(file string, fresh bool) (*sql.DB, error) { return openGuardedDB(file, fresh, key) },
+		SnapshotDir:   snapshotDir,
+		RelName:       relName,
+		TemplateReady: func() bool { return fromTemplate },
+		OpenDB: func(file string, fresh bool) (*sql.DB, error) {
+			d, usedTpl, e := openGuardedDB(file, fresh, key)
+			fromTemplate = usedTpl
+			return d, e
+		},
 	})
 	if err != nil {
 		return nil, rep, err
 	}
 	// 模板要在护栏写完版本表之后才存：拷模板建出来的库也带着 sumika_schema（规格第 3 条第 1 步、坑 16）。
-	if rep.Action == dbguard.ActionCreate && testFastSync.Load() {
+	if rep.Action == dbguard.ActionCreate && !fromTemplate && testFastSync.Load() {
 		saveTemplate(db, file, key)
 	}
 	return db, rep, nil
@@ -95,38 +103,43 @@ func openGuarded(file string, tracks []dbguard.Track, snapshotDir, relName strin
 // openGuardedDB 是 dbguard 拿的可写连接：用现有的 open 和 PRAGMA。
 // fresh 时先设 auto_vacuum 再建表；每次打开都重设 WAL 和 journal_size_limit（换回后的主文件头是回滚日志模式）。
 // 测试程序里有模板时，fresh 直接把已经迁移好的字节写进文件，goose 会看到全部已应用。
-func openGuardedDB(file string, fresh bool, templateKey string) (*sql.DB, error) {
+func openGuardedDB(file string, fresh bool, templateKey string) (*sql.DB, bool, error) {
 	if fresh {
 		if tpl := templateBytes(templateKey); tpl != nil {
 			if err := os.WriteFile(file, tpl, 0o644); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			db, err := open(file, false)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
-			if err := applyJournalPRAGMAs(db); err != nil {
+			if len(tpl) >= 20 && tpl[18] == 2 && tpl[19] == 2 {
+				if _, err := db.Exec("PRAGMA journal_size_limit = 4194304"); err != nil {
+					db.Close()
+					return nil, false, err
+				}
+			} else if err := applyJournalPRAGMAs(db); err != nil {
 				db.Close()
-				return nil, err
+				return nil, false, err
 			}
-			return db, nil
+			return db, true, nil
 		}
 	}
 	db, err := open(file, false)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if fresh {
 		if _, err := db.Exec("PRAGMA auto_vacuum = INCREMENTAL"); err != nil { // 必须在建任何表之前
 			db.Close()
-			return nil, err
+			return nil, false, err
 		}
 	}
 	if err := applyJournalPRAGMAs(db); err != nil {
 		db.Close()
-		return nil, err
+		return nil, false, err
 	}
-	return db, nil
+	return db, false, nil
 }
 
 func applyJournalPRAGMAs(db *sql.DB) error {

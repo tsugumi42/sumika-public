@@ -108,7 +108,7 @@ func (a *app) loadForward(layer *forwardLayer, fetch bool) {
 	layer.dirty = false
 	sourceGen := a.srcGen
 	actions, canFetch := a.reader.(api.ForwardActions)
-	go func() {
+	a.goBG(func() {
 		defer cancel()
 		result, err := reader.ReadForward(ctx, layer.request)
 		if err == nil && fetch && result.Value.State != "ready" && canFetch {
@@ -146,7 +146,7 @@ func (a *app) loadForward(layer *forwardLayer, fetch bool) {
 				a.loadForward(layer, false)
 			}
 		})
-	}()
+	})
 }
 
 func (a *app) refreshForward() {

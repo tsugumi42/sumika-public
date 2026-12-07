@@ -9,6 +9,7 @@ import (
 
 // 聊天里的 @ 和 #123 是普通字：不按 GitHub 引用读，量宽时也不能少字。
 func TestChatMarkdownKeepsMentions(t *testing.T) {
+	t.Parallel()
 	d := parser.New(chatMarkdown)
 	d.Set("问问 @铃花 看 #123，还有 @someone")
 	var text strings.Builder

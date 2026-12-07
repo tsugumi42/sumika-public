@@ -13,6 +13,7 @@ import (
 
 // 代码高亮配色跟 chatui 自己的深浅走，不跟窗口主题。
 func TestCodeColorsFollowChatui(t *testing.T) {
+	t.Parallel()
 	for _, dark := range []bool{false, true} {
 		s := DefaultSettings()
 		s.Dark = dark

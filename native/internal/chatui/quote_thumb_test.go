@@ -40,6 +40,7 @@ func quoteRender(t *testing.T, media MediaResolver, m *Msg) *ui.Tester {
 
 // 被引消息有图：引用块里竖线右边有方形缩略图，高度等于两行字，右边是名字和文字；块高和没有缩略图时一样。
 func TestQuoteShowsThumbnail(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []ThumbKind{ThumbImage, ThumbSticker, ThumbVideo} {
 		media := &thumbMedia{thumb: mbReady}
 		withThumb := quoteRender(t, media, quoteMsg(kind))
@@ -78,6 +79,7 @@ func TestQuoteShowsThumbnail(t *testing.T) {
 
 // 取不到、没实现取图接口、已丢失：退回只有文字，没有缩略图元素。加载中占位，块宽不跳。
 func TestQuoteThumbnailFallsBackToText(t *testing.T) {
+	t.Parallel()
 	cases := map[string]MediaResolver{
 		"失败":    &thumbMedia{thumb: MediaResult{State: MediaFailed}},
 		"缺失":    &thumbMedia{thumb: MediaResult{State: MediaMissing}},
@@ -111,6 +113,7 @@ func TestQuoteThumbnailFallsBackToText(t *testing.T) {
 
 // 输入区上方的引用卡同样显示缩略图。
 func TestComposerQuoteCardThumbnail(t *testing.T) {
+	t.Parallel()
 	r := newComposerRigSized(t, 640, 600)
 	r.host.QuoteThumb = func(id string, px int) MediaResult { return mbReady }
 	r.p.AddQuote(Quoted{MessageID: "m1", Name: "乙", Text: "选中的话", Thumb: ThumbImage}, false)

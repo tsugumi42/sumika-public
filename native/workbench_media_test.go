@@ -56,6 +56,7 @@ func pixelAtCenter(t *testing.T, tt *ui.Tester, label string) color.RGBA {
 
 // 新视图要把宿主的媒体接口交给气泡，缩略图已经在缓存里时直接画出图，不再停在 [图片] 占位。
 func TestWorkbenchDrawsImage(t *testing.T) {
+	t.Parallel()
 	s := seg{DisplaySegment: api.DisplaySegment{Kind: "image", Width: 80, Height: 40,
 		Media: &api.MediaRef{Hash: "abc", Source: api.EventRef{Event: api.EventKey{Platform: "qq"}}}}}
 	m := mediaMsg("m", s)
@@ -74,6 +75,7 @@ func TestWorkbenchDrawsImage(t *testing.T) {
 
 // QQ 的贴纸（emoji + sticker）是一张图，行内小黄脸有图时按图画，不是 [表情] 文字或药丸。
 func TestWorkbenchDrawsStickerAndFace(t *testing.T) {
+	t.Parallel()
 	s := seg{DisplaySegment: api.DisplaySegment{Kind: "emoji", Sticker: true, Ref: "s1", Width: 100, Height: 100,
 		Media: &api.MediaRef{Hash: "stk", Source: api.EventRef{Event: api.EventKey{Platform: "qq"}}}}}
 	m := mediaMsg("m", s)
@@ -144,6 +146,7 @@ func cropShot(t *testing.T, tt *ui.Tester, label, name string) {
 }
 
 func TestShotWorkbenchMedia(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("NEWUI_SHOT") == "" {
 		t.Skip("设 NEWUI_SHOT 才出图")
 	}

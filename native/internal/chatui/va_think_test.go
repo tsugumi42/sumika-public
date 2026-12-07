@@ -8,6 +8,7 @@ import (
 
 // 思考进行中的三个点放在图标格子里，不压后面的"正在想"。
 func TestThinkDotsFit(t *testing.T) {
+	t.Parallel()
 	for _, s := range []Settings{DefaultSettings(), {Text: TextMin, Radius: RadiusMin, Density: DensityMin}, {Text: TextMax, Radius: RadiusMax, Density: DensityMax}} {
 		h := Host{T: Derive(s), Column: 720}
 		root := tree(processTester(h, []*Step{{ID: "t", Kind: StepThink, State: StepRunning, Thought: "想"}}, map[string]*bool{}))
@@ -23,6 +24,7 @@ func TestThinkDotsFit(t *testing.T) {
 
 // "进行中展开过程"开着时，进行中默认展开；点一下能收起来（不是怎么点都开着）。
 func TestLiveOpenCollapsible(t *testing.T) {
+	t.Parallel()
 	h := Host{T: Derive(DefaultSettings()), Column: 720, LiveOpen: true}
 	open := map[string]*bool{}
 	tt := processTester(h, []*Step{{ID: "t", Kind: StepThink, State: StepRunning, Thought: "边想边写的正文"}}, open)

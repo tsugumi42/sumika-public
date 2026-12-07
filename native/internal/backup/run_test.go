@@ -26,6 +26,7 @@ func fileOf(m Manifest, rel string) (FileEntry, bool) {
 }
 
 func TestRunBasic(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	const snapshotRel = "go/upgrade-snapshots/go-chat-qq.db-chat-v16-to-v17-20261001-053000.sqlite"
 	write(t, filepath.Join(f.p.Root, filepath.FromSlash(snapshotRel)), "升级前快照")
@@ -114,6 +115,7 @@ func TestRunBasic(t *testing.T) {
 }
 
 func TestRunSameMinuteGetsSuffix(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	// 手动的不会被轮换删掉，所以同一分钟连做三份，名字都还在占着
 	a := f.mustRun(ReasonManual)
@@ -129,6 +131,7 @@ func TestRunSameMinuteGetsSuffix(t *testing.T) {
 }
 
 func TestRunPreChangeNeedsLabel(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	if _, err := f.svc.Run(context.Background(), Request{Reason: ReasonPreChange}); err == nil {
 		t.Fatal("改动前备份没有标签应该拒绝")
@@ -143,6 +146,7 @@ func TestRunPreChangeNeedsLabel(t *testing.T) {
 }
 
 func TestRunFailureLeavesNoOKFolder(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	f.holderSnapshot = func(ctx context.Context, db *sql.DB, dst string) error {
 		return errors.New("模拟：磁盘满了")
@@ -172,6 +176,7 @@ func TestRunFailureLeavesNoOKFolder(t *testing.T) {
 }
 
 func TestRunDetectsCopyCorruption(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	real := f.svc.copyFile
 	f.svc.copyFile = func(ctx context.Context, src, dst string) (int64, string, error) {
@@ -187,6 +192,7 @@ func TestRunDetectsCopyCorruption(t *testing.T) {
 }
 
 func TestRunCancelRemovesPartial(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	f.holderSnapshot = func(c context.Context, db *sql.DB, dst string) error {
@@ -204,6 +210,7 @@ func TestRunCancelRemovesPartial(t *testing.T) {
 }
 
 func TestRunRefusesConcurrent(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	started := make(chan struct{})
 	release := make(chan struct{})
@@ -232,6 +239,7 @@ func TestRunRefusesConcurrent(t *testing.T) {
 }
 
 func TestRunCreatesMissingDir(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	if exists(f.dir()) {
 		t.Fatal("前提：备份目录还不存在")
@@ -243,6 +251,7 @@ func TestRunCreatesMissingDir(t *testing.T) {
 }
 
 func TestRunUnwritableDirFails(t *testing.T) {
+	t.Parallel()
 	blocker := filepath.Join(t.TempDir(), "占着")
 	if err := os.WriteFile(blocker, []byte("我是个文件"), 0o644); err != nil {
 		t.Fatal(err)
@@ -258,6 +267,7 @@ func TestRunUnwritableDirFails(t *testing.T) {
 
 // 属于素材（reports/）的路径是链接：没法带，这份不能记 ok，原因点名它；链接目标里的东西没被动
 func TestRunSkipsLinksInData(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	outside := t.TempDir()
 	write(t, filepath.Join(outside, "秘密.txt"), "不该被带走")
@@ -276,6 +286,7 @@ func TestRunSkipsLinksInData(t *testing.T) {
 
 // 媒体路径是链接：只记一笔、清单记个数，这份仍然 ok；backup list 的行和自检的状态看得到跳过数
 func TestRunMediaLinkIsNoteAndCounted(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	outside := t.TempDir()
 	write(t, filepath.Join(outside, "x.png"), "不该被带走")
@@ -304,6 +315,7 @@ func TestRunMediaLinkIsNoteAndCounted(t *testing.T) {
 
 // 验收：一边持续往库里写，一边备份，备份出的库 integrity_check 通过、能打开、条数不早于备份开始时
 func TestSnapshotWhileWriting(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	mustExec(t, f.chat, `CREATE TABLE IF NOT EXISTS load (n INTEGER)`)
 	var n atomic.Int64
@@ -352,6 +364,7 @@ func TestSnapshotWhileWriting(t *testing.T) {
 }
 
 func TestUnregisteredDBFallsBackWithNote(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	m, _ := ReadManifest(res.Folder)
@@ -368,6 +381,7 @@ func TestUnregisteredDBFallsBackWithNote(t *testing.T) {
 
 // 数据目录里有不是 SQLite 的 .db（别的东西改的名、空文件）：看文件头，对不上的当普通文件带走并记一笔；Thumbs.db 之类不带
 func TestRunNotADatabaseIsCarriedAsFile(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	write(t, filepath.Join(f.data, "plugins", "x", "junk.db"), "我不是 SQLite，只是名字叫 .db")
 	write(t, filepath.Join(f.data, "plugins", "x", "empty.db"), "")

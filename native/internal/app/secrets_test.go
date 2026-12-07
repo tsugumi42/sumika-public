@@ -36,6 +36,7 @@ func copyLockedFixture(t *testing.T, a *App) {
 }
 
 func TestSecretsStatusWithoutFile(t *testing.T) {
+	t.Parallel()
 	a := secretsTestApp(t)
 	st, err := a.SecretsStatus(context.Background())
 	if err != nil {
@@ -60,6 +61,7 @@ func TestSecretsStatusWithoutFile(t *testing.T) {
 
 // 锁着的时候：status 照实报，set/delete 一个字节都不改，错误指向 unlock。
 func TestSecretsLockedStatusAndWrites(t *testing.T) {
+	t.Parallel()
 	a := secretsTestApp(t)
 	copyLockedFixture(t, a)
 	before, err := os.ReadFile(a.paths.SecretsFile())
@@ -104,6 +106,7 @@ func TestSecretsLockedStatusAndWrites(t *testing.T) {
 // 取令牌失败时的提示指向 ctl，号照旧打码，不再指向 Bun；
 // 提示里的命令用占位符，不带打码的号（复制了也跑不了）。
 func TestTokenForPointsAtCtl(t *testing.T) {
+	t.Parallel()
 	a := secretsTestApp(t)
 	acct := config.QQAccount{ID: config.QQID("10001")}
 	_, err := a.tokenFor(acct)
@@ -139,6 +142,7 @@ func TestTokenForPointsAtCtl(t *testing.T) {
 
 // Windows 上用真的 DPAPI 做一次往返：set 建库、list 有名字、status 已解开、delete 删掉。
 func TestSecretsRoundTripWithRealLocalCopy(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "windows" {
 		t.Skip("本机副本只有 Windows 的 DPAPI")
 	}
@@ -173,6 +177,7 @@ func TestSecretsRoundTripWithRealLocalCopy(t *testing.T) {
 // 打码本身就是 secretLogName 这一个纯函数，不依赖密钥库（也就不依赖 DPAPI），两个系统都直接测它；
 // 下面整条“设密钥、删密钥看日志”的用例要写密钥库，只在 Windows 上跑。
 func TestSecretLogNameMasksQQNumber(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"qq.100.token":          "qq.***00.token",
 		"qq.10001.token":        "qq.***01.token",
@@ -193,6 +198,7 @@ func TestSecretLogNameMasksQQNumber(t *testing.T) {
 }
 
 func TestSecretsLogMasksQQNumber(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "windows" {
 		t.Skip("原因：写密钥（Set、Delete）每次重新打开库都要“本机副本”可用（secrets.Store.localOpen），本机副本只有 Windows 的 DPAPI；非 Windows 上设了主密码也一样是锁着的，产品现在只支持 Windows，没有非 Windows 的写密钥路径")
 	}

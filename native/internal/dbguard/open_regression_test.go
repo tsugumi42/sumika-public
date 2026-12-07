@@ -28,6 +28,7 @@ func failingChatTrack(latest int64) Track {
 
 // 同一段“从几到几”、轨组合不同的失败快照不是同一段：先只有 chat 失败、再 chat+qq 失败，两份都要留。
 func TestOpenFailedSnapshotsKeyedByTrackSet(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	calls := 0
@@ -79,6 +80,7 @@ func TestOpenFailedSnapshotsKeyedByTrackSet(t *testing.T) {
 
 // 换回失败的快照叫 -restorefailed：之后多次成功迁移、多次同段失败迁移，它都一份不少。
 func TestOpenRestoreFailedSnapshotNeverPruned(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	o := testOptions(file, new(int))
@@ -179,6 +181,7 @@ func TestOpenRestoreFailedSnapshotNeverPruned(t *testing.T) {
 // 同一秒、同一轨组合连续两次换回失败：第二份不能拍到第一份 -restorefailed 腾出来的名字上，
 // 两份都要在，内容各自是那一次迁移前的状态。
 func TestOpenRestoreFailedSameSecondKeepsBothSnapshots(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	o := testOptions(file, new(int))
@@ -264,6 +267,7 @@ func optionsForRel(file, rel, snapDir string) Options {
 
 // 换回失败的快照改名也失败时：快照保持普通名，旁写 .keep，之后成功 / 失败迁移轮番清理都动不了它和标记。
 func TestOpenRestoreFailedSnapshotRenameFailureWritesKeepMarker(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	o := testOptions(file, new(int))
@@ -358,6 +362,7 @@ func TestOpenRestoreFailedSnapshotRenameFailureWritesKeepMarker(t *testing.T) {
 
 // 改名和写标记都失败时，详情要请人手动保留快照：标记路径做成目录，写不进去。
 func TestOpenRestoreFailedSnapshotMarkerWriteFailureDetail(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	o := testOptions(file, new(int))
@@ -391,6 +396,7 @@ func TestOpenRestoreFailedSnapshotMarkerWriteFailureDetail(t *testing.T) {
 
 // 清理三种目标（普通快照、失败快照、残留 .partial）都跳过有 .keep 标记的文件，标记本身也从不被清。
 func TestSnapshotCleanupsSkipKeepMarked(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	o := Options{SnapshotDir: dir, RelName: "go/chat/qq.db", Keep: 1}.withDefaults()
 	write := func(name, body string) string {
@@ -448,6 +454,7 @@ func TestSnapshotCleanupsSkipKeepMarked(t *testing.T) {
 
 // 快照取名字时五种落点都算占用，否则同一秒的第二份会拍到刚改名走的空位上。
 func TestUniqueSnapshotPathAccountsForSnapshotKinds(t *testing.T) {
+	t.Parallel()
 	stem := "go-chat-qq.db-qq-v1-to-v2-20261116-010203"
 	dir := t.TempDir()
 	if got, want := uniqueSnapshotPath(dir, stem+".sqlite"), filepath.Join(dir, stem+".sqlite"); got != want {
@@ -468,6 +475,7 @@ func TestUniqueSnapshotPathAccountsForSnapshotKinds(t *testing.T) {
 
 // 加 -failed / -restorefailed 时目标已存在就换序号，1 到 100 都占满报错，不覆盖别人。
 func TestMarkedSnapshotPathSkipsOccupiedTargets(t *testing.T) {
+	t.Parallel()
 	stem := "go-chat-qq.db-qq-v1-to-v2-20261116-010203"
 	write := func(dir, name string) {
 		t.Helper()
@@ -524,6 +532,7 @@ func namesWithPrefix(names []string, prefix string) []string {
 
 // 两个不同 RelName 的库共用快照目录：成功迁移的保留、失败快照的清理都只动自己的。
 func TestOpenSnapshotPruningStaysWithinRelName(t *testing.T) {
+	t.Parallel()
 	t.Run("成功迁移只清自己的", func(t *testing.T) {
 		dir := t.TempDir()
 		snapDir := filepath.Join(dir, "snapshots")
@@ -691,6 +700,7 @@ func TestOpenLockKeyNormalizesPaths(t *testing.T) {
 
 // 新建失败时这次建的主文件和 -wal / -shm / -journal 全部删掉。
 func TestOpenCreateFailureRemovesNewSidecars(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "new.db")
 	o := testOptions(file, new(int))
 	o.OpenDB = func(f string, fresh bool) (*sql.DB, error) {
@@ -717,6 +727,7 @@ func TestOpenCreateFailureRemovesNewSidecars(t *testing.T) {
 
 // 探查途中取消：返回取消错误本身，不包成 probe_failed 的 *Unavailable。
 func TestOpenCancelDuringProbeReturnsCanceled(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -743,6 +754,7 @@ func TestOpenCancelDuringProbeReturnsCanceled(t *testing.T) {
 
 // 新建途中取消：删掉这次建的文件，返回取消错误本身，不报 create_failed。
 func TestOpenCancelDuringCreateReturnsCanceled(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "new.db")
 	ctx, cancel := context.WithCancel(context.Background())
 	o := testOptions(file, new(int))
@@ -769,6 +781,7 @@ func TestOpenCancelDuringCreateReturnsCanceled(t *testing.T) {
 
 // goose 版本表的 version_id 是文本：probe_failed，详情只说哪列不是整数，不回显单元格值。
 func TestOpenProbeRejectsTextGooseVersion(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "bad.db")
 	db := openTestDB(t, file)
 	execAll(t, db,

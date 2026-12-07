@@ -25,6 +25,7 @@ func rigWithImages(t *testing.T, names ...string) (*composerRig, []uint64) {
 }
 
 func TestComposerImageTileIsSquareAndRemoveButtonIsSmall(t *testing.T) {
+	t.Parallel()
 	r, _ := rigWithImages(t, "甲.png")
 	tile := mustFind(t, r.tester, "查看图片：甲.png")
 	want := attTile(r.host.T)
@@ -48,6 +49,7 @@ func TestComposerImageTileIsSquareAndRemoveButtonIsSmall(t *testing.T) {
 }
 
 func TestComposerImageClickOpensViewerAndRemoveDoesNot(t *testing.T) {
+	t.Parallel()
 	r, ids := rigWithImages(t, "甲.png", "乙.png")
 	var opened []uint64
 	r.host.OnOpenImage = func(id uint64) { opened = append(opened, id) }
@@ -68,6 +70,7 @@ func TestComposerImageClickOpensViewerAndRemoveDoesNot(t *testing.T) {
 }
 
 func TestComposerImageAttsListsOnlyReadyImagesInOrder(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	src := thumb(t, color.RGBA{1, 2, 3, 255}, color.RGBA{9, 8, 7, 255})
 	a, _ := p.Attach(nil, Att{Kind: AttImage, Name: "a", Path: "p/a", Thumb: src})
@@ -83,6 +86,7 @@ func TestComposerImageAttsListsOnlyReadyImagesInOrder(t *testing.T) {
 
 // 没有缩略图（读不到、解不开）和还在保存的：画占位、不能点开，关闭钮照样能用，不是空白大框。
 func TestComposerImageWithoutThumbShowsPlaceholderAndCannotOpen(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	r.p.Attach(nil, Att{Kind: AttImage, Name: "坏图.png", Path: "D:/假目录/坏图.png"})
 	r.tester.Frame()

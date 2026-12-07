@@ -253,8 +253,10 @@ func (p *Plugin) goLate(fn func()) {
 		return
 	}
 	p.lateWG.Add(1)
+	p.trackBGLocked(1)
 	p.mu.Unlock()
 	go func() {
+		defer p.trackBG(-1)
 		defer p.lateWG.Done()
 		fn()
 	}()

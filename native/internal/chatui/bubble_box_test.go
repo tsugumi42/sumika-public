@@ -24,6 +24,7 @@ func boxMsg(self, md bool, text string) *Msg {
 }
 
 func TestBubbleBoxesStayInsideParents(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("这是一句很长很长的话，要折成好几行。", 14) + "\n\n" + strings.Repeat("abcdefghij", 30)
 	for _, c := range []struct {
 		name        string

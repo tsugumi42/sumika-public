@@ -29,6 +29,7 @@ func layoutOf(h Host, m *Msg) layout {
 
 // markdown 正文画出来的高、宽要和 chatui 量出来的一致（几何、单行胶囊、时间挂行尾都靠它），三档外观。
 func TestMarkdownMatchesMeasure(t *testing.T) {
+	t.Parallel()
 	for _, s := range []Settings{DefaultSettings(), {Text: TextMin, Radius: RadiusMin, Density: DensityMin}, {Text: TextMax, Radius: RadiusMax, Density: DensityMax}} {
 		tk := Derive(s)
 		for _, cs := range mdCorpus {
@@ -60,6 +61,7 @@ func TestMarkdownMatchesMeasure(t *testing.T) {
 
 // 纯文字（没有 markdown 语法）的消息，走 markdown 量出来的和原来的纯文字量法逐项相等：换了渲染，几何不变。
 func TestMarkdownPlainSameAsBefore(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	for _, cs := range []struct{ name, text string }{mdCorpus[0], mdCorpus[1], mdCorpus[3], mdCorpus[4]} {
 		m := &Msg{ID: "m", Sender: "r1", Name: "晴枝", At: time.Date(2026, 11, 6, 12, 0, 0, 0, time.Local), Text: cs.text}
@@ -78,6 +80,7 @@ func brief(l layout) string {
 
 // 有列表、代码块的：宽度铺满、时间另起一行、不当单行胶囊。
 func TestMarkdownBlocky(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 720, MD: NewMD()}
 	for _, text := range []string{"要做的：\n\n- 第一件\n- 第二件", "看这个：\n\n```go\nx := 1\n```"} {
@@ -90,6 +93,7 @@ func TestMarkdownBlocky(t *testing.T) {
 
 // 量宽要按真实字形：一串加粗的字正好"普通粗细放得下一行、加粗就折到第二行"，画出来的高要和量的一样。
 func TestMarkdownBoldEdge(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 720, NoEnter: true, MD: NewMD()}
 	width := layoutOf(h, &Msg{ID: "w", Sender: "r1", Text: "x"}).TextW
@@ -122,6 +126,7 @@ func TestMarkdownBoldEdge(t *testing.T) {
 
 // 代码块：外框自己画（没有边框、圆角同心），复制按钮只有图标，点了两秒内显示"已复制"，之后变回来。
 func TestCodeBlockCopy(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 720, NoEnter: true, MD: NewMD()}
 	m := &Msg{ID: "m", Sender: "r1", Text: "看这个：\n\n```go\nx := 1\n```", Markdown: true}

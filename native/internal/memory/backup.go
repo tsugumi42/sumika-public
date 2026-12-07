@@ -135,24 +135,46 @@ type probes map[string]int64
 func takeProbes(ctx context.Context, db *sql.DB) (probes, error) {
 	out := probes{}
 	have := map[string]bool{}
-	for _, p := range backupProbes {
-		if _, seen := have[p.table]; !seen {
-			var n int
-			if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, p.table).Scan(&n); err != nil {
-				return nil, err
-			}
-			have[p.table] = n > 0
+	rows, err := db.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table'`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			return nil, err
 		}
+		have[name] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var exprs []string
+	var active []probe
+	for _, p := range backupProbes {
 		if !have[p.table] {
 			out[p.table+"."+p.name] = 0
 			continue
 		}
-		var v int64
 		// 表名和表达式都来自上面写死的 backupProbes，不是外面给的
-		if err := db.QueryRowContext(ctx, `SELECT `+p.expr+` FROM `+p.table).Scan(&v); err != nil {
-			return nil, err
-		}
-		out[p.table+"."+p.name] = v
+		exprs = append(exprs, "(SELECT "+p.expr+" FROM "+p.table+")")
+		active = append(active, p)
+	}
+	if len(active) == 0 {
+		return out, nil
+	}
+	vals := make([]int64, len(active))
+	ptrs := make([]any, len(active))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+	if err := db.QueryRowContext(ctx, "SELECT "+strings.Join(exprs, ", ")).Scan(ptrs...); err != nil {
+		return nil, err
+	}
+	for i, p := range active {
+		out[p.table+"."+p.name] = vals[i]
 	}
 	return out, nil
 }
@@ -237,6 +259,42 @@ func CheckSchema(ctx context.Context, file string) error {
 	}
 	defer db.Close()
 	return schemaReady(ctx, db)
+}
+
+// PrecheckWrite 在同一条只读连接里完成开写前检查（schemaReady + 读 write_enabled_at / summarize_enabled_at），
+// 语义等价于依次调用 CheckSchema 与两次 MetaValue，减少两次 SQLite 打开与关闭。
+func PrecheckWrite(ctx context.Context, file string) (wrote, summarized bool, err error) {
+	if err := mustBeFile(file); err != nil {
+		return false, false, err
+	}
+	db, err := openReadOnly(file)
+	if err != nil {
+		return false, false, err
+	}
+	defer db.Close()
+	if err := schemaReady(ctx, db); err != nil {
+		return false, false, err
+	}
+	readFlag := func(key string) (bool, error) {
+		var v int64
+		err := db.QueryRowContext(ctx, `SELECT value FROM memory_meta WHERE key = ?`, key).Scan(&v)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	wrote, err = readFlag(MetaWriteEnabledAt)
+	if err != nil {
+		return false, false, err
+	}
+	summarized, err = readFlag(MetaSummarizeEnabledAt)
+	if err != nil {
+		return false, false, err
+	}
+	return wrote, summarized, nil
 }
 
 // SetMetaIfAbsent 往 memory_meta 写一个键，已经有就不动（"首次"只记一次）。返回这次有没有写。要写入打开着，拿写锁

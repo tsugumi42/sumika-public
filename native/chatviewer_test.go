@@ -47,6 +47,7 @@ func play(tt *ui.Tester, n int) {
 // 点开 GIF 大图以后一直开着：动图播放、消息行被重建（新对象、版本变了）、新消息进来，都不关；
 // 点图本身不关，点背景才关，Esc 也关。
 func TestGIFViewerStaysOpen(t *testing.T) {
+	t.Parallel()
 	a, tt := gifApp(t)
 	if err := tt.Click("查看图片"); err != nil {
 		t.Fatal(err)
@@ -106,6 +107,7 @@ func TestGIFViewerStaysOpen(t *testing.T) {
 
 // 换会话、换数据源才该关。
 func TestGIFViewerClosesOnSessionChange(t *testing.T) {
+	t.Parallel()
 	a, tt := gifApp(t)
 	if err := tt.Click("查看图片"); err != nil {
 		t.Fatal(err)

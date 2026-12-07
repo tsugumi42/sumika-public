@@ -12,7 +12,7 @@ import (
 // 规格-输入框胶囊和会话信息 第六节 A1、A2、A4（ADR-351）。
 
 func pillApp(text string, usage bool) *app {
-	a := shellApp()
+	a := shellAppFlat()
 	if text != "" {
 		a.composerOf(a.sel).Main.Text = text
 	}
@@ -32,6 +32,7 @@ func pillApp(text string, usage bool) *app {
 
 // A1、A2：空着是胶囊（高 = 控件大档，圆角一半）；打三行往上长，外框圆角不变，发送键贴底。
 func TestComposerIsPill(t *testing.T) {
+	t.Parallel()
 	tok := chatui.Derive(chatui.DefaultSettings()) // shellApp 固定 16 号
 	tt := shellTester(pillApp("", false), 1100, 700)
 	one, ok := tt.Find("输入区")
@@ -58,6 +59,7 @@ func TestComposerIsPill(t *testing.T) {
 
 // A4：有请求数据时头像外有上下文环，悬停写最后一次成功请求的用量；没有数据时不画环。
 func TestHeaderContextRing(t *testing.T) {
+	t.Parallel()
 	tt := shellTester(pillApp("", true), 1100, 700)
 	if !tt.HasText("上下文用了 62%（8.1 万 / 13.1 万）") {
 		if _, ok := tt.Access("上下文用了 62%（8.1 万 / 13.1 万）"); !ok {
@@ -78,6 +80,7 @@ func TestHeaderContextRing(t *testing.T) {
 
 // 窗口先用请求自己记下的上限：模型列表里查不到（改过名、换了线路）也画得出环（待办“头像环改从请求取窗口”）。
 func TestHeaderContextRingRequestWindow(t *testing.T) {
+	t.Parallel()
 	a := pillApp("", true)
 	a.models.view.Models = nil
 	a.workbench.shell.sideContext.report.Turns[0].Requests[1].Window = 162000 // r1：最后一次成功的请求

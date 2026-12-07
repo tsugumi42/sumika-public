@@ -27,6 +27,7 @@ func cardMessages() []*Msg {
 
 // 文件、转发、卡片的宽度跟内容走，不铺满消息列（主人 2026-11-09）；很长的内容也有上限。
 func TestCardWidthFollowsContent(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 660, NoEnter: true, Group: true}
 	maxW := float32(cardMaxW) * tk.TS
@@ -67,6 +68,7 @@ func imageDiff(a, b *image.RGBA, r ui.Rect, scale float32) int {
 
 // 有缩略图的卡片：上面是图，下面是标题、简介、来源，不把链接写出来；点了打开链接。
 func TestCardShowsThumbnailAndOpens(t *testing.T) {
+	t.Parallel()
 	opened := ""
 	h := mbHost(mbReady)
 	h.OnLink = func(u string) { opened = u }
@@ -91,6 +93,7 @@ func TestCardShowsThumbnailAndOpens(t *testing.T) {
 
 // 图片上的时间平时不显示，鼠标放到这条消息上才出现，移开又消失。
 func TestMediaTimeOnlyOnHover(t *testing.T) {
+	t.Parallel()
 	h := mbHost(mbReady)
 	m := imgMsg("m", false, "", imgSeg(0, 400, 300))
 	m.At = bubbleTestAt
@@ -122,6 +125,7 @@ func TestMediaTimeOnlyOnHover(t *testing.T) {
 
 // 铺满气泡的视频封面，四个角都由气泡圆角裁掉，不留直角。
 func TestFlushVideoCornersRounded(t *testing.T) {
+	t.Parallel()
 	h := mbHost(mbReady)
 	seg := imgSeg(0, 400, 300)
 	seg.HasCover, seg.Kind = true, "video"
@@ -141,6 +145,7 @@ func TestFlushVideoCornersRounded(t *testing.T) {
 
 // 状态写进时间那一格以后，撤回、没发出去的气泡和普通气泡一样高，不多出空行。
 func TestStatusNoteAddsNoLine(t *testing.T) {
+	t.Parallel()
 	h := Host{T: Derive(DefaultSettings()), Column: 660, NoEnter: true}
 	height := func(m *Msg) float32 {
 		tt := ui.NewTester(func(c *ui.Context) {
@@ -171,6 +176,7 @@ func TestStatusNoteAddsNoLine(t *testing.T) {
 
 // LOOK_SHOT 时出一张各种气泡的图，给人看。
 func TestBubbleLookShot(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 660, NoEnter: true, Group: true}
 	long := strings.Repeat("日本利用压舞萌DX按键将拍击转化为电能。这些按键捕捉来自你拍击的动能。", 6)
@@ -204,6 +210,7 @@ func TestBubbleLookShot(t *testing.T) {
 }
 
 func TestCardSourceText(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{"com.tencent.miniapp_01": "QQ 小程序", "com.tencent.structmsg": "QQ 卡片", "哔哩哔哩": "哔哩哔哩", "": ""} {
 		if got := cardSourceText(in); got != want {
 			t.Errorf("%q：%q，应为 %q", in, got, want)

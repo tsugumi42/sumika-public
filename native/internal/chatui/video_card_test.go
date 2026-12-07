@@ -44,6 +44,7 @@ func videoRender(t *testing.T, dl MediaResult, group bool) (*ui.Tester, Host, *[
 
 // 视频卡：封面铺满气泡，中间圆按钮、左上角“时长 · 大小”牌子、右下时间牌子；没有“视频”标题行和通栏按钮。
 func TestVideoCardLayoutAndStates(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		dl    MediaResult
@@ -90,6 +91,7 @@ func TestVideoCardLayoutAndStates(t *testing.T) {
 
 // 三个状态的按钮各走各的宿主动作。
 func TestVideoCardActions(t *testing.T) {
+	t.Parallel()
 	for i, c := range []struct {
 		dl    MediaResult
 		label string
@@ -112,6 +114,7 @@ func TestVideoCardActions(t *testing.T) {
 
 // 群聊里名字在上面，封面接在名字下面铺满宽度。
 func TestVideoCardWithGroupName(t *testing.T) {
+	t.Parallel()
 	tt, h, _ := videoRender(t, MediaResult{State: MediaMissing, Progress: -1}, true)
 	bub, card := mustFind(t, tt, "气泡"), mustFind(t, tt, "视频")
 	if !mbNear(card.X, bub.X) || !mbNear(card.W, bub.W) || !mbNear(card.Y+card.H, bub.Y+bub.H) {
@@ -124,6 +127,7 @@ func TestVideoCardWithGroupName(t *testing.T) {
 
 // 文件条：左边圆形图标，右边文件名和人能读的大小；点图标按状态走动作。
 func TestFileBar(t *testing.T) {
+	t.Parallel()
 	var got string
 	h := Host{T: Derive(DefaultSettings()), Column: 600, NoEnter: true, Media: videoMedia{dl: MediaResult{State: MediaMissing, Progress: -1, Description: "点一下下载"}},
 		OnDownload: func(id string, pos int) { got = id }}

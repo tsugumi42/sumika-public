@@ -35,8 +35,9 @@ func postQueue(a *app) (drain func()) {
 
 // 分栏偏好写盘失败：不能再当成已经存上；同一份值不原样重试；用户再改一次就写得进去。
 func TestShellPanesSaveFailureRollsBackAndRetriesOnChange(t *testing.T) {
+	t.Parallel()
 	st := desksettings.New(hostFixture(t).DataDir)
-	a := shellApp()
+	a := shellAppFlat()
 	a.desktop = st
 	drain := postQueue(a)
 	tt := shellTester(a, 2048, 1030)
@@ -86,17 +87,19 @@ func TestShellPanesSaveFailureRollsBackAndRetriesOnChange(t *testing.T) {
 
 // 读盘回来之前用户已经动了分栏：读到的旧值不能盖掉用户的新值，用户的新值还要写下去。
 func TestShellPanesLateLoadDoesNotOverwriteUserChange(t *testing.T) {
+	t.Parallel()
 	st := desksettings.New(hostFixture(t).DataDir)
 	if err := st.SetShellPanes(desksettings.ShellPanes{ListRatio: 0.4}); err != nil {
 		t.Fatal(err)
 	}
-	a := shellApp() // 桌面设置还没读回来：a.desktop 为空
-	a.postFn = func(f func()) { f() }
+	a := shellAppFlat() // 桌面设置还没读回来：a.desktop 为空
+	drain := postQueue(a)
 	tt := shellTester(a, 2048, 1030)
 	w := &a.workbench.shell
 	step := func() {
 		tt.Advance(time.Second)
 		tt.Frame()
+		drain()
 	}
 	mine := winshell.Panes{ListRatio: 0.3, SideOpen: true}
 	w.st.Panes = mine
@@ -104,12 +107,14 @@ func TestShellPanesLateLoadDoesNotOverwriteUserChange(t *testing.T) {
 	step()
 
 	(&shell{a: a}).loadMainView(st) // 晚到的读盘
+	drain()
 	if w.st.Panes != mine {
 		t.Fatalf("晚到的读盘盖掉了用户刚改的分栏：%+v", w.st.Panes)
 	}
 	step()
 	step()
 	a.deskSaves.wait()
+	drain()
 	got, err := st.ShellPanes()
 	if err != nil || got.ListRatio != 0.3 || !got.SideOpen {
 		t.Fatalf("用户改的分栏没写下去：%+v %v status=%q dirty=%v saved=%+v cur=%+v", got, err, a.status, w.panesDirty, w.panesSaved, w.st.Panes)
@@ -118,15 +123,18 @@ func TestShellPanesLateLoadDoesNotOverwriteUserChange(t *testing.T) {
 
 // 没人动过分栏时，读盘读到的就是界面上的值。
 func TestShellPanesLoadAppliesWhenUntouched(t *testing.T) {
+	t.Parallel()
 	st := desksettings.New(hostFixture(t).DataDir)
 	if err := st.SetShellPanes(desksettings.ShellPanes{ListRatio: 0.4, SideOpen: true}); err != nil {
 		t.Fatal(err)
 	}
-	a := shellApp()
-	a.postFn = func(f func()) { f() }
+	a := shellAppFlat()
+	drain := postQueue(a)
 	tt := shellTester(a, 2048, 1030)
 	(&shell{a: a}).loadMainView(st)
+	drain()
 	tt.Frame()
+	drain()
 	if got := a.workbench.shell.st.Panes; got.ListRatio != 0.4 || !got.SideOpen {
 		t.Fatalf("没动过分栏，读到的值没用上：%+v", got)
 	}
@@ -134,8 +142,9 @@ func TestShellPanesLoadAppliesWhenUntouched(t *testing.T) {
 
 // 外观写盘失败：退回"没存上"，同一份值不原样重试，再改一次就写得进去。
 func TestShellLookSaveFailureKeepsDirty(t *testing.T) {
+	t.Parallel()
 	st := desksettings.New(hostFixture(t).DataDir)
-	a := shellApp()
+	a := shellAppFlat()
 	a.desktop = st
 	drain := postQueue(a)
 	w := &a.workbench.shell
@@ -194,6 +203,7 @@ func TestShellLookSaveFailureKeepsDirty(t *testing.T) {
 
 // 晚到的旧写盘失败不能把更新的那次打回去；最新一次失败才退回磁盘上的值。
 func TestSaveTrackIgnoresStaleFailure(t *testing.T) {
+	t.Parallel()
 	var tr saveTrack[int]
 	tr.adopt(1)
 	first := tr.begin()

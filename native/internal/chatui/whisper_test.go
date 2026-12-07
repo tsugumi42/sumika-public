@@ -81,6 +81,7 @@ func (r *whisperRig) selectMiddle(t *testing.T) (float32, float32) {
 
 // 整条右键：复制、多选、引用（子菜单）三项顺序固定；子菜单说这句话的排第一并标出来，分隔线后是所有人。
 func TestWhisperMessageMenu(t *testing.T) {
+	t.Parallel()
 	for _, md := range []bool{false, true} {
 		r := newWhisperRig(t, md, threeTargets)
 		r.rightClickBody(t)
@@ -112,6 +113,7 @@ func TestWhisperMessageMenu(t *testing.T) {
 
 // 子菜单的内容和顺序：说这句话的第一，其余照宿主给的顺序，分隔线，所有人。
 func TestWhisperSubmenuOrder(t *testing.T) {
+	t.Parallel()
 	r := newWhisperRig(t, false, threeTargets)
 	r.rightClickBody(t)
 	m, _ := r.tt.Menu(), 0
@@ -147,6 +149,7 @@ func TestWhisperSubmenuOrder(t *testing.T) {
 
 // 选中文字后右键：只有复制、引用两项（没有多选，也没有回复）。
 func TestWhisperSelectionMenuHasTwoItems(t *testing.T) {
+	t.Parallel()
 	for _, md := range []bool{false, true} {
 		r := newWhisperRig(t, md, threeTargets)
 		x, y := r.selectMiddle(t)
@@ -170,6 +173,7 @@ func TestWhisperSelectionMenuHasTwoItems(t *testing.T) {
 
 // 选区条：复制、引用两个钮，没有回复；点引用弹出对象列表，选一位就加卡、条收起。
 func TestWhisperSelectionBar(t *testing.T) {
+	t.Parallel()
 	r := newWhisperRig(t, false, threeTargets)
 	r.selectMiddle(t)
 	if !r.bar.Visible() {
@@ -199,6 +203,7 @@ func TestWhisperSelectionBar(t *testing.T) {
 
 // 只有一位能被唤起（QQ 私聊、一位在观察的 QQ 群）：菜单里直接是"引用"，没有子菜单、没有所有人；选区条点"引用"直接加卡。
 func TestWhisperSingleTargetNoSubmenu(t *testing.T) {
+	t.Parallel()
 	one := []WhisperTarget{{ID: "a", Name: "小A"}}
 	r := newWhisperRig(t, false, one)
 	r.rightClickBody(t)
@@ -223,6 +228,7 @@ func TestWhisperSingleTargetNoSubmenu(t *testing.T) {
 
 // 没有文字（只有图）或没有能指的角色：引用灰掉。
 func TestWhisperQuoteDisabledWithoutText(t *testing.T) {
+	t.Parallel()
 	r := newWhisperRig(t, false, nil)
 	r.rightClickBody(t)
 	if err := r.tt.ChooseMenuItem("引用"); err == nil || !strings.Contains(err.Error(), "disabled") {
@@ -234,6 +240,7 @@ func TestWhisperQuoteDisabledWithoutText(t *testing.T) {
 }
 
 func TestComposerWhisperTargets(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	p.Whisper = true
 	q := Quoted{MessageID: "m1", Name: "小B", Text: "第一句"}
@@ -267,6 +274,7 @@ func TestComposerWhisperTargets(t *testing.T) {
 
 // 卡头：引用 名字 → 对象；对象为空时标签变红写"选对象"；点标签勾选列表能改对象；单一对象时标签不能点。
 func TestComposerWhisperTag(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	r.p.Whisper = true
 	r.host.Targets = threeTargets
@@ -307,6 +315,7 @@ func TestComposerWhisperTag(t *testing.T) {
 
 // QQ 场合（交给她）：没有主输入框；键写"交给她"；卡下固定一行说明；Enter 在卡里只换行不交出；只有点键才交。
 func TestComposerHandoff(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	r.p.Whisper = true
 	r.host.Handoff = true
@@ -346,6 +355,7 @@ func TestComposerHandoff(t *testing.T) {
 
 // 键盘：Tab 能走到消息正文上，Shift+F10 和菜单键打开和右键一样的菜单。
 func TestWhisperMessageKeyboardMenu(t *testing.T) {
+	t.Parallel()
 	for _, key := range []struct {
 		name string
 		mods ui.Modifiers
@@ -370,6 +380,7 @@ func TestWhisperMessageKeyboardMenu(t *testing.T) {
 
 // 引用卡的卡头写被引消息的时间，写法和气泡右下角一样（时:分）。
 func TestComposerWhisperCardTime(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	r.p.Whisper = true
 	r.host.Targets = threeTargets
@@ -393,6 +404,7 @@ func TestComposerWhisperCardTime(t *testing.T) {
 
 // 对象勾选列表：可以连着勾几位，点外面或按 Esc 才收起。
 func TestComposerWhisperTagStaysOpen(t *testing.T) {
+	t.Parallel()
 	for _, closeBy := range []string{"Esc", "点外面"} {
 		r := newComposerRig(t)
 		r.p.Whisper = true

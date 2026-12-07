@@ -50,6 +50,7 @@ func inkNear(img *image.RGBA, r image.Rectangle, c ui.Color) int {
 }
 
 func TestApprovalEgressBlock(t *testing.T) {
+	t.Parallel()
 	h := Host{T: Derive(DefaultSettings()), Column: 600, SelfChar: CharColors[0]}
 	e := &ApprovalEgress{ID: "E-AB12CD", Total: 5, Danger: 1, Lines: []EgressLine{
 		{Text: "https://example.invalid/c?q=…（被引用的原文被拼进了地址）", Danger: true},
@@ -114,6 +115,7 @@ func TestApprovalEgressBlock(t *testing.T) {
 
 // 设了 SUMIKA_SHOT_DIR 才截图（给主人看的组件区域，像素比 1.25）；平时跳过。
 func TestApprovalEgressShots(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("SUMIKA_SHOT_DIR")
 	if dir == "" {
 		t.Skip("没设 SUMIKA_SHOT_DIR")

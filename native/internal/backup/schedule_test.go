@@ -12,6 +12,7 @@ import (
 )
 
 func TestDue(t *testing.T) {
+	t.Parallel()
 	now := at(10, 12, 0)
 	cases := []struct {
 		name string
@@ -38,6 +39,7 @@ func TestDue(t *testing.T) {
 
 // 时钟往回拨：上一份好的比现在还晚，不当“刚做过”
 func TestDueClockMovedBack(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.Media = MediaNone })
 	ctx := context.Background()
 	f.clock.Set(at(20, 5, 30))
@@ -54,6 +56,7 @@ func TestDueClockMovedBack(t *testing.T) {
 }
 
 func TestStatusIgnoresFutureBackup(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	fabricate(t, f.dir(), "每天-20261201-0530", ReasonDaily, StatusOK, at(1, 5, 30).AddDate(0, 2, 0))
 	f.svc.refresh()
@@ -63,6 +66,7 @@ func TestStatusIgnoresFutureBackup(t *testing.T) {
 }
 
 func TestLastGoodIgnoresForeignFolders(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	dir := f.dir()
 	write(t, filepath.Join(dir, "每天-20261001-0500", ManifestFile), `{"version":"bun","reason":"daily","status":"ok"}`) // Bun 时代
@@ -82,6 +86,7 @@ func TestLastGoodIgnoresForeignFolders(t *testing.T) {
 }
 
 func TestListSkipsForeignAndBroken(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	dir := f.dir()
 	write(t, filepath.Join(dir, "主人的东西", "a.txt"), "x")
@@ -99,6 +104,7 @@ func TestListSkipsForeignAndBroken(t *testing.T) {
 
 // .partial 里就算清单写着 ok（改名前崩了），也不算好的
 func TestPartialWithOKManifestIsNotGood(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	folder := fabricate(t, f.dir(), "每天-20261001-0300", ReasonDaily, StatusOK, at(1, 3, 0))
 	if err := os.Rename(folder, folder+".partial"); err != nil {
@@ -115,6 +121,7 @@ func TestPartialWithOKManifestIsNotGood(t *testing.T) {
 }
 
 func TestTickRunsOnlyWhenDue(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.Media = MediaNone })
 	ctx := context.Background()
 	if ran, err := f.svc.Tick(ctx); !ran || err != nil {
@@ -136,6 +143,7 @@ func TestTickRunsOnlyWhenDue(t *testing.T) {
 
 // 重启不会让它多做：新建一个 Service（相当于重启）看备份目录里的清单，不看进程内的计时
 func TestTickAfterRestartDoesNotRepeat(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.Media = MediaNone })
 	if ran, _ := f.svc.Tick(context.Background()); !ran {
 		t.Fatal("第一次该做")
@@ -151,6 +159,7 @@ func TestTickAfterRestartDoesNotRepeat(t *testing.T) {
 }
 
 func TestTickDefersWhileAnswering(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.Media = MediaNone })
 	ctx := context.Background()
 	f.mustRun(ReasonDaily)
@@ -166,6 +175,7 @@ func TestTickDefersWhileAnswering(t *testing.T) {
 }
 
 func TestTickDisabledDoesNothing(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.Daily = false })
 	if ran, _ := f.svc.Tick(context.Background()); ran {
 		t.Fatal("backup.daily 关着不该自动做")
@@ -178,6 +188,7 @@ func TestTickDisabledDoesNothing(t *testing.T) {
 }
 
 func TestStatusFailedAttempt(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.Dir = filepath.Join(t.TempDir(), "占着") })
 	write(t, f.opt.Dir, "我是个文件") // 备份目录那个路径是个文件
 	f.svc = New(f.opt)
@@ -192,6 +203,7 @@ func TestStatusFailedAttempt(t *testing.T) {
 }
 
 func TestStartStopLoop(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.Media = MediaNone; o.StartDelay = time.Millisecond; o.Every = time.Hour })
 	f.svc.Start()
 	deadline := time.Now().Add(30 * time.Second)
@@ -207,6 +219,7 @@ func TestStartStopLoop(t *testing.T) {
 
 // 关机：Close 取消正在做的那份，没做完的整个删掉
 func TestCloseCancelsRunningBackup(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	started := make(chan struct{})
 	f.holderSnapshot = func(ctx context.Context, _ *sql.DB, dst string) error {
@@ -228,6 +241,7 @@ func TestCloseCancelsRunningBackup(t *testing.T) {
 
 // backup.daily 关着：启动时记一行日志，不起调度；扫一遍目录让状态“已检查”
 func TestStartDailyOffLogsOneLine(t *testing.T) {
+	t.Parallel()
 	var logs []string
 	f := newFx(t, func(o *Options) {
 		o.Daily = false

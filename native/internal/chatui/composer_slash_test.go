@@ -34,6 +34,7 @@ func (r *composerRig) typed(s string) {
 func (r *composerRig) shows(name string) bool { return r.tester.HasText("/" + name) }
 
 func TestSlashListFiltersByPrefix(t *testing.T) {
+	t.Parallel()
 	r := slashRig(t)
 	r.typed("/")
 	if !r.shows("goal") || !r.shows("loop") || !r.shows("lookup") {
@@ -58,6 +59,7 @@ func TestSlashListFiltersByPrefix(t *testing.T) {
 }
 
 func TestSlashListOnlyWhileTypingCommandName(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{"你好", "看 /goal", "/goal 写参数", "/usr/bin"} {
 		r := slashRig(t)
 		r.typed(text)
@@ -74,6 +76,7 @@ func TestSlashListOnlyWhileTypingCommandName(t *testing.T) {
 }
 
 func TestSlashTabAcceptsSelectedCommand(t *testing.T) {
+	t.Parallel()
 	r := slashRig(t)
 	r.typed("/")
 	r.key(0, ui.KeyDown) // goal → loop
@@ -91,6 +94,7 @@ func TestSlashTabAcceptsSelectedCommand(t *testing.T) {
 }
 
 func TestSlashEnterAcceptsInsteadOfSending(t *testing.T) {
+	t.Parallel()
 	r := slashRig(t)
 	r.typed("/go")
 	r.key(0, ui.KeyEnter)
@@ -105,6 +109,7 @@ func TestSlashEnterAcceptsInsteadOfSending(t *testing.T) {
 }
 
 func TestSlashNoMatchEnterStillSends(t *testing.T) {
+	t.Parallel()
 	r := slashRig(t)
 	r.typed("/zzz")
 	r.key(0, ui.KeyEnter)
@@ -115,6 +120,7 @@ func TestSlashNoMatchEnterStillSends(t *testing.T) {
 }
 
 func TestSlashArrowsWrapAndDoNotRecallHistory(t *testing.T) {
+	t.Parallel()
 	r := slashRig(t, "旧的话")
 	r.typed("/")
 	r.key(0, ui.KeyHome) // 光标在最开头：平时 ↑ 会翻历史
@@ -129,6 +135,7 @@ func TestSlashArrowsWrapAndDoNotRecallHistory(t *testing.T) {
 }
 
 func TestSlashEscClosesKeepsTextAndTypingReopens(t *testing.T) {
+	t.Parallel()
 	r := slashRig(t, "旧的话")
 	r.p.AddQuote(Quoted{MessageID: "m1", Name: "甲", Text: "一句"}, false) // 空引用卡：Esc 平时会删它
 	r.tester.Frame()
@@ -156,6 +163,7 @@ func TestSlashEscClosesKeepsTextAndTypingReopens(t *testing.T) {
 }
 
 func TestSlashClickAcceptsAndSelectionResetsOnTyping(t *testing.T) {
+	t.Parallel()
 	r := slashRig(t)
 	r.typed("/")
 	r.key(0, ui.KeyDown)
@@ -177,6 +185,7 @@ func TestSlashClickAcceptsAndSelectionResetsOnTyping(t *testing.T) {
 }
 
 func TestSlashWindowKeepsSelectionVisible(t *testing.T) {
+	t.Parallel()
 	r := slashRig(t)
 	var many []SlashItem
 	for _, n := range []string{"a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "b1"} {
@@ -195,6 +204,7 @@ func TestSlashWindowKeepsSelectionVisible(t *testing.T) {
 
 // 规格-过渡动画 C26：命令列表进场时高度从 0 长出来（输入框跟着平滑长高），放完是满高；减少动态时直接满高。
 func TestSlashPanelGrowsIn(t *testing.T) {
+	t.Parallel()
 	r := slashRig(t)
 	r.tester.Type("/")
 	r.tester.Frame()

@@ -120,6 +120,7 @@ func shotNotifyRows(t *testing.T, tt *ui.Tester, name string) {
 // 五类通知开关默认全开：目标 / 定期任务 / 等你批准在“工具与实验”，她的提问 / 提醒到点在“记忆与提醒”；
 // 点一个写进设置注册表，成功才变，连着点几个不被版本号挡；写失败时值不变、写明没改成，且不影响别的开关。
 func TestNotifySwitchesPerKind(t *testing.T) {
+	t.Parallel()
 	reg := newNotifyReg()
 	a, tt, pump := notifyUIApp(t, reg)
 	for _, want := range []string{"目标", "定期任务"} {
@@ -187,6 +188,7 @@ func TestNotifySwitchesPerKind(t *testing.T) {
 
 // 注册表标了只读：开关点不动，说明换成原因。
 func TestNotifySwitchesReadOnly(t *testing.T) {
+	t.Parallel()
 	reg := newNotifyReg()
 	reg.ro = "编的原因：只能看"
 	a, tt, pump := notifyUIApp(t, reg)
@@ -202,7 +204,8 @@ func TestNotifySwitchesReadOnly(t *testing.T) {
 
 // 后台没有设置注册表（旧数据源）：退回只读的普通行，不摆假开关。
 func TestNotifySwitchesWithoutRegistry(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.rail, a.realTab, a.demoMode = 4, tabMemory, false
 	a.real = realSettingsOf(t, nil)
 	tt := shellTester(a, 2048, 2400)

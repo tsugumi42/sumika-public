@@ -38,6 +38,7 @@ func contains(list []string, s string) bool {
 
 // 验收：用注入的时钟模拟 40 天，每天一份，最后剩 7 份每日 + 4 份每周；手动的一份没删
 func TestRotate40Days(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.Media = MediaNone })
 	for _, d := range []string{"shared", "go/characters", "go/media", "dev", "reports", "characters"} { // 这条测的是轮换，数据目录里留得越少 40 次备份越快
 		if err := os.RemoveAll(filepath.Join(f.data, filepath.FromSlash(d))); err != nil {
@@ -114,6 +115,7 @@ func TestRotate40Days(t *testing.T) {
 
 // 不管今天是周几，40 天以后都是 7 份每日 + 4 份每周（逐天轮换，不是一次算出来的）
 func TestRotateWeeklyStableForEveryWeekday(t *testing.T) {
+	t.Parallel()
 	for shift := 0; shift < 7; shift++ {
 		t.Run(fmt.Sprintf("多走%d天", shift), func(t *testing.T) {
 			t.Parallel() // 七种起点各用自己的临时目录，互不相干，并着跑
@@ -136,6 +138,7 @@ func TestRotateWeeklyStableForEveryWeekday(t *testing.T) {
 }
 
 func TestRotateKeepsManual(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	now := at(20, 12, 0)
 	fabricate(t, dir, "手动-20260101-0000", ReasonManual, StatusOK, at(1, 0, 0).AddDate(0, -2, 0))
@@ -149,6 +152,7 @@ func TestRotateKeepsManual(t *testing.T) {
 }
 
 func TestRotatePreChange(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	now := at(31, 12, 0)
 	fabricate(t, dir, "改动前-重判-20261001-1000", ReasonPreChange, StatusOK, now.AddDate(0, 0, -31))
@@ -163,6 +167,7 @@ func TestRotatePreChange(t *testing.T) {
 
 // 只动带本程序清单的文件夹：别的一概不碰（里面的哨兵文件还在）
 func TestRotateIgnoresFoldersWithoutManifest(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	now := at(31, 12, 0)
 	// 两份很旧的好每天备份：最老的那份该被删（证明轮换真的跑了），最新的那份永远留着
@@ -194,6 +199,7 @@ func TestRotateIgnoresFoldersWithoutManifest(t *testing.T) {
 }
 
 func TestRotateIgnoresEmptyOrCorruptManifest(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	now := at(31, 12, 0)
 	for name, content := range map[string]string{
@@ -218,6 +224,7 @@ func TestRotateIgnoresEmptyOrCorruptManifest(t *testing.T) {
 
 // Bun 时代的清单（没有 program）、别的格式版本、别的程序：不认
 func TestRotateIgnoresForeignProgramAndFormat(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	now := at(31, 12, 0)
 	old := now.AddDate(0, 0, -100).Format(time.RFC3339)
@@ -239,6 +246,7 @@ func TestRotateIgnoresForeignProgramAndFormat(t *testing.T) {
 
 // 文件夹被拷贝、改过名：清单里的名字对不上，不认
 func TestRotateIgnoresRenamedFolder(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	now := at(31, 12, 0)
 	folder := fabricate(t, dir, "每天-20260101-0000", ReasonDaily, StatusOK, now.AddDate(0, 0, -100))
@@ -260,6 +268,7 @@ func TestRotateIgnoresRenamedFolder(t *testing.T) {
 
 // 备份目录里的联接：不认、不跟随，目标里的哨兵文件还在
 func TestRotateDoesNotFollowLinks(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	now := at(31, 12, 0)
 	outside := t.TempDir()
@@ -281,6 +290,7 @@ func TestRotateDoesNotFollowLinks(t *testing.T) {
 
 // 删一份备份时，里面如果有联接，只删联接本身
 func TestRemoveTreeDoesNotFollowLinks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	victim := filepath.Join(root, "要删的")
 	outside := filepath.Join(root, "外面")
@@ -300,6 +310,7 @@ func TestRemoveTreeDoesNotFollowLinks(t *testing.T) {
 
 // 时间比现在还晚的（时钟往回拨过）：一律不动
 func TestRotateFutureDatedKept(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	now := at(10, 12, 0)
 	fabricate(t, dir, "每天-20261201-0000", ReasonDaily, StatusOK, at(10, 12, 0).AddDate(0, 2, 0))
@@ -318,6 +329,7 @@ func TestRotateFutureDatedKept(t *testing.T) {
 
 // bad 和 .partial 不当作“留着的那份”：同一天里 bad 更新也不能把好的挤掉
 func TestRotateBadNotCountedAsKept(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	now := at(10, 12, 0)
 	fabricate(t, dir, "每天-20261010-0530", ReasonDaily, StatusOK, at(10, 5, 30))
@@ -348,6 +360,7 @@ func TestRotateBadNotCountedAsKept(t *testing.T) {
 
 // 最新的一份好的每天备份永远不删：关机很久再开机，旧备份全部“过期”时不能一份不剩
 func TestRotateKeepsNewestGood(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	fabricate(t, dir, "每天-20260101-0530", ReasonDaily, StatusOK, at(1, 5, 30).AddDate(0, -9, 0))
 	fabricate(t, dir, "每天-20260102-0530", ReasonDaily, StatusOK, at(2, 5, 30).AddDate(0, -9, 0))
@@ -362,6 +375,7 @@ func TestRotateKeepsNewestGood(t *testing.T) {
 
 // 新备份没成功时只清坏的和 .partial，不拿“过期”去删好的
 func TestRotateOnlyAfterSuccess(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.Media = MediaNone })
 	dir := f.dir()
 	old1 := fabricate(t, dir, "每天-20240101-0530", ReasonDaily, StatusOK, at(1, 5, 30).AddDate(-2, 0, 0))
@@ -390,6 +404,7 @@ func TestRotateOnlyAfterSuccess(t *testing.T) {
 }
 
 func TestRotateMissingDir(t *testing.T) {
+	t.Parallel()
 	res, err := Rotate(filepath.Join(t.TempDir(), "没有这个目录"), at(1, 0, 0), false, testSource)
 	if err != nil || len(res.Deleted) != 0 {
 		t.Fatalf("目录不存在什么都不做：%v %+v", err, res)
@@ -397,6 +412,7 @@ func TestRotateMissingDir(t *testing.T) {
 }
 
 func TestPlanRotationWhyIsFilled(t *testing.T) {
+	t.Parallel()
 	now := at(10, 12, 0)
 	es := []Entry{{Name: "a", Manifest: Manifest{Time: at(10, 5, 0), Reason: ReasonDaily, Status: StatusOK}}}
 	d := PlanRotation(now, es)
@@ -406,6 +422,7 @@ func TestPlanRotationWhyIsFilled(t *testing.T) {
 }
 
 func TestDayIndexAcrossDST(t *testing.T) {
+	t.Parallel()
 	loc, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		t.Skip("没有时区库")
@@ -425,6 +442,7 @@ func TestDayIndexAcrossDST(t *testing.T) {
 // 别的数据目录写进同一个备份目录的备份（临时数据目录的副本带着真实的 backup.dir 跑起来）：
 // 不轮换、不算“最近一份”、不当硬链接来源、总览里单独数
 func TestOtherDataDirBackupsAreNotOurs(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.Media = MediaNone })
 	dir := f.dir()
 	now := f.clock.Now()
@@ -452,6 +470,7 @@ func TestOtherDataDirBackupsAreNotOurs(t *testing.T) {
 
 // 没通过校验的只留最新一份：磁盘满、库打不开时每小时重试一次，不能堆出一排
 func TestRotateKeepsOnlyNewestBad(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	now := at(10, 12, 0)
 	fabricate(t, dir, "每天-20261010-0500", ReasonDaily, StatusBad, at(10, 5, 0))
@@ -469,6 +488,7 @@ func TestRotateKeepsOnlyNewestBad(t *testing.T) {
 
 // 没通过校验的这份只留清单：副本留着只会占地方，磁盘满时它自己就堵着下一次备份
 func TestRunBadKeepsOnlyManifest(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	f.holderSnapshot = func(ctx context.Context, db *sql.DB, dst string) error { return errors.New("模拟：取不到快照") }
 	res, err := f.run(ReasonDaily)

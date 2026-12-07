@@ -125,6 +125,36 @@ func (f *liveFake) subs() []api.LocalInputSubmission {
 	return append([]api.LocalInputSubmission(nil), f.got...)
 }
 
+func (f *liveFake) withdrewIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.withdrew...)
+}
+
+func (f *liveFake) stopSeqs() []uint64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]uint64(nil), f.stops...)
+}
+
+func (f *liveFake) droppedIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.dropped...)
+}
+
+func (f *liveFake) releasedIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.released...)
+}
+
+func (f *liveFake) setReleaseErr(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.releaseErr = err
+}
+
 // finish 让某一轮收尾（排空）。
 func (f *liveFake) finish(run string, v api.LocalRunSnapshot) {
 	v.RunID, v.Drained, v.State = run, true, "settled"
@@ -137,13 +167,13 @@ func newLiveRig(t *testing.T, f *liveFake) *wbRig {
 	t.Cleanup(cancel)
 	key := api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: "console:char00"}
 	a := &app{ctx: ctx, viewCtx: ctx, sel: key.Conversation, keys: map[string]api.ConversationKey{key.Conversation: key}, reader: f}
+	setFlatSurface(a)
 	a.msgs = []*msg{{id: "m1", who: "编造角色", isChar: true, actor: "char00", at: 1000, text: "第一句。", blocks: segview.TextBlocks("第一句。")}}
 	a.list = a.newList()
 	q := &uiQueue{}
 	a.postFn = q.post
-	tt := ui.NewTester(func(c *ui.Context) { a.workbenchChat(c) }, 900, 700)
+	tt := ui.NewTesterWith(func(c *ui.Context) { a.workbenchChat(c) }, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.SetScale(1.25)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	return &wbRig{a: a, q: q, tt: tt, key: key, p: a.composerOf(key.Conversation)}
 }
@@ -167,6 +197,7 @@ func composerRect(t *testing.T, r *wbRig) ui.Rect {
 }
 
 func TestSteerOnEnterWhileBusyKeepsLayoutAndFocus(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	st := r.beginT(t, f, "先写个排序")
@@ -218,6 +249,7 @@ func (r *wbRig) beginT(t *testing.T, f *liveFake, text string) *localRun {
 }
 
 func TestQueueOnAltEnterShowsRowAndWithdraws(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	st := r.beginT(t, f, "第一件事")
@@ -241,9 +273,9 @@ func TestQueueOnAltEnterShowsRowAndWithdraws(t *testing.T) {
 	if err := r.tt.Click("取消排队"); err != nil {
 		t.Fatal(err)
 	}
-	r.settleUntil(t, func() bool { return len(f.withdrew) == 1 && len(st.queued) == 0 })
-	if len(f.withdrew) != 1 || f.withdrew[0] != "in2" || len(st.queued) != 0 {
-		t.Fatalf("取消排队没生效：%v %+v", f.withdrew, st.queued)
+	r.settleUntil(t, func() bool { return len(f.withdrewIDs()) == 1 && len(st.queued) == 0 })
+	if w := f.withdrewIDs(); len(w) != 1 || w[0] != "in2" || len(st.queued) != 0 {
+		t.Fatalf("取消排队没生效：%v %+v", w, st.queued)
 	}
 	if r.tt.HasText("取消排队") || !st.busy {
 		t.Fatalf("取消后列表该空，这一轮照常：%v busy=%v", r.tt.Texts(), st.busy)
@@ -251,6 +283,7 @@ func TestQueueOnAltEnterShowsRowAndWithdraws(t *testing.T) {
 }
 
 func TestWithdrawTooLateIsSaidAndRowStays(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{withdrawErr: turn.ErrInputNotPending}
 	r := newLiveRig(t, f)
 	st := r.beginT(t, f, "第一件事")
@@ -272,6 +305,7 @@ func TestWithdrawTooLateIsSaidAndRowStays(t *testing.T) {
 }
 
 func TestQueuedRunStartsAfterCurrentEndsAndStopClearsQueue(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	st := r.beginT(t, f, "第一件事")
@@ -292,8 +326,8 @@ func TestQueuedRunStartsAfterCurrentEndsAndStopClearsQueue(t *testing.T) {
 	// 在第二轮里按停止：范围盖住第三句，列表清空
 	r.a.stopComposer(f, r.key)
 	r.settleUntil(t, func() bool { return f.stopCount() == 1 && len(st.queued) == 0 && st.stopped })
-	if len(f.stops) != 1 || f.stops[0] != 3 {
-		t.Fatalf("停止的序号范围不对：%v", f.stops)
+	if stops := f.stopSeqs(); len(stops) != 1 || stops[0] != 3 {
+		t.Fatalf("停止的序号范围不对：%v", stops)
 	}
 	if len(st.queued) != 0 || !st.stopped {
 		t.Fatalf("停下后排队的先不发：%+v", st)
@@ -309,6 +343,7 @@ func TestQueuedRunStartsAfterCurrentEndsAndStopClearsQueue(t *testing.T) {
 }
 
 func TestLiveSendIgnoredWhenNotRunningOrStopping(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	r.p.Main.Text = "闲着的时候"
@@ -329,6 +364,7 @@ func TestLiveSendIgnoredWhenNotRunningOrStopping(t *testing.T) {
 }
 
 func TestHeldInputsShownReleasedAndDropped(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{held: []api.HeldInput{
 		{Key: api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: "console:char00"}, InputID: "h1", Text: "第一句没处理的"},
 		{Key: api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: "console:char00"}, InputID: "h2", Text: "第二句没处理的"},
@@ -364,6 +400,7 @@ func TestHeldInputsShownReleasedAndDropped(t *testing.T) {
 }
 
 func TestHeldReleaseAttachesRunAndDiscardKeepsMessages(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	k := r.key
@@ -373,8 +410,8 @@ func TestHeldReleaseAttachesRunAndDiscardKeepsMessages(t *testing.T) {
 	n := len(r.a.msgs)
 	r.a.discardHeld(k, r.a.heldBy[k.Conversation][1])
 	r.settleUntil(t, func() bool { return len(r.a.heldBy[k.Conversation]) == 2 })
-	if len(f.dropped) != 1 || f.dropped[0] != "h2" || len(r.a.heldBy[k.Conversation]) != 2 {
-		t.Fatalf("放弃没生效：%v %+v", f.dropped, r.a.heldBy)
+	if dropped := f.droppedIDs(); len(dropped) != 1 || dropped[0] != "h2" || len(r.a.heldBy[k.Conversation]) != 2 {
+		t.Fatalf("放弃没生效：%v %+v", dropped, r.a.heldBy)
 	}
 	if len(r.a.msgs) != n {
 		t.Fatalf("放弃不能动聊天里的消息：%d → %d", n, len(r.a.msgs))
@@ -382,14 +419,14 @@ func TestHeldReleaseAttachesRunAndDiscardKeepsMessages(t *testing.T) {
 	r.a.releaseHeld(k, r.a.heldBy[k.Conversation][0])
 	r.settleUntil(t, func() bool { return len(r.a.heldBy[k.Conversation]) == 1 && r.a.localRun(k.Conversation).busy })
 	st := r.a.localRun(k.Conversation)
-	if len(f.released) != 1 || f.released[0] != "h1" || !st.busy || !strings.HasPrefix(st.runID, "rel") {
-		t.Fatalf("放行后应当跟上它那一轮：%v busy=%v run=%q", f.released, st.busy, st.runID)
+	if rel := f.releasedIDs(); len(rel) != 1 || rel[0] != "h1" || !st.busy || !strings.HasPrefix(st.runID, "rel") {
+		t.Fatalf("放行后应当跟上它那一轮：%v busy=%v run=%q", rel, st.busy, st.runID)
 	}
 	if len(r.a.heldBy[k.Conversation]) != 1 || r.a.heldBy[k.Conversation][0].InputID != "h3" {
 		t.Fatalf("放行的该从列表里去掉，别的不动：%+v", r.a.heldBy)
 	}
 	// 放行失败：写原因、这句话还在
-	f.releaseErr = errors.New("sqlite: database is locked (5) 内部细节")
+	f.setReleaseErr(errors.New("sqlite: database is locked (5) 内部细节"))
 	st.busy = false
 	r.a.releaseHeld(k, r.a.heldBy[k.Conversation][0])
 	r.settleUntil(t, func() bool { return st.err != "" })
@@ -399,6 +436,7 @@ func TestHeldReleaseAttachesRunAndDiscardKeepsMessages(t *testing.T) {
 }
 
 func TestBackgroundConversationShowsHeldCount(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	r.a.heldBy = map[string][]api.HeldInput{"console:other": {{InputID: "h1"}, {InputID: "h2"}}}
@@ -479,6 +517,7 @@ func TestUserFailExplainsKernelFault(t *testing.T) {
 }
 
 func TestRunErrorShownWithFoldedDetail(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	st := r.beginT(t, f, "你好")
@@ -507,6 +546,7 @@ func TestRunErrorShownWithFoldedDetail(t *testing.T) {
 }
 
 func TestSendingNewMessageClearsOldFailure(t *testing.T) {
+	t.Parallel()
 	f := &liveFake{}
 	r := newLiveRig(t, f)
 	st := r.a.localRun(r.key.Conversation)

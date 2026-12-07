@@ -11,6 +11,7 @@ func cardQuote(n int) Quoted {
 
 // 卡区超过最大高度后，新加的引用卡要滚进视野（主人 2026-11-09）；再引一次已有的那段，也回到那张卡。
 func TestComposerRevealsAddedQuoteCard(t *testing.T) {
+	t.Parallel()
 	r := newComposerRigSized(t, 640, 900)
 	visible := func(n int) {
 		t.Helper()
@@ -42,6 +43,7 @@ func TestComposerRevealsAddedQuoteCard(t *testing.T) {
 
 // 只在加卡那一下滚；之后用户自己往回翻，不能被拉回去。
 func TestComposerRevealOnlyOnce(t *testing.T) {
+	t.Parallel()
 	r := newComposerRigSized(t, 640, 900)
 	for n := 1; n <= 8; n++ {
 		r.p.AddQuote(cardQuote(n), false)

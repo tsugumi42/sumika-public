@@ -28,6 +28,7 @@ func advanceFrames(tt *ui.Tester, steps int, step time.Duration, bad string, t *
 
 // 换会话后第一页还没到：阈值内整行占着但不写字（也不写"0 条"），慢了写"取数据中…"
 func TestLoadHintSubtitleFirstPage(t *testing.T) {
+	t.Parallel()
 	a := &app{loading: true}
 	tt := subtitleTester(a)
 	advanceFrames(tt, 5, 50*time.Millisecond, "取数据中", t)
@@ -48,6 +49,7 @@ func TestLoadHintSubtitleFirstPage(t *testing.T) {
 
 // 往上翻一页：阈值内只写条数，慢了才在后面加"· 取数据中…"；快的整个过程字不变
 func TestLoadHintSubtitleOlderPage(t *testing.T) {
+	t.Parallel()
 	a := &app{firstDone: true, hasMore: true, msgs: []*msg{{}, {}, {}}}
 	tt := subtitleTester(a)
 	a.loading = true

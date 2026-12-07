@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
 
 	"sumika-native/internal/dbguard"
@@ -16,6 +17,10 @@ import (
 // createOpenDB 是新建角色库时护栏拿的可写连接。生产就是 openBaseDB；只有测试会换成会失败的版本，
 // 生产代码不读环境变量、不加开关。替换的测试不能 t.Parallel。
 var createOpenDB = openBaseDB
+
+func isDefaultCreateOpenDB() bool {
+	return createOpenDB != nil && reflect.ValueOf(createOpenDB).Pointer() == reflect.ValueOf(openBaseDB).Pointer()
+}
 
 // CreateIfEmpty 给一个“空”的角色记忆库建当前结构的空库：文件不存在、0 字节、或只有 sumika_schema。
 // 空不空由护栏判定（dbguard.Inspect 的 ActionCreate），这里不另写一套；已有用户表的库一律不碰、返回 created=false，
@@ -58,17 +63,33 @@ func CreateIfEmpty(ctx context.Context, data, file, snapshotDir, relName string)
 	if err != nil {
 		return failCreate(err)
 	}
+	unlock := lockMemoryTemplateBuild("memory")
+	fromTemplate := false
 	db, opened, err := dbguard.Open(ctx, file, tracks, dbguard.Options{
-		SnapshotDir: snapshotDir,
-		RelName:     relName,
+		SnapshotDir:   snapshotDir,
+		RelName:       relName,
+		TemplateReady: func() bool { return fromTemplate },
 		OpenDB: func(file string, fresh bool) (*sql.DB, error) {
 			if !fresh {
 				return nil, fmt.Errorf("%s：不是新建，不开可写连接", filepath.Base(file))
+			}
+			if createOpenDB == nil {
+				return nil, errors.New("createOpenDB 未设")
+			}
+			// 若测试替换了 createOpenDB 注入失败，则直接调用自定义注入不走模板标记。
+			if memoryTemplate("memory") != nil && isDefaultCreateOpenDB() {
+				d, usedTpl, e := openBaseDBWithTemplate(ctx, file, fresh)
+				fromTemplate = usedTpl
+				return d, e
 			}
 			return createOpenDB(ctx, file, fresh)
 		},
 	})
 	rep = opened
+	if err == nil && rep.Action == dbguard.ActionCreate && !fromTemplate && db != nil && isDefaultCreateOpenDB() {
+		saveMemoryTemplate(db, file, "memory")
+	}
+	unlock()
 	if db != nil {
 		db.Close()
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -26,11 +27,10 @@ const (
 	liveHandoffWait = 3 * time.Second // 这一步存库以后等真消息的时间，等不到就撤掉
 )
 
-var liveSeq uint64
+var liveSeq atomic.Uint64
 
 func liveID(prefix string) string {
-	liveSeq++
-	return prefix + strconv.FormatUint(liveSeq, 10)
+	return prefix + strconv.FormatUint(liveSeq.Add(1), 10)
 }
 
 // addPending 点发送时调：列表末尾当场多一行，滚到底。返回这一行，拒收时用它撤掉。

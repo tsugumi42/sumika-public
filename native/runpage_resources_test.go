@@ -39,6 +39,7 @@ func demoResources() ctlproto.ResourcesReport {
 }
 
 func TestRunResourcesShowsEverything(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{res: demoResources()}
 	h := newRunHarness(t, f, f, runTabResources, 2048, 1030)
 	h.need("进程", "主程序测试.exe", "模型测试.exe", "服务测试.exe · 编造服务", "孙进程测试.exe", "主程序", "本地模型", "MCP 服务", "未登记的子进程",
@@ -53,6 +54,7 @@ func TestRunResourcesShowsEverything(t *testing.T) {
 
 // 显存取不到：整列写"不可用"和原因，行里不写 0；原因写在表下面一行
 func TestRunResourcesGPUUnavailable(t *testing.T) {
+	t.Parallel()
 	rep := demoResources()
 	rep.GPU = ctlproto.GPUStatus{Reason: "编造：计数器被禁用"}
 	for i := range rep.Processes {
@@ -65,6 +67,7 @@ func TestRunResourcesGPUUnavailable(t *testing.T) {
 
 // 性能计数器还在准备：两列写"—"，没有"不可用"，也没有原因那一行
 func TestRunResourcesGPUPending(t *testing.T) {
+	t.Parallel()
 	rep := demoResources()
 	rep.GPU = ctlproto.GPUStatus{Pending: true}
 	for i := range rep.Processes {
@@ -77,6 +80,7 @@ func TestRunResourcesGPUPending(t *testing.T) {
 
 // 内存口径退回工作集：列名跟着换，不静默换口径
 func TestRunResourcesWorkingSetColumnTitle(t *testing.T) {
+	t.Parallel()
 	rep := demoResources()
 	f := &fakeStats{res: rep}
 	h := newRunHarness(t, f, f, runTabResources, 2048, 1030)
@@ -89,6 +93,7 @@ func TestRunResourcesWorkingSetColumnTitle(t *testing.T) {
 }
 
 func TestRunResourcesLoadingErrorStaleAndUnavailable(t *testing.T) {
+	t.Parallel()
 	// 加载中：只有骨架
 	gate := make(chan struct{})
 	f := &fakeStats{res: demoResources(), gate: gate}
@@ -102,7 +107,7 @@ func TestRunResourcesLoadingErrorStaleAndUnavailable(t *testing.T) {
 	if tt.HasText("进程") {
 		t.Fatalf("加载中不该有表：%v", tt.Texts())
 	}
-	close(gate)
+	f.releaseGate()
 	settleMem(q)
 	tt.Frame()
 	if !tt.HasText("主程序测试.exe") {
@@ -139,11 +144,10 @@ func TestRunResourcesLoadingErrorStaleAndUnavailable(t *testing.T) {
 
 // 到点自己采；选"暂停"不起定时器；离开标签停采样并让读服务丢前值。
 func TestRunResourcesIntervalPauseAndLeave(t *testing.T) {
-	old := runResIntervals
-	runResIntervals = [4]time.Duration{150 * time.Millisecond, 150 * time.Millisecond, 150 * time.Millisecond, 0}
-	t.Cleanup(func() { runResIntervals = old })
+	t.Parallel()
+	iv := [4]time.Duration{150 * time.Millisecond, 150 * time.Millisecond, 150 * time.Millisecond, 0}
 	f := &fakeStats{res: demoResources()}
-	h := newRunHarness(t, f, f, runTabResources, 1100, 800)
+	h := newRunHarnessWith(t, f, f, runTabResources, 1100, 800, func(a *app) { a.run.resIntervals = &iv })
 	deadline := time.Now().Add(3 * time.Second)
 	for f.resCount() < 3 && time.Now().Before(deadline) {
 		h.q.drain() // 定时器一直在发活，不能用 settleMem 等"静下来"
@@ -208,6 +212,7 @@ func TestRunResourcesIntervalPauseAndLeave(t *testing.T) {
 
 // 验收⑤：没有订阅者时协程数不涨；资源标签在前台才有定时器，离开、切走页面、窗口隐藏都回到原值
 func TestRunResourcesNoGoroutinesWhenAway(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{res: demoResources()}
 	a, q := runApp(t, f, f)
 	a.run.tab = runTabStatus
@@ -228,9 +233,7 @@ func TestRunResourcesNoGoroutinesWhenAway(t *testing.T) {
 	if a.run.cancel == nil || f.resCount() == 0 {
 		t.Fatal("资源标签在前台要有订阅、要采一次")
 	}
-	if n := tickersOf(a); n <= base {
-		t.Fatalf("订阅期间应该多出定时器协程：%d -> %d", base, n)
-	}
+	waitTickersAbove(t, a, base)
 	a.rail = 0
 	tt.Frame()
 	settleMem(q)
@@ -251,6 +254,7 @@ func TestRunResourcesNoGoroutinesWhenAway(t *testing.T) {
 
 // 暂停时订阅在、定时器不在：协程数不涨。
 func TestRunResourcesPausedHasNoTicker(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{res: demoResources()}
 	a, q := runApp(t, f, f)
 	a.run.tab = runTabStatus
@@ -270,6 +274,7 @@ func TestRunResourcesPausedHasNoTicker(t *testing.T) {
 
 // 三个宽度都放得下。
 func TestRunResourcesThreeWidths(t *testing.T) {
+	t.Parallel()
 	for _, w := range []int{480, 1100, 2048} {
 		f := &fakeStats{res: demoResources()}
 		h := newRunHarness(t, f, f, runTabResources, w, 900)
@@ -279,6 +284,7 @@ func TestRunResourcesThreeWidths(t *testing.T) {
 
 // 用本进程真的采一遍再画：页面上能看到主程序，队列表带着真注册表里的行。
 func TestRunResourcesWithRealSampler(t *testing.T) {
+	t.Parallel()
 	reg := &runmetrics.Registry{}
 	reg.Register(runmetrics.KeyModelSlots, 0, func() (runmetrics.Reading, error) {
 		return runmetrics.Reading{Running: runmetrics.I(1), Capacity: runmetrics.I(4), Backlog: runmetrics.I(0)}, nil
@@ -333,6 +339,7 @@ func TestResourceFormatters(t *testing.T) {
 // 回归：换采样间隔只重起定时器，不能让采样器丢前值（否则紧接着一个周期 CPU / GPU 列显示"—"）。
 // 只有真正离开资源标签才丢，所以整段下来读服务只被告知一次。
 func TestRunResourcesIntervalChangeKeepsSamplerState(t *testing.T) {
+	t.Parallel()
 	f := &fakeStats{res: demoResources()}
 	h := newRunHarness(t, f, f, runTabResources, 1100, 800)
 	h.click("5 秒")

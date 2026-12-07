@@ -15,6 +15,7 @@ import (
 // ADR-287：一轮里两段回复之间的过程折进一个能展开的气泡。
 
 func TestSummarize(t *testing.T) {
+	t.Parallel()
 	pending := func(kind StepKind, target string) *Step {
 		return &Step{ID: target, Kind: kind, State: StepRunning, Target: target, Approval: &Approval{State: ApprovalPending, Remaining: 90 * time.Second}}
 	}
@@ -51,6 +52,7 @@ func procMsg(id string, sec int, steps ...*Step) *Msg {
 
 // 收起时只有摘要一行：看不到里面各段的字，宽度按摘要收窄，私聊里是一行胶囊（圆角 = 半高）。
 func TestProcessBubbleCollapsed(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	open := map[string]*bool{}
 	h := Host{T: tk, Column: 720, NoEnter: true, StepOpen: func(id string) *bool {
@@ -93,6 +95,7 @@ func TestProcessBubbleCollapsed(t *testing.T) {
 
 // 有等批准的步骤时自动展开、点了也不收；剩余时间在摘要行右边。
 func TestProcessBubblePendingOpen(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	open := map[string]*bool{}
 	h := Host{T: tk, Column: 720, NoEnter: true, StepOpen: func(id string) *bool {
@@ -135,6 +138,7 @@ func TestProcessBubblePendingOpen(t *testing.T) {
 // "进行中展开过程"开着时（ADR-288）：进行中整段展开（想、读、命令都看得到），做完自动收成一行；
 // 进行中手动收起的，做完以后也不会自己再展开（旧写法用同一个开关翻转，做完会弹开）。
 func TestProcessBubbleLiveOpen(t *testing.T) {
+	t.Parallel()
 	newHost := func(live bool) Host {
 		open := map[string]*bool{}
 		return Host{T: Derive(DefaultSettings()), Column: 720, NoEnter: true, LiveOpen: live, StepOpen: func(id string) *bool {
@@ -207,6 +211,7 @@ func TestProcessBubbleLiveOpen(t *testing.T) {
 
 // 群聊：过程气泡就是她的一个气泡——名字在它顶上（后面的气泡不再写）、和后面的气泡相贴（左下、左上都是 6）、组内间距、头像在组末。
 func TestProcessBubbleInGroup(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 720, NoEnter: true, Group: true}
 	p := procMsg("p", 0, &Step{ID: "r", Kind: StepRead, State: StepDone, Target: "a.md"})
@@ -233,6 +238,7 @@ func TestProcessBubbleInGroup(t *testing.T) {
 // 展开后里面的凹块（命令、输出、审批）离气泡左右边都是 pv、圆角同心；三档外观。
 // 只有一步在等批准时审批不再是凹块（压成一张卡，按钮直接在气泡上）：它只查左右离气泡 pv，不查圆角；多步时的审批块还是凹块，圆角照旧同心。
 func TestProcessBubbleInnerGeometry(t *testing.T) {
+	t.Parallel()
 	for _, s := range []Settings{DefaultSettings(), {Text: TextMin, Radius: RadiusMin, Density: DensityMin}, {Text: TextMax, Radius: RadiusMax, Density: DensityMax}} {
 		tk := Derive(s)
 		h := Host{T: tk, Column: 720, NoEnter: true}
@@ -274,6 +280,7 @@ var _ = ui.Rect{}
 
 // 展开着进行中：摘要行写"进行中"、不转圈（下面那一行在转），收起时照旧写在干什么、转圈。
 func TestProcessBubbleOpenRunningSummary(t *testing.T) {
+	t.Parallel()
 	newHost := func(live bool) Host {
 		return Host{T: Derive(DefaultSettings()), Column: 720, NoEnter: true, LiveOpen: live, StepOpen: func(string) *bool { return new(bool) }}
 	}
@@ -306,6 +313,7 @@ func subtreeHas(n *node, s string) bool {
 // 宽度按内容（主人 2026-11-07："平时不需要这么宽，只在需要的时候实时根据内容变宽"）：
 // 展开后短内容比过程最大宽窄；长输出撑到最大宽为止、再长折行；进行中只变宽不变窄，做完重新按内容。
 func TestProcessBubbleWidthFollowsContent(t *testing.T) {
+	t.Parallel()
 	open := map[string]*bool{}
 	h := Host{T: Derive(DefaultSettings()), Column: 720, NoEnter: true, LiveOpen: true, StepOpen: func(id string) *bool {
 		if open[id] == nil {
@@ -339,6 +347,7 @@ func TestProcessBubbleWidthFollowsContent(t *testing.T) {
 
 // 失败角标只挂一个（主人 2026-11-07）：收起时挂在摘要行，展开后只挂在失败的那一行。
 func TestProcessBubbleOneFailBadge(t *testing.T) {
+	t.Parallel()
 	open := map[string]*bool{}
 	h := Host{T: Derive(DefaultSettings()), Column: 720, NoEnter: true, StepOpen: func(id string) *bool {
 		if open[id] == nil {
@@ -378,6 +387,7 @@ func TestProcessBubbleOneFailBadge(t *testing.T) {
 
 // 一轮只有一段时，点一次摘要就看到内容，里面不再有第二层折叠（主人 2026-11-09：“得展开两次”）。
 func TestProcessBubbleSoleSegmentOpensDirectly(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	think := &Step{ID: "t", Kind: StepThink, State: StepDone, Seconds: 3, Thought: "编造的思考正文"}
 	for _, tc := range []struct {
@@ -435,6 +445,7 @@ func hasSub(list []string, part string) bool {
 
 // 摘要行铺满气泡：悬停底和点击区到气泡边，气泡大小不变（主人 2026-11-09）。
 func TestProcessSummaryFillsBubble(t *testing.T) {
+	t.Parallel()
 	uitest.RequireWindowsFontMetrics(t, "过程气泡的高度")
 	tk := Derive(DefaultSettings())
 	step := &Step{ID: "r", Kind: StepRead, State: StepDone, Target: "编造.txt"}
@@ -463,6 +474,7 @@ func TestProcessSummaryFillsBubble(t *testing.T) {
 
 // 工具调用写清是哪个工具，不冒充读文件；有返回内容才能展开，展开看得到内容（主人 2026-11-09）。
 func TestToolStepNamesTheTool(t *testing.T) {
+	t.Parallel()
 	one := &Step{ID: "u", Kind: StepTool, Tool: "todo_write", State: StepDone, Target: "编造的待办", Output: "编造的返回内容"}
 	if got := Summarize([]*Step{one}).Text; got != "调用了 todo_write" {
 		t.Fatalf("一个工具要写名字：%q", got)

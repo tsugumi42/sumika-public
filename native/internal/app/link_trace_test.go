@@ -58,7 +58,7 @@ func keysOf(t *testing.T, line string) []string {
 // 一条消息走完取数、发送：取数一行、发送一行，字段和顺序照 9.7 的例子（t、plugin、gen、event 在前，后面按 site、route、url、ms、result 排）
 func TestLinkTraceFetchAndSendRows(t *testing.T) {
 	t.Parallel()
-	e, a, wire, _ := newExpandHost(t, "off", nil, "    doneEmoji: \"124\"\n")
+	e, a, wire, _ := newExpandHostTrace(t, "off", nil, true, "    doneEmoji: \"124\"\n")
 	conn := startSend(t, e, a)
 	e.peer.send(t, conn, expandFrame(e, "961", testOwner, "https://x.com/paper/status/73001"))
 	waitTrail(t, wire, "贴 76", "撤 76", "贴 124")
@@ -101,7 +101,7 @@ func TestLinkTraceFetchAndSendRows(t *testing.T) {
 // 放回旧代码就红：表情序列停在“贴 76”。删掉链接关联表来让记关联失败（只在这个测试的临时库里）
 func TestLinkAssociateFailureStillConcludes(t *testing.T) {
 	t.Parallel()
-	e, a, wire, _ := newExpandHost(t, "off", nil)
+	e, a, wire, _ := newExpandHostTrace(t, "off", nil, true)
 	st, err := a.set.For("qq")
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +121,7 @@ func TestLinkAssociateFailureStillConcludes(t *testing.T) {
 // 发送条件不齐（qq.goSend 没开）：没发，日志记 skip（note 写原因），不当发送失败
 func TestLinkTraceBlockedWhenSendNotReady(t *testing.T) {
 	t.Parallel()
-	e, a, _, _ := newExpandHostSend(t, "off", nil, false)
+	e, a, _, _ := newExpandHostTrace(t, "off", nil, false)
 	conn := startSend(t, e, a)
 	e.peer.send(t, conn, expandFrame(e, "963", testOwner, "https://x.com/paper/status/73003"))
 	waitFor(t, "发送条件不齐那一行", func() bool {

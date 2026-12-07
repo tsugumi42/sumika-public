@@ -11,6 +11,7 @@ import (
 )
 
 func TestHighlightRangeInPrefersOffsetsThenFirstMatch(t *testing.T) {
+	t.Parallel()
 	const orig = "第一句在这。第二句在那。第二句在那。"
 	hl := &Highlight{Text: "第二句在那", Original: orig, Start: 12, End: 17}
 	if lo, hi, ok := hl.rangeIn(orig, true); !ok || lo != 12 || hi != 17 {
@@ -31,6 +32,7 @@ func TestHighlightRangeInPrefersOffsetsThenFirstMatch(t *testing.T) {
 }
 
 func TestMarkRunsSplitsAtRuneOffsetsAndKeepsFacesWhole(t *testing.T) {
+	t.Parallel()
 	runs := []segview.Run{{Text: "你好世界", Bold: false}, {Text: "[微笑]", Face: &segview.FaceRef{ID: "14", Kind: "face"}}, {Text: "再见"}}
 	got := markRuns(runs, 1, 3)
 	var texts []string
@@ -92,6 +94,7 @@ func samplePartsMsg() []Part {
 }
 
 func TestPartsBubbleDrawsBlocksInOrder(t *testing.T) {
+	t.Parallel()
 	r := newPartsRig(t, samplePartsMsg())
 	order := []string{"第二句在那", "这句是什么意思", "截图.png", "第三句收尾", "这句我懂了", "笔记.txt", "另外今晚吃什么"}
 	lastY := float32(-1)
@@ -121,6 +124,7 @@ func TestPartsBubbleDrawsBlocksInOrder(t *testing.T) {
 }
 
 func TestPartsBubbleClickQuoteReportsTheSnippet(t *testing.T) {
+	t.Parallel()
 	r := newPartsRig(t, samplePartsMsg())
 	rect, ok := r.tt.Find("引用 编造角色：点一下回到原消息")
 	if !ok || rect.W < 24 || rect.H < 24 {
@@ -135,6 +139,7 @@ func TestPartsBubbleClickQuoteReportsTheSnippet(t *testing.T) {
 }
 
 func TestPartsBubbleGoneQuoteKeepsOnlyReplyText(t *testing.T) {
+	t.Parallel()
 	r := newPartsRig(t, []Part{{Quote: &PartQuote{Target: "t1", Gone: true}, Text: "我当时说的是这个"}})
 	if !r.tt.HasText("我当时说的是这个") || !r.tt.HasText("引用的消息已经看不到了") {
 		t.Fatalf("看不到的引用只留回复文字和一句说明：%v", r.tt.Texts())
@@ -145,6 +150,7 @@ func TestPartsBubbleGoneQuoteKeepsOnlyReplyText(t *testing.T) {
 }
 
 func TestPartsBubbleLongSnippetAndAttachmentsStayInsideTheBubble(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("很长很长的被引片段没有空格", 60) + strings.Repeat("b", 400)
 	r := newPartsRig(t, []Part{{
 		Quote: &PartQuote{Target: "t", Name: "名字特别特别特别特别特别特别特别特别长的人", Snippet: long},
@@ -168,6 +174,7 @@ func diffPixels(a, b *image.RGBA) int {
 }
 
 func TestHighlightColorsTheQuotedRangeThenFades(t *testing.T) {
+	t.Parallel()
 	const text = "第一句在这。第二句在那。第三句收尾。"
 	hl := &Highlight{}
 	host := Host{T: Derive(DefaultSettings()), Column: 600, NoEnter: true, SelfChar: CharColors[0], Highlight: hl}

@@ -12,6 +12,7 @@ import (
 // 角色的记忆库被较新的 Sumika 升级过（sumika_schema 的 min_reader 比程序认识的新）：
 // App 整个不启动，错误说清是记忆库、被较新的 Sumika 升级过（和“文件在却打不开”同一个规则）。
 func TestMemoryDBTooNewStopsOpen(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	file := filepath.Join(e.data, "go", "characters", testChar, "memory.db")
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {

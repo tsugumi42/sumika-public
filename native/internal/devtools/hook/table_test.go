@@ -7,6 +7,7 @@ import (
 )
 
 func TestGlobMatch(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		pat, name string
 		want      bool
@@ -51,6 +52,7 @@ func names(sel []Selected) []string {
 }
 
 func TestSelectTable(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		files []string
@@ -94,6 +96,7 @@ func TestSelectTable(t *testing.T) {
 }
 
 func TestSelectHandsOverOnlyMatchingFiles(t *testing.T) {
+	t.Parallel()
 	staged := []string{"docs/a.md", "native/a.go", "native/internal/x/b.go", "native/go.mod", "server/c.go"}
 	byName := map[string][]string{}
 	for _, s := range Select(Items, staged) {
@@ -111,6 +114,7 @@ func TestSelectHandsOverOnlyMatchingFiles(t *testing.T) {
 }
 
 func TestTableHasNoFrozenServerItems(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	for _, it := range Items {
 		if strings.Contains(it.Name, "Server") {
@@ -127,6 +131,7 @@ func TestTableHasNoFrozenServerItems(t *testing.T) {
 }
 
 func TestGoPackages(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		files []string
 		want  []string

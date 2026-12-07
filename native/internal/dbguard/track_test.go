@@ -9,6 +9,7 @@ import (
 )
 
 func TestLatestAndMinReader(t *testing.T) {
+	t.Parallel()
 	tr := mapTrack("chat", 2, map[int64]string{
 		1: "old without marker\nCREATE TABLE a (id INTEGER);\n",
 		2: "old without marker\nCREATE TABLE b (id INTEGER);\n",
@@ -47,6 +48,7 @@ func TestLatestAndMinReader(t *testing.T) {
 }
 
 func TestFixedVersionTrack(t *testing.T) {
+	t.Parallel()
 	tr := Track{Name: "memory-index", Version: Floors["memory-index"]}
 	latest, err := tr.Latest()
 	if err != nil {
@@ -65,6 +67,7 @@ func TestFixedVersionTrack(t *testing.T) {
 }
 
 func TestMalformedMigrationName(t *testing.T) {
+	t.Parallel()
 	tr := Track{Name: "bad", FS: fstest.MapFS{
 		"README.md":      {Data: []byte("ignored")},
 		"not_number.sql": {Data: []byte(markerCompatible)},
@@ -84,6 +87,7 @@ func TestMalformedMigrationName(t *testing.T) {
 // 现存的五个 store 迁移目录加 memory 的迁移目录，按 Floors 登记的起点号看，必须零违规。
 // events 是冻结的 Bun 线，不进 Floors，测试里固定 6。
 func TestCheckExistingMigrations(t *testing.T) {
+	t.Parallel()
 	dirs := map[string]struct {
 		dir   string
 		table string
@@ -140,6 +144,7 @@ func TestCheckExistingMigrations(t *testing.T) {
 // goose v3.29.0 的注解认法：-- 开头且含 +goose，去掉 -- 和 +goose 后 TrimSpace、EqualFold。
 // 这几种 Down 写法都要报违规，Up 和其他注解不报。
 func TestCheckDownAnnotationVariants(t *testing.T) {
+	t.Parallel()
 	downs := []string{
 		"--+goose down",
 		"--   +goose   Down",
@@ -172,6 +177,7 @@ func TestCheckDownAnnotationVariants(t *testing.T) {
 }
 
 func TestCheckViolations(t *testing.T) {
+	t.Parallel()
 	tr := Track{Name: "chat", Floor: 2, FS: fstest.MapFS{
 		"0001_old.sql":          {Data: []byte("old\nCREATE TABLE a (id INTEGER);\n")},
 		"0002_old.sql":          {Data: []byte("old\nCREATE TABLE b (id INTEGER);\n")},

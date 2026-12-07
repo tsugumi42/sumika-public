@@ -10,6 +10,7 @@ import (
 )
 
 func TestCardCoverDownload(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	content := png("编的封面")
 	e.serve("/cover", 200, content)

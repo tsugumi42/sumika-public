@@ -75,6 +75,7 @@ func quoteWorkbench(t *testing.T, thumbState int) (*app, *ui.Tester) {
 
 // 新界面里被引消息的缩略图走消息的图片加载链路画出来；取不到时退回文字。
 func TestWorkbenchQuoteThumbnail(t *testing.T) {
+	t.Parallel()
 	_, tt := quoteWorkbench(t, imgOK)
 	r, ok := tt.Find("引用的图片")
 	if !ok {

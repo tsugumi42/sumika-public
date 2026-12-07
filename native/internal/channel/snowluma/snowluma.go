@@ -36,11 +36,13 @@ type Adapter struct {
 	started chan struct{}
 	once    sync.Once
 
-	// 发送：当前这条连接，和按 echo 等回包的调用。mu 保护 live、pend、seq、late、lateHook
-	mu   sync.Mutex
-	live *live
-	pend map[string]chan callResult
-	seq  uint64
+	// 发送：当前这条连接，和按 echo 等回包的调用。mu 保护 live、pend、seq、late、lateHook、writing、writeIdle
+	mu        sync.Mutex
+	live      *live
+	pend      map[string]chan callResult
+	seq       uint64
+	writing   int
+	writeIdle chan struct{}
 	// late 是等回包超时、已按结果未知交出回执的发送（late.go）：回包晚到时认得出是哪一段，不当“对不上的回包”丢掉
 	late map[string]lateCall
 	// canceled 是调用方提前取消等待（如回声先到）的发送 echo（短 TTL）：随后到达的正常 OK 回包静默忽略，不再刷 WARN

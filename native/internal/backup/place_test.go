@@ -13,6 +13,7 @@ import (
 
 // 数据目录在“临时目录”里：备份放旁边，不用配置里的 backup.dir，记一条 Warn（只一条）；不在里面就用配置的
 func TestDirOverriddenWhenDataUnderTempRoot(t *testing.T) {
+	t.Parallel()
 	p, base := newPaths(t)
 	configured := filepath.Join(t.TempDir(), "主人真实的备份")
 	var warns []string
@@ -43,6 +44,7 @@ func TestDirOverriddenWhenDataUnderTempRoot(t *testing.T) {
 
 // .usage.json 带 source：别的数据目录写的占用，这边总览不认，按清单估算
 func TestUsageFileCarriesSource(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	f.mustRun(ReasonManual)
 	u, ok := readUsage(f.dir(), testSource)
@@ -63,6 +65,7 @@ func TestUsageFileCarriesSource(t *testing.T) {
 
 // 占用只数带清单的备份文件夹和 .usage.json：备份目录里别的东西（主人放的、别的程序的）不算，也不走一遍
 func TestUsageOnlyCountsBackupFolders(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.Media = MediaNone })
 	f.mustRun(ReasonManual)
 	before := Usage(f.dir())
@@ -75,6 +78,7 @@ func TestUsageOnlyCountsBackupFolders(t *testing.T) {
 
 // 副本里的库 integrity_check 不过（打得开、但结构有毛病）：这份记 bad 点名库（改坏 rep.OK() 的判断要红）
 func TestRunDBIntegrityFailureMakesBackupBad(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	real := f.svc.inspect
 	f.svc.inspect = func(ctx context.Context, file string) (sqlitesnap.Report, error) {
@@ -98,6 +102,7 @@ func TestRunDBIntegrityFailureMakesBackupBad(t *testing.T) {
 
 // 改名失败后退避、清掉等已经在 robust_test 里；这里补：一份备份没做完的 Running 状态带开始时间
 func TestStatusRunningSince(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	started := make(chan struct{})
 	release := make(chan struct{})

@@ -10,6 +10,7 @@ import (
 // MenuMorph（主人 2026-11-15：菜单展开收缩做成 morph）：面板从贴着按钮的那条边展开、关掉时缩回那条边。
 // 朝下弹出（顶边贴按钮）和朝上弹出（窗口下面放不下，底边贴按钮）都要对；减少动态效果时直接到位。
 func TestMenuMorphUnfoldsFromTrigger(t *testing.T) {
+	t.Parallel()
 	ink := ui.RGB(90, 90, 90)
 	for _, up := range []bool{false, true} {
 		for _, reduce := range []bool{false, true} {

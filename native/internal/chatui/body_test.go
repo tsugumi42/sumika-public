@@ -8,6 +8,7 @@ import (
 func bodySource(s string, streaming bool) string { return hardBreaks(stripThink(s, streaming)) }
 
 func TestStripThink(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in        string
 		streaming bool
@@ -31,6 +32,7 @@ func TestStripThink(t *testing.T) {
 }
 
 func TestHardBreaks(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ in, want string }{
 		{"第一行\n第二行", "第一行  \n第二行"},
 		{"一段\n\n二段", "一段  \n\n二段"},
@@ -48,6 +50,7 @@ func TestHardBreaks(t *testing.T) {
 
 // 前缀稳定：逐字往后送，每一步显示的文字都是下一步（和最后完成时）的前缀——否则 mygo 会把它当成改写，整段一下子出完。
 func TestBodySourcePrefixStable(t *testing.T) {
+	t.Parallel()
 	for _, full := range []string{
 		"<think>先想一下\n她说了什么</think>\n好呀，\n我们接着聊。\n\n```go\nx := 1\n```\n完了 < 吗",
 		"第一行\n第二行<think>中间想想</think>\n第三行\n- 列表\n- 第二项",

@@ -7,6 +7,7 @@ import (
 
 // 带全部媒体时，预计大小要扣掉能从上一份好备份硬链接复用的部分：不扣的话第二天起每天都按全量算 2 倍，天天误报空间不够
 func TestEstimateDeductsLinkableMedia(t *testing.T) {
+	t.Parallel()
 	h1 := strings.Repeat("a", 64)
 	h2 := strings.Repeat("b", 64)
 	items := []item{
@@ -34,6 +35,7 @@ func TestEstimateDeductsLinkableMedia(t *testing.T) {
 
 // 带全部媒体的第二份备份：空间检查按“新占的”算，不被已经共用的媒体拦下
 func TestAllMediaSecondRunIsNotBlockedBySharedMedia(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.MinFreeBytes = 1 })
 	big := strings.Repeat("m", 300_000)
 	write(t, f.p.GoMediaDir()+"/qq/aa/"+hSticker, big)

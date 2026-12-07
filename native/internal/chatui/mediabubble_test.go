@@ -65,6 +65,7 @@ func mustFind(t *testing.T, tt *ui.Tester, label string) ui.Rect {
 
 // 只有图片：图的矩形就是气泡的矩形，时间牌子在图右下角范围里；横图、竖图、超长图都一样。
 func TestImageOnlyFillsBubble(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		w, h int
@@ -102,6 +103,7 @@ func TestImageOnlyFillsBubble(t *testing.T) {
 
 // 加载前后气泡尺寸不变。
 func TestImageBubbleSizeStableWhileLoading(t *testing.T) {
+	t.Parallel()
 	for _, withText := range []string{"", "一句配文"} {
 		var rects []ui.Rect
 		for _, res := range []MediaResult{{State: MediaLoading}, mbReady, {State: MediaFailed}} {
@@ -118,6 +120,7 @@ func TestImageBubbleSizeStableWhileLoading(t *testing.T) {
 
 // 图 + 配文：图贴着气泡的上边和左右边，下边是直的、接着文字区；时间在文字行尾（图下面，不叠在图上）。
 func TestImageWithCaption(t *testing.T) {
+	t.Parallel()
 	h := mbHost(mbReady)
 	m := imgMsg("c", false, "一句配文", imgSeg(0, 640, 480))
 	tt := mbRender(t, h, m)
@@ -149,6 +152,7 @@ func TestImageWithCaption(t *testing.T) {
 
 // 群聊带名字：名字在气泡头部，图接在名字下面铺满宽度，上边是直的。
 func TestImageWithGroupName(t *testing.T) {
+	t.Parallel()
 	h := mbHost(mbReady)
 	h.Group = true
 	m := imgMsg("g", false, "", imgSeg(0, 640, 480))
@@ -174,6 +178,7 @@ func TestImageWithGroupName(t *testing.T) {
 
 // 多张图：格子都在气泡里、互相只隔细缝、外框贴满气泡；张数越多越高。
 func TestImageAlbum(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int{2, 3, 4, 5, 7} {
 		var segs []segview.Segment
 		for i := 0; i < n; i++ {
@@ -195,6 +200,7 @@ func TestImageAlbum(t *testing.T) {
 
 // 贴纸：没有气泡底，贴纸本身画出来，时间牌子叠在贴纸右下。
 func TestStickerHasNoBubble(t *testing.T) {
+	t.Parallel()
 	h := mbHost(mbReady)
 	s := imgSeg(0, 200, 200)
 	s.Kind, s.Sticker = "emoji", true

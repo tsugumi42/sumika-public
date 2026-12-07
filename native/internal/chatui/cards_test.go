@@ -23,6 +23,7 @@ func cardTester(h Host, st *Step, open map[string]*bool) *ui.Tester {
 
 // 命令卡各状态：运行中展开、只看最后 6 行、转圈；完成收起、只剩用时；失败展开、角标 + 退出码；停下是停止图标；点头部翻转展开。
 func TestCommandCard(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 600}
 	st := &Step{ID: "c", Kind: StepCommand, State: StepRunning, Target: "go test ./...", Output: manyLines(10), Seconds: 3}
@@ -70,6 +71,7 @@ func TestCommandCard(t *testing.T) {
 
 // 改文件卡：头部 +A −B；完成收起；等批准时头部"想改"、diff 展开。
 func TestEditCard(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 600}
 	st := &Step{ID: "e", Kind: StepEdit, State: StepDone, Target: "notes/a.md", Added: 3, Removed: 1, Diff: "@@ -1 +1 @@\n-旧的一行\n+新的一行\n"}
@@ -107,6 +109,7 @@ func TestEditCard(t *testing.T) {
 
 // diff 行上的字压在同色叠底上也要过 4.5（浅深、有无壁纸）。
 func TestDiffContrast(t *testing.T) {
+	t.Parallel()
 	for _, dark := range []bool{false, true} {
 		for _, wall := range []bool{false, true} {
 			s := DefaultSettings()
@@ -143,6 +146,7 @@ func approvalTester(h *Host, st *Step) *ui.Tester {
 
 // 审批键盘：焦点在块上 Enter 允许、Esc 拒绝；出现后 500ms 内 Enter 不算；焦点不在块里不算；焦点在"拒绝"上 Enter 按拒绝。
 func TestApprovalKeyboard(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	var got []string
 	h := Host{T: tk, Column: 600, SelfChar: CharColors[0],
@@ -216,6 +220,7 @@ func TestApprovalKeyboard(t *testing.T) {
 
 // 审批结果：决定后按钮没有了，行尾一个小图标加两三个字；提交中按钮禁用、不再触发。
 func TestApprovalStates(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	fired := 0
 	h := Host{T: tk, Column: 600, SelfChar: CharColors[0], OnApprove: func(string, ApprovalScope) { fired++ }, OnDeny: func(string, string) { fired++ }}
@@ -237,6 +242,7 @@ func TestApprovalStates(t *testing.T) {
 
 // 设置"等宽字连字"：开着（默认）不设特性，关了以后命令、diff 关掉连字；命令输出不管设置一律不连写。
 func TestLigatureSetting(t *testing.T) {
+	t.Parallel()
 	for _, on := range []bool{true, false} {
 		s := DefaultSettings()
 		s.Ligatures = on

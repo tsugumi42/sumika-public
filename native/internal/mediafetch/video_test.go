@@ -121,6 +121,7 @@ func TestVideoDownloadLimitsAndRefresh(t *testing.T) {
 
 // 用真正编码的短片走完整下载与抽帧路径，验证库中的尺寸、时长和 JPEG 内容。
 func TestVideoMetadataFFmpeg(t *testing.T) {
+	t.Parallel()
 	tools := findVideoTools()
 	if tools.ffmpeg == "" || tools.ffprobe == "" {
 		t.Skip("没有 ffmpeg/ffprobe")
@@ -164,6 +165,7 @@ func TestVideoMetadataFFmpeg(t *testing.T) {
 }
 
 func TestVideoProbeBoundary(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		raw  string
 		w, h int

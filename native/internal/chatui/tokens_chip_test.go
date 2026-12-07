@@ -4,6 +4,7 @@ import "testing"
 
 // 表情回应药丸在每一档字号下都不小于 24 DIP，表情框到按钮四边的等距关系不变。
 func TestChipHeightMinimum(t *testing.T) {
+	t.Parallel()
 	for _, text := range []float32{TextMin, 13, 14, 15, 16, 18, TextMax} {
 		tk := Derive(Settings{Text: text, Radius: RadiusMin, Density: DensityMin})
 		if tk.ChipH < 24 {

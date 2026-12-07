@@ -10,6 +10,7 @@ import (
 
 // ADR-286：她的回复出字的时候不显示时间，字全部出完才显示；历史消息、被停下的立刻显示。
 func TestTimeAfterReveal(t *testing.T) {
+	t.Parallel()
 	unit := "窗边的纸灯亮起来了，我们慢慢聊。"
 	for _, cs := range []struct {
 		name  string
@@ -67,6 +68,7 @@ func TestTimeAfterReveal(t *testing.T) {
 }
 
 func TestTimeImmediateForHistoryAndStopped(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	at := time.Date(2026, 11, 6, 12, 0, 0, 0, time.Local)
 	for _, st := range []State{Sent, Interrupted} {

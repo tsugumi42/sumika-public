@@ -26,6 +26,7 @@ func (r *wbRig) selectText(t *testing.T, text string, from, to float32) {
 }
 
 func TestWorkbenchSelectionReplyAddsCardWithOffsets(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	const text = "第一句在这。第二句在那。"
@@ -70,6 +71,7 @@ func TestWorkbenchSelectionReplyAddsCardWithOffsets(t *testing.T) {
 }
 
 func TestWorkbenchSelectionHasNoReplyOutsideLocalPrivate(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	const text = "第一句在这。第二句在那。"

@@ -13,6 +13,7 @@ import (
 
 // 设了 SUMIKA_SHOT_DIR 才截图（给主人看的组件区域，像素比 1.25）；平时跳过。
 func TestWhisperPolishShots(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("SUMIKA_SHOT_DIR")
 	if dir == "" {
 		t.Skip("没设 SUMIKA_SHOT_DIR")

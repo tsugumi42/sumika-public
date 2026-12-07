@@ -52,6 +52,9 @@ type lifeHarness struct {
 func newLifeHarness(t *testing.T, dark bool) *lifeHarness {
 	t.Helper()
 	a := shellApp()
+	if os.Getenv("LOOK_SHOT") == "" {
+		setFlatSurface(a)
+	}
 	a.rail = 4
 	a.realTab = tabMemory
 	f := &lifeFakeWriter{demoLocation: newDemoLocation()}
@@ -124,6 +127,7 @@ func (h *lifeHarness) search(t *testing.T, text string) {
 }
 
 func TestLifeSettingsPickAndClear(t *testing.T) {
+	t.Parallel()
 	h := newLifeHarness(t, false)
 	for _, want := range []string{"日历与天气", "所在地", "没有设置"} {
 		if !h.tt.HasText(want) {
@@ -170,6 +174,7 @@ func TestLifeSettingsPickAndClear(t *testing.T) {
 }
 
 func TestLifeSettingsSearchFailureAndConflict(t *testing.T) {
+	t.Parallel()
 	h := newLifeHarness(t, false)
 	h.f.searchF = func(context.Context, string) ([]api.Place, error) {
 		return nil, errors.New("没取到候选：网络不通或对方没回，稍后再试")
@@ -201,6 +206,7 @@ func TestLifeSettingsSearchFailureAndConflict(t *testing.T) {
 }
 
 func TestLifeSettingsSaveFailureIsShown(t *testing.T) {
+	t.Parallel()
 	h := newLifeHarness(t, true)
 	h.f.failure = errors.New("设置保存失败：磁盘写不进去")
 	place := demoPlaces()[0]

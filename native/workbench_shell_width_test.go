@@ -11,6 +11,7 @@ import (
 // 聊天区宽度可配置（外观里的“私聊区宽度”“群聊区宽度”，40%～100%，步长 5）：只影响消息列和输入框，两者永远同宽、边线对齐；
 // 群聊拉满（100%）时对方的气泡贴左边内距、自己的贴右边内距；聊天栏窄于 520 时百分比不再缩，直接铺满。
 func TestShellChatWidthPercent(t *testing.T) {
+	t.Parallel()
 	for _, group := range []bool{false, true} {
 		for _, w := range []int{2048, 1100, 640, 480} {
 			for _, pct := range []float32{40, 70, 100} {
@@ -85,6 +86,7 @@ func TestShellChatWidthPicksByConversationKind(t *testing.T) {
 
 // 宽度滑块：拖的时候界面实时变，输入框和消息列一直同宽；两个滑块的位置自己不抖。
 func TestShellChatWidthSliderLive(t *testing.T) {
+	t.Parallel()
 	a := shellAppFlat()
 	a.rail = 4
 	a.selectWorkbenchSettingsTab(wbCatAppearance)
@@ -106,6 +108,7 @@ func TestShellChatWidthSliderLive(t *testing.T) {
 // 气泡按内容收紧、时间和文字同行：夹具（手造 blocks）和真实路径（msgFromView 在转换阶段 textBlocks）画出来是一样的；
 // 短消息的气泡比长消息窄得多，不是等宽的。
 func TestShellBubblesHugContentOnBothPaths(t *testing.T) {
+	t.Parallel()
 	short, long := "好", "这是一条比较长的消息，用来看气泡是不是按内容收紧，而不是和消息列一样宽"
 	a := shellAppFlat()
 	a.msgs = []*msg{

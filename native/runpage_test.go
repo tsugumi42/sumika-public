@@ -20,13 +20,20 @@ func runApp(t *testing.T, src api.StatsReader, scan api.StorageScanner) (*app, *
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	a := &app{rail: 3, ctx: ctx, cancel: cancel, demoMode: true}
+	setFlatSurface(a)
 	q := &uiQueue{}
-	a.postFn = q.post
+	q.bind(a)
+	if f, ok := src.(*fakeStats); ok && f != nil {
+		f.mu.Lock()
+		f.q = q
+		f.mu.Unlock()
+	}
 	a.attachStats(src, scan)
 	return a, q
 }
 
 func TestRunPageShellKeepsStatusTab(t *testing.T) {
+	t.Parallel()
 	a, _ := runApp(t, nil, nil)
 	tt := ui.NewTester(a.view, 1000, 700)
 	tt.Frame()
@@ -41,6 +48,7 @@ func TestRunPageShellKeepsStatusTab(t *testing.T) {
 }
 
 func TestCellTextTooltipOnlyWhenTruncated(t *testing.T) {
+	t.Parallel()
 	long := "这是一段非常长在窄列里必然会被截断的表格单元格文字内容"
 	short := "短词"
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -95,6 +103,8 @@ type fakeStats struct {
 	store                 ctlproto.StorageReport
 	storeErr              error
 	gate                  chan struct{} // 非 nil：读数等它关了才返回（模拟"加载中"）
+	q                     *uiQueue
+	parked                int
 	usageCalls, storeCall int
 	qual                  ctlproto.QualityReport
 	qualErr, spansErr     error
@@ -115,18 +125,11 @@ type fakeStats struct {
 }
 
 func (f *fakeStats) wait(ctx context.Context) error {
-	f.mu.Lock()
-	g := f.gate
-	f.mu.Unlock()
-	if g == nil {
-		return nil
-	}
-	select {
-	case <-g:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return gateWait(f.q, &f.mu, &f.gate, &f.parked, ctx)
+}
+
+func (f *fakeStats) releaseGate() {
+	gateRelease(f.q, &f.mu, &f.gate, &f.parked)
 }
 
 func (f *fakeStats) RangeOf(a ctlproto.StatsArgs) (ctlproto.UsageRange, error) {
@@ -245,8 +248,15 @@ type runHarness struct {
 }
 
 func newRunHarness(t *testing.T, src api.StatsReader, scan api.StorageScanner, tab, w, h int) *runHarness {
+	return newRunHarnessWith(t, src, scan, tab, w, h, nil)
+}
+
+func newRunHarnessWith(t *testing.T, src api.StatsReader, scan api.StorageScanner, tab, w, h int, setup func(*app)) *runHarness {
 	a, q := runApp(t, src, scan)
 	a.run.tab = tab
+	if setup != nil {
+		setup(a)
+	}
 	hn := &runHarness{t: t, a: a, q: q, tt: ui.NewTester(a.view, w, h), w: w}
 	hn.frame()
 	return hn

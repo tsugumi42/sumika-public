@@ -9,6 +9,7 @@ import (
 )
 
 func TestForwardMediaOfferPreservesTask(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{store.MediaPending, store.MediaFailed, store.MediaExpired, store.MediaBlocked, store.MediaTooBig} {
 		t.Run(state, func(t *testing.T) {
 			e := newEnv(t)

@@ -181,6 +181,7 @@ func TestFontChoicesAndNote(t *testing.T) {
 
 // 选字体和字号：立即生效，亮色夜间一起改，存盘后读回；坏值回退。
 func TestFontSettingPersists(t *testing.T) {
+	t.Parallel()
 	a := &app{rail: 4}
 	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	var mapped ui.Theme

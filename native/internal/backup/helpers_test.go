@@ -96,8 +96,105 @@ func mustExec(t *testing.T, db *sql.DB, q string, args ...any) {
 // testSource 是测试里备份归属的数据目录标识（fabricate 造的备份和 fx 的服务都用它）
 const testSource = "测试数据目录"
 
+// 预建 4 份模板库字节：newFx 每条测试都会建这 4 个 SQLite 库，进程内只跑一次 DDL/DML，后续直接拷字节，
+// 避免 100+ 次重复建表写行；模板建不出来时退回逐条自己建。
+var (
+	fxTplOnce                                    sync.Once
+	fxTplChat, fxTplTrace, fxTplMem, fxTplLegacy []byte
+)
+
+func buildFxDBTemplates() {
+	fxTplOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "backup-tpl-*")
+		if err != nil {
+			return
+		}
+		defer os.RemoveAll(dir)
+
+		build := func(name string, stmts []struct {
+			q    string
+			args []any
+		}) []byte {
+			file := filepath.Join(dir, name)
+			db, err := sql.Open("sqlite", "file:"+strings.NewReplacer("%", "%25", "#", "%23", "?", "%3F").Replace(filepath.ToSlash(file))+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+			if err != nil {
+				return nil
+			}
+			db.SetMaxOpenConns(1)
+			for _, s := range stmts {
+				if _, err := db.Exec(s.q, s.args...); err != nil {
+					db.Close()
+					return nil
+				}
+			}
+			_, _ = db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+			if err := db.Close(); err != nil {
+				return nil
+			}
+			for _, suffix := range []string{"-wal", "-journal", "-shm"} {
+				if _, err := os.Stat(file + suffix); err == nil {
+					return nil
+				}
+			}
+			b, err := os.ReadFile(file)
+			if err != nil || len(b) == 0 {
+				return nil
+			}
+			return b
+		}
+
+		chat := build("chat.db", []struct {
+			q    string
+			args []any
+		}{
+			{`CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, segments_json TEXT)`, nil},
+			{`CREATE TABLE qq_avatars (key TEXT PRIMARY KEY, hash TEXT, fetched_at INTEGER NOT NULL)`, nil},
+			{`CREATE TABLE blobs (hash TEXT PRIMARY KEY, kind TEXT NOT NULL)`, nil},
+			{`INSERT INTO events (segments_json) VALUES (?)`, []any{`{"segs":[{"kind":"emoji","hash":"` + hSticker + `"}]}`}},
+			{`INSERT INTO events (segments_json) VALUES (?)`, []any{`{"segs":[{"kind":"image","hash":"` + hImage + `"}]}`}},
+			{`INSERT INTO events (segments_json) VALUES (NULL)`, nil},
+			{`INSERT INTO qq_avatars VALUES ('u1', ?, 1)`, []any{hAvatar}},
+		})
+		trace := build("trace.db", []struct {
+			q    string
+			args []any
+		}{
+			{`CREATE TABLE turns (id TEXT PRIMARY KEY)`, nil},
+			{`INSERT INTO turns VALUES ('t1'), ('t2')`, nil},
+		})
+		mem := build("mem.db", []struct {
+			q    string
+			args []any
+		}{
+			{`CREATE TABLE facts (id INTEGER PRIMARY KEY, text TEXT)`, nil},
+			{`INSERT INTO facts (text) VALUES ('f1'), ('f2'), ('f3')`, nil},
+		})
+		legacy := build("legacy.db", []struct {
+			q    string
+			args []any
+		}{
+			{`CREATE TABLE blobs (hash TEXT PRIMARY KEY, kind TEXT NOT NULL)`, nil},
+			{`INSERT INTO blobs VALUES (?, 'sticker')`, []any{hLegacy}},
+		})
+		if chat != nil && trace != nil && mem != nil && legacy != nil {
+			fxTplChat, fxTplTrace, fxTplMem, fxTplLegacy = chat, trace, mem, legacy
+		}
+	})
+}
+
+func writeBytes(t *testing.T, file string, data []byte) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newFx(t *testing.T, mut ...func(*Options)) *fx {
 	t.Helper()
+	buildFxDBTemplates()
 	base := t.TempDir()
 	data := filepath.Join(base, "data")
 	p, err := paths.Init(data)
@@ -108,26 +205,35 @@ func newFx(t *testing.T, mut ...func(*Options)) *fx {
 	f.holderSnapshot = func(ctx context.Context, db *sql.DB, dst string) error { return sqlitesnap.Into(ctx, db, dst) }
 
 	// 库：聊天库和 trace 有持有方（登记），记忆库和旧版 events.db 没有（兜底）
-	f.chat = openRW(t, p.ChatDB("qq"))
-	mustExec(t, f.chat, `CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, segments_json TEXT)`)
-	mustExec(t, f.chat, `CREATE TABLE qq_avatars (key TEXT PRIMARY KEY, hash TEXT, fetched_at INTEGER NOT NULL)`)
-	mustExec(t, f.chat, `CREATE TABLE blobs (hash TEXT PRIMARY KEY, kind TEXT NOT NULL)`)
-	mustExec(t, f.chat, `INSERT INTO events (segments_json) VALUES (?)`, `{"segs":[{"kind":"emoji","hash":"`+hSticker+`"}]}`)
-	mustExec(t, f.chat, `INSERT INTO events (segments_json) VALUES (?)`, `{"segs":[{"kind":"image","hash":"`+hImage+`"}]}`)
-	mustExec(t, f.chat, `INSERT INTO events (segments_json) VALUES (NULL)`)
-	mustExec(t, f.chat, `INSERT INTO qq_avatars VALUES ('u1', ?, 1)`, hAvatar)
-	f.trace = openRW(t, p.GoTraceDB())
-	mustExec(t, f.trace, `CREATE TABLE turns (id TEXT PRIMARY KEY)`)
-	mustExec(t, f.trace, `INSERT INTO turns VALUES ('t1'), ('t2')`)
-	mem := openRW(t, p.MemoryDB("a"))
-	// 哑表：备份只数行数、不看记忆库结构，不改成 BaseSchema。
-	mustExec(t, mem, `CREATE TABLE facts (id INTEGER PRIMARY KEY, text TEXT)`)
-	mustExec(t, mem, `INSERT INTO facts (text) VALUES ('f1'), ('f2'), ('f3')`)
-	mem.Close() // 记忆库没有登记的持有方
-	legacy := openRW(t, p.BunEventsDB())
-	mustExec(t, legacy, `CREATE TABLE blobs (hash TEXT PRIMARY KEY, kind TEXT NOT NULL)`)
-	mustExec(t, legacy, `INSERT INTO blobs VALUES (?, 'sticker')`, hLegacy)
-	legacy.Close()
+	if fxTplChat != nil {
+		writeBytes(t, p.ChatDB("qq"), fxTplChat)
+		f.chat = openRW(t, p.ChatDB("qq"))
+		writeBytes(t, p.GoTraceDB(), fxTplTrace)
+		f.trace = openRW(t, p.GoTraceDB())
+		writeBytes(t, p.MemoryDB("a"), fxTplMem)
+		writeBytes(t, p.BunEventsDB(), fxTplLegacy)
+	} else {
+		f.chat = openRW(t, p.ChatDB("qq"))
+		mustExec(t, f.chat, `CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, segments_json TEXT)`)
+		mustExec(t, f.chat, `CREATE TABLE qq_avatars (key TEXT PRIMARY KEY, hash TEXT, fetched_at INTEGER NOT NULL)`)
+		mustExec(t, f.chat, `CREATE TABLE blobs (hash TEXT PRIMARY KEY, kind TEXT NOT NULL)`)
+		mustExec(t, f.chat, `INSERT INTO events (segments_json) VALUES (?)`, `{"segs":[{"kind":"emoji","hash":"`+hSticker+`"}]}`)
+		mustExec(t, f.chat, `INSERT INTO events (segments_json) VALUES (?)`, `{"segs":[{"kind":"image","hash":"`+hImage+`"}]}`)
+		mustExec(t, f.chat, `INSERT INTO events (segments_json) VALUES (NULL)`)
+		mustExec(t, f.chat, `INSERT INTO qq_avatars VALUES ('u1', ?, 1)`, hAvatar)
+		f.trace = openRW(t, p.GoTraceDB())
+		mustExec(t, f.trace, `CREATE TABLE turns (id TEXT PRIMARY KEY)`)
+		mustExec(t, f.trace, `INSERT INTO turns VALUES ('t1'), ('t2')`)
+		mem := openRW(t, p.MemoryDB("a"))
+		// 哑表：备份只数行数、不看记忆库结构，不改成 BaseSchema。
+		mustExec(t, mem, `CREATE TABLE facts (id INTEGER PRIMARY KEY, text TEXT)`)
+		mustExec(t, mem, `INSERT INTO facts (text) VALUES ('f1'), ('f2'), ('f3')`)
+		mem.Close() // 记忆库没有登记的持有方
+		legacy := openRW(t, p.BunEventsDB())
+		mustExec(t, legacy, `CREATE TABLE blobs (hash TEXT PRIMARY KEY, kind TEXT NOT NULL)`)
+		mustExec(t, legacy, `INSERT INTO blobs VALUES (?, 'sticker')`, hLegacy)
+		legacy.Close()
+	}
 
 	// 文件
 	write(t, p.ConfigFile(), "qq:\n  accounts:\n    - id: \"10001\"\n      token: 令牌样本甲\n      url: ws://127.0.0.1:3001\n    - id: \"10002\"\n      token: ${QQ_TOKEN}\n")

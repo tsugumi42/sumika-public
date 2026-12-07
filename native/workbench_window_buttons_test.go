@@ -23,6 +23,9 @@ func (f *fakeWindow) controls() *winshell.WindowControls {
 func windowButtonsApp() (*app, *fakeWindow) {
 	f := &fakeWindow{}
 	a := shellApp()
+	if os.Getenv("LOOK_SHOT") == "" {
+		setFlatSurface(a)
+	}
 	a.winControls = f.controls()
 	a.sel, a.title = "local:r1", "白羽"
 	return a, f
@@ -34,6 +37,7 @@ func overlapped(a, b ui.Rect) bool {
 
 // 三个键真的调到窗口；最大化以后那个键换成“还原”。
 func TestWindowButtonsAct(t *testing.T) {
+	t.Parallel()
 	a, f := windowButtonsApp()
 	tt := shellTester(a, 2048, 1030)
 	for _, label := range []string{"最小化", "最大化", "关闭"} {
@@ -58,7 +62,8 @@ func TestWindowButtonsAct(t *testing.T) {
 
 // 没有真窗口时不画也不占位，测试和预览的布局不受影响。
 func TestWindowButtonsAbsentWithoutWindow(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.sel, a.title = "local:r1", "白羽"
 	tt := shellTester(a, 2048, 1030)
 	if _, ok := tt.Find("最小化"); ok {
@@ -68,6 +73,7 @@ func TestWindowButtonsAbsentWithoutWindow(t *testing.T) {
 
 // 右栏开关、换页时三个键不挪地方，不然点完一下鼠标底下的键就换了。
 func TestWindowButtonsStayPut(t *testing.T) {
+	t.Parallel()
 	a, _ := windowButtonsApp()
 	a.workbench.shell.st.Panes.SideOpen = false
 	tt := shellTester(a, 2048, 1030)
@@ -93,6 +99,7 @@ func TestWindowButtonsStayPut(t *testing.T) {
 
 // 窗口按钮不压别的东西：每种宽度、右栏开关、各页，顶行别的内容都在它外面。
 func TestWindowButtonsCoverNothing(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		w    int
@@ -139,6 +146,7 @@ func TestWindowButtonsCoverNothing(t *testing.T) {
 // 右栏关着时，胶囊和聊天标题条平级：同高同位，中间一个缝，右边离聊天窗一个缝。
 // 顶行的控件中线都在一条线上：logo、搜索框、标题条、胶囊。
 func TestTopRowCentersLine(t *testing.T) {
+	t.Parallel()
 	a, _ := windowButtonsApp()
 	a.workbench.shell.st.Panes.SideOpen = false
 	tt := shellTester(a, 2048, 1030)
@@ -153,6 +161,7 @@ func TestTopRowCentersLine(t *testing.T) {
 }
 
 func TestWindowCapsuleBesideHeader(t *testing.T) {
+	t.Parallel()
 	a, _ := windowButtonsApp()
 	a.workbench.shell.st.Panes.SideOpen = false
 	tt := shellTester(a, 2048, 1030)
@@ -187,6 +196,7 @@ func windowShot(t *testing.T, tt *ui.Tester, name string) {
 // 聊天窗挨着窗口右边时，右边两个角和输入框右下角收小，贴着窗口圆角；右栏并排时换成右栏的右边两个角。
 // 聊天区、右栏都铺到窗口边，四周不留缝（ADR-326）。
 func TestChatAndSideFillToWindowEdge(t *testing.T) {
+	t.Parallel()
 	const winW, winH = float32(2048), float32(1030)
 	a, _ := windowButtonsApp()
 	a.workbench.shell.st.Panes.SideOpen = false

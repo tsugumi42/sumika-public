@@ -136,6 +136,7 @@ type rejectPeer struct {
 	rule   func(sentFrame) string
 	// 下面是历史查询（核实“没拿到回执”那一条有没有进群，ADR-333）的剧本
 	env        *testEnv      // 源消息的平台消息号在 env.linkSource：历史里要有它（锚点）
+	app        *App          // 对应的 App：settle 时等事件空闲、静默快进前等写帧退出
 	now        time.Time     // 历史里自己号的消息比它晚一秒
 	landed     []landedFrame // 进了群的帧（确认的、回执没到但其实到了的）
 	histCalls  int
@@ -216,6 +217,12 @@ func (p *rejectPeer) handle(c *websocket.Conn, data []byte) {
 	case verdict == replySilent:
 		if echo != nil {
 			p.pushEcho(c, *echo) // 不回包，但消息到了：回声照样推
+		}
+		p.mu.Lock()
+		echoes := p.echoes
+		p.mu.Unlock()
+		if echo == nil || !echoes {
+			p.jumpSilent(true)
 		}
 		return
 	default:
@@ -340,10 +347,30 @@ func (p *rejectPeer) text() string {
 	return strings.Join(all, "\n")
 }
 
-// settle 等一会儿，确认没有多余的帧再冒出来（负载下也够）
+// jumpSilent 在假协议端故意不回包时触发测试时钟的 [2s, 15s] 超时计时器，
+// 先等客户端彻底退出 WebSocket Write，避免取消半途写帧误关连接；
+// fireNoReplyGrace 为真时一并快进等回包超时后 linkplugin 叠加的 10s noReplyGrace 回声等待。
+func (p *rejectPeer) jumpSilent(fireNoReplyGrace bool) {
+	if p.env == nil || p.env.clk == nil {
+		return
+	}
+	go func() {
+		if p.app != nil && p.app.adapter != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = p.app.adapter.WaitWritesIdle(ctx)
+			cancel()
+		}
+		p.env.clk.FireRange(2*time.Second, 15*time.Second, 200*time.Millisecond)
+		if fireNoReplyGrace {
+			p.env.clk.FireRange(9*time.Second, 15*time.Second, 500*time.Millisecond)
+		}
+	}()
+}
+
+// settle 通过事件空闲屏障等待后台全部收尾，确认没有多余的帧再冒出来
 func (p *rejectPeer) settle(t *testing.T) []sentFrame {
 	t.Helper()
-	time.Sleep(600 * time.Millisecond)
+	settleAppIdle(t, p.app)
 	return p.sent()
 }
 
@@ -477,7 +504,7 @@ func newRejectHostFetch(t *testing.T, failures int, wording string, rotate bool,
 func newScriptHostRotate(t *testing.T, fetcher linkreader.ContentFetcher, rotate bool, rule func(sentFrame) string, extra ...string) (*testEnv, *App, *rejectPeer) {
 	t.Helper()
 	e, a, _, _ := newExpandHost(t, "off", fetcher, append([]string{fmt.Sprintf("    rotateOnReject: %v\n", rotate)}, extra...)...)
-	peer := &rejectPeer{t: t, rule: rule, now: e.now, env: e}
+	peer := &rejectPeer{t: t, rule: rule, now: e.now, env: e, app: a}
 	e.peer.onAction = peer.handle
 	f, err := linkreader.NewFetcher(linkreader.FetchOptions{Transport: fakeTransport(func(r *http.Request) (*http.Response, error) {
 		w, ext := 2, "png"
@@ -866,81 +893,93 @@ func TestRotatedStepUnconfirmedButLanded(t *testing.T) {
 // 没回声：同一张图再来，直接用上次成功的转图（原图不再提交）；查不了：下次仍从原图直接发起
 func TestVerdictsRememberAbsentButNotUnknown(t *testing.T) {
 	t.Parallel()
-	e, a, peer := newScriptHost(t, onePic(), func(f sentFrame) string {
-		if len(f.Images) > 0 && !f.Images[0].LeftBlue {
-			return replyUnconfirmed
+	t.Run("没回声记住转图", func(t *testing.T) {
+		t.Parallel()
+		e, a, peer := newScriptHost(t, onePic(), func(f sentFrame) string {
+			if len(f.Images) > 0 && !f.Images[0].LeftBlue {
+				return replyUnconfirmed
+			}
+			return replyOK
+		})
+		conn := startSend(t, e, a)
+		scriptLink(t, e, a, conn, entryGroup, "927", "https://x.com/paper/status/72027")
+		waitImages(t, peer, 2)
+		peer.settle(t)
+		before := len(peer.imageFrames())
+		scriptLink(t, e, a, conn, entryGroup, "928", "https://x.com/paper/status/72027")
+		waitFor(t, "第二条也发出图", func() bool { return len(peer.imageFrames()) > before })
+		peer.settle(t)
+		images := peer.imageFrames()
+		if len(images) != before+1 || !images[before].Images[0].LeftBlue || images[before].Forward {
+			t.Fatalf("同一张图上次没回声、转图成功：这次该直接用转图，不再提交原图：%+v", images[before:])
 		}
-		return replyOK
 	})
-	conn := startSend(t, e, a)
-	scriptLink(t, e, a, conn, entryGroup, "927", "https://x.com/paper/status/72027")
-	waitImages(t, peer, 2)
-	peer.settle(t)
-	before := len(peer.imageFrames())
-	scriptLink(t, e, a, conn, entryGroup, "928", "https://x.com/paper/status/72027")
-	waitFor(t, "第二条也发出图", func() bool { return len(peer.imageFrames()) > before })
-	peer.settle(t)
-	images := peer.imageFrames()
-	if len(images) != before+1 || !images[before].Images[0].LeftBlue || images[before].Forward {
-		t.Fatalf("同一张图上次没回声、转图成功：这次该直接用转图，不再提交原图：%+v", images[before:])
-	}
 
 	// 查不了：不记结论，下一条还是从原图起
-	e2, a2, peer2 := newScriptHost(t, onePic(), func(f sentFrame) string {
-		if len(f.Images) > 0 {
-			return replyUnconfirmed
+	t.Run("查不了不记结论", func(t *testing.T) {
+		t.Parallel()
+		e2, a2, peer2 := newScriptHost(t, onePic(), func(f sentFrame) string {
+			if len(f.Images) > 0 {
+				return replyUnconfirmed
+			}
+			return replyOK
+		}, historyCheckOn)
+		peer2.histSilent = true
+		conn2 := startSend(t, e2, a2)
+		scriptLink(t, e2, a2, conn2, entryGroup, "929", "https://x.com/paper/status/72028")
+		waitImages(t, peer2, 1)
+		waitRows(t, a2, "form_degrade", "degraded", 2) // 核实：查不了、直接发：结果不明
+		peer2.settle(t)
+		scriptLink(t, e2, a2, conn2, entryGroup, "930", "https://x.com/paper/status/72028")
+		waitImages(t, peer2, 2)
+		peer2.settle(t)
+		for _, f := range peer2.imageFrames() {
+			if f.Forward || f.Images[0].LeftBlue {
+				t.Fatalf("查不了没有结论可记，两次都该是原图直接发：%+v", peer2.imageFrames())
+			}
 		}
-		return replyOK
-	}, historyCheckOn)
-	peer2.histSilent = true
-	conn2 := startSend(t, e2, a2)
-	scriptLink(t, e2, a2, conn2, entryGroup, "929", "https://x.com/paper/status/72028")
-	waitImages(t, peer2, 1)
-	waitRows(t, a2, "form_degrade", "degraded", 2) // 核实：查不了、直接发：结果不明
-	peer2.settle(t)
-	scriptLink(t, e2, a2, conn2, entryGroup, "930", "https://x.com/paper/status/72028")
-	waitImages(t, peer2, 2)
-	peer2.settle(t)
-	for _, f := range peer2.imageFrames() {
-		if f.Forward || f.Images[0].LeftBlue {
-			t.Fatalf("查不了没有结论可记，两次都该是原图直接发：%+v", peer2.imageFrames())
-		}
-	}
+	})
 }
 
 // QQ 私聊没有“未确认送达”的回包（SnowLuma 的 sendPrivate 没有这条分支），但不回包仍可能：同样等回声。
 // 回声到了：不补发、不翻历史；没回声：直接发转 180° 成功，不重复发
 func TestPrivateSilentLandedAndAbsent(t *testing.T) {
 	t.Parallel()
-	e, a, peer := newScriptHost(t, onePic(), func(f sentFrame) string {
-		if len(f.Images) > 0 {
-			return replySilentLanded
+	t.Run("回声到了不补发", func(t *testing.T) {
+		t.Parallel()
+		e, a, peer := newScriptHost(t, onePic(), func(f sentFrame) string {
+			if len(f.Images) > 0 {
+				return replySilentLanded
+			}
+			return replyOK
+		})
+		peer.echoes = true
+		scriptLink(t, e, a, startSend(t, e, a), entryPrivate, "932", "https://x.com/paper/status/72032")
+		waitImages(t, peer, 1)
+		peer.settle(t)
+		if got := len(peer.imageFrames()); got != 1 || peer.historyCount() != 0 {
+			t.Fatalf("私聊不回包但回声到了：不补发不换形式、不翻历史：%d 帧，翻了 %d 次", got, peer.historyCount())
 		}
-		return replyOK
 	})
-	peer.echoes = true
-	scriptLink(t, e, a, startSend(t, e, a), entryPrivate, "932", "https://x.com/paper/status/72032")
-	waitImages(t, peer, 1)
-	peer.settle(t)
-	if got := len(peer.imageFrames()); got != 1 || peer.historyCount() != 0 {
-		t.Fatalf("私聊不回包但回声到了：不补发不换形式、不翻历史：%d 帧，翻了 %d 次", got, peer.historyCount())
-	}
 
-	e2, a2, peer2 := newScriptHost(t, onePic(), func(f sentFrame) string {
-		if len(f.Images) > 0 && !f.Images[0].LeftBlue {
-			return replySilent
+	t.Run("没回声转图直发", func(t *testing.T) {
+		t.Parallel()
+		e2, a2, peer2 := newScriptHost(t, onePic(), func(f sentFrame) string {
+			if len(f.Images) > 0 && !f.Images[0].LeftBlue {
+				return replySilent
+			}
+			return replyOK
+		})
+		peer2.echoes = true
+		scriptLink(t, e2, a2, startSend(t, e2, a2), entryPrivate, "933", "https://x.com/paper/status/72033")
+		waitImages(t, peer2, 2)
+		waitRows(t, a2, "rotate_retry", "ok", 1)
+		peer2.settle(t)
+		images := peer2.imageFrames()
+		if len(images) != 2 || images[0].Forward || images[1].Forward || images[0].Images[0].LeftBlue || !images[1].Images[0].LeftBlue {
+			t.Fatalf("私聊不回包且没回声：原图一次、转图直发一次：%+v", images)
 		}
-		return replyOK
 	})
-	peer2.echoes = true
-	scriptLink(t, e2, a2, startSend(t, e2, a2), entryPrivate, "933", "https://x.com/paper/status/72033")
-	waitImages(t, peer2, 2)
-	waitRows(t, a2, "rotate_retry", "ok", 1)
-	peer2.settle(t)
-	images := peer2.imageFrames()
-	if len(images) != 2 || images[0].Forward || images[1].Forward || images[0].Images[0].LeftBlue || !images[1].Images[0].LeftBlue {
-		t.Fatalf("私聊不回包且没回声：原图一次、转图直发一次：%+v", images)
-	}
 }
 
 // 协议端不回包而且（开着 historyCheck）历史也查不了：结果不明，只发一次
@@ -1417,7 +1456,8 @@ func TestProgressEmojiSilentWhenSendNotAllowed(t *testing.T) {
 	e, a, wire, _ := newExpandHostSend(t, "off", nil, false)
 	conn := startSend(t, e, a)
 	e.peer.send(t, conn, expandFrame(e, "954", testOwner, "https://x.com/paper/status/72004"))
-	time.Sleep(1500 * time.Millisecond)
+	expandStored(t, a, "qq:group:"+testGroup, "954")
+	settleAppIdle(t, a)
 	if got := wire.snapshot(); len(got) != 0 {
 		t.Fatal("发送规则不齐时不该有任何发送帧", got)
 	}
@@ -1430,7 +1470,7 @@ func TestProgressEmojiNeverInPrivate(t *testing.T) {
 	conn := startSend(t, e, a)
 	e.peer.send(t, conn, fmt.Sprintf(`{"post_type":"message","message_type":"private","sub_type":"friend","time":%d,"self_id":%s,"user_id":%s,"message_id":"955","sender":{"nickname":"主人"},"message":[{"type":"text","data":{"text":"https://x.com/paper/status/72005"}}]}`, e.now.Unix(), testAccount, testOwner))
 	waitFor(t, "私聊结果发出", func() bool { _, sends := reactionTrail(wire.snapshot()); return sends >= 2 })
-	time.Sleep(500 * time.Millisecond)
+	settleAppIdle(t, a)
 	if trail, _ := reactionTrail(wire.snapshot()); len(trail) != 0 {
 		t.Fatal("私聊不该调表情接口", trail)
 	}
@@ -1534,6 +1574,7 @@ func (p *rejectPeer) answerHistory(c *websocket.Conn, action, echo string, data 
 	silent, fail, opaque, noSrc := p.histSilent, p.histFail, p.histOpaque, p.histNoSrc
 	p.mu.Unlock()
 	if silent {
+		p.jumpSilent(false)
 		return
 	}
 	var body string

@@ -10,6 +10,7 @@ import (
 
 // 审批倒计时每秒变一次，逐位滚：4:32 → 4:31 只有最后一位动；变小所以从上面落下来；终点就是 4:31；减少动态效果只淡变。
 func TestApprovalCountdownRolls(t *testing.T) {
+	t.Parallel()
 	for _, reduce := range []bool{false, true} {
 		tk := Derive(DefaultSettings())
 		h := Host{T: tk, Column: 600, SelfChar: CharColors[0]}

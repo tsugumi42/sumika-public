@@ -2,6 +2,7 @@ package chatui
 
 import (
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -39,30 +40,35 @@ func measureMD(h Host, id, text string, st State, width float32) mdLayout {
 
 // 逐个字追加，每一步的量测结果（高度估值、各段每行宽、行数）和同一段文字整篇冷启动量的完全相等。
 func TestMDShapeCacheStreamEqualsFull(t *testing.T) {
+	t.Parallel()
 	for _, cs := range mdStreamCorpus {
 		for _, width := range []float32{180, 520} {
-			h := mdTestHost()
-			rs := []rune(cs.text)
-			for i := 1; i <= len(rs); i++ {
-				prefix := string(rs[:i])
-				got := measureMD(h, "live", prefix, Streaming, width)
-				want := measureMD(mdTestHost(), "cold", prefix, Streaming, width)
-				if !reflect.DeepEqual(got, want) {
-					t.Fatalf("%s 宽%.0f 第 %d 个字（…%q）增量 %+v 与整篇 %+v 不一致", cs.name, width, i, tail(prefix), got, want)
+			t.Run(cs.name+"/"+strconv.Itoa(int(width)), func(t *testing.T) {
+				t.Parallel()
+				h := mdTestHost()
+				rs := []rune(cs.text)
+				for i := 1; i <= len(rs); i++ {
+					prefix := string(rs[:i])
+					got := measureMD(h, "live", prefix, Streaming, width)
+					want := measureMD(mdTestHost(), "cold", prefix, Streaming, width)
+					if !reflect.DeepEqual(got, want) {
+						t.Fatalf("%s 宽%.0f 第 %d 个字（…%q）增量 %+v 与整篇 %+v 不一致", cs.name, width, i, tail(prefix), got, want)
+					}
 				}
-			}
-			// 流式结束（State 变了）也一样
-			got := measureMD(h, "live", cs.text, Sent, width)
-			want := measureMD(mdTestHost(), "cold", cs.text, Sent, width)
-			if !reflect.DeepEqual(got, want) {
-				t.Fatalf("%s 宽%.0f 结束后增量 %+v 与整篇 %+v 不一致", cs.name, width, got, want)
-			}
+				// 流式结束（State 变了）也一样
+				got := measureMD(h, "live", cs.text, Sent, width)
+				want := measureMD(mdTestHost(), "cold", cs.text, Sent, width)
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("%s 宽%.0f 结束后增量 %+v 与整篇 %+v 不一致", cs.name, width, got, want)
+				}
+			})
 		}
 	}
 }
 
 // 中途改宽度、来回换宽度也和冷启动一致。
 func TestMDShapeCacheWidthSwitch(t *testing.T) {
+	t.Parallel()
 	h := mdTestHost()
 	text := strings.Repeat("这是一个会折行的段落 with some English words mixed in。", 6) + "\n\n" + strings.Repeat("第二段文字，", 20)
 	rs := []rune(text)
@@ -112,6 +118,7 @@ func TestMDShapeCacheShapesPerFrameConstant(t *testing.T) {
 
 // 缓存会淘汰：长出来又变掉的最后一段不留着。
 func TestMDShapeCacheEvictsStale(t *testing.T) {
+	t.Parallel()
 	h := mdTestHost()
 	text := "固定的第一段。\n\n"
 	for i := 0; i < 300; i++ {

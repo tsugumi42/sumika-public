@@ -24,6 +24,7 @@ func readSchema(t *testing.T, db *sql.DB, track string) schemaRow {
 }
 
 func TestWriteSchemaNewOldAndStale(t *testing.T) {
+	t.Parallel()
 	files := map[int64]string{
 		1: "old",
 		2: "old",
@@ -71,6 +72,7 @@ func TestWriteSchemaNewOldAndStale(t *testing.T) {
 }
 
 func TestWriteSchemaIdempotent(t *testing.T) {
+	t.Parallel()
 	db := openTestDB(t, filepath.Join(t.TempDir(), "x.db"))
 	execAll(t, db,
 		gooseDDL,
@@ -91,6 +93,7 @@ func TestWriteSchemaIdempotent(t *testing.T) {
 }
 
 func TestWriteSchemaFixedTrack(t *testing.T) {
+	t.Parallel()
 	db := openTestDB(t, filepath.Join(t.TempDir(), "index.db"))
 	tr := Track{Name: "memory-index", Version: 1}
 	now := time.Date(2026, 11, 16, 1, 2, 3, 0, time.UTC)
@@ -105,6 +108,7 @@ func TestWriteSchemaFixedTrack(t *testing.T) {
 }
 
 func TestWriteSchemaMultipleTracks(t *testing.T) {
+	t.Parallel()
 	db := openTestDB(t, filepath.Join(t.TempDir(), "local.db"))
 	execAll(t, db,
 		gooseDDL,
@@ -135,6 +139,7 @@ func TestWriteSchemaMultipleTracks(t *testing.T) {
 }
 
 func TestWriteSchemaNeedsGooseTable(t *testing.T) {
+	t.Parallel()
 	db := openTestDB(t, filepath.Join(t.TempDir(), "x.db"))
 	tr := mapTrack("chat", 0, map[int64]string{1: markerCompatible})
 	if err := WriteSchema(context.Background(), db, []Track{tr}, "abcdef123", time.Now()); err == nil {

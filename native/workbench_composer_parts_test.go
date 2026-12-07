@@ -90,13 +90,13 @@ func newWbRig(t *testing.T, f *fakeInputs) *wbRig {
 	t.Cleanup(cancel)
 	key := api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: "console:char00"}
 	a := &app{ctx: ctx, viewCtx: ctx, sel: key.Conversation, keys: map[string]api.ConversationKey{key.Conversation: key}, reader: f}
+	setFlatSurface(a)
 	a.msgs = []*msg{{id: "m1", who: "编造角色", isChar: true, actor: "char00", at: 1000, text: "第一句在这。第二句在那。", blocks: segview.TextBlocks("第一句在这。第二句在那。")}}
 	a.list = a.newList()
 	q := &uiQueue{}
 	a.postFn = q.post
-	tt := ui.NewTester(func(c *ui.Context) { a.workbenchChat(c) }, 900, 700)
+	tt := ui.NewTesterWith(func(c *ui.Context) { a.workbenchChat(c) }, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.SetScale(1.25)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	return &wbRig{a: a, q: q, tt: tt, f: f, key: key, p: a.composerOf(key.Conversation)}
 }
@@ -134,6 +134,7 @@ func (r *wbRig) quote(id, text string) *chatui.Block {
 }
 
 func TestWorkbenchComposerSendsCardsAndPlainTextInOrder(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	a := r.quote("m1", "第二句在那")
@@ -165,6 +166,7 @@ func TestWorkbenchComposerSendsCardsAndPlainTextInOrder(t *testing.T) {
 
 // 引用回复还没进库时，待发气泡就画出引用，不是先一句普通话再跳成引用。
 func TestWorkbenchComposerPendingBubbleShowsQuote(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{gate: make(chan struct{})}
 	r := newWbRig(t, f)
 	r.quote("m1", "第二句在那").Text = "这句什么意思"
@@ -191,6 +193,7 @@ func TestWorkbenchComposerPendingBubbleShowsQuote(t *testing.T) {
 
 // 普通一句话不走分块，待发气泡还是普通气泡。
 func TestWorkbenchComposerPendingPlainHasNoParts(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{gate: make(chan struct{})}
 	r := newWbRig(t, f)
 	r.p.Main.Text = "只有一句话"
@@ -204,6 +207,7 @@ func TestWorkbenchComposerPendingPlainHasNoParts(t *testing.T) {
 }
 
 func TestWorkbenchComposerPlainTextKeepsOldShape(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	r.p.Main.Text = "只有一句话"
@@ -216,6 +220,7 @@ func TestWorkbenchComposerPlainTextKeepsOldShape(t *testing.T) {
 }
 
 func TestWorkbenchComposerRejectedKeepsBlocksAndMarksTheBadOne(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		err  error
@@ -268,6 +273,7 @@ func TestWorkbenchComposerRejectedKeepsBlocksAndMarksTheBadOne(t *testing.T) {
 }
 
 func TestWorkbenchComposerEmptyCardIsMarkedAndNothingIsSent(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{}
 	r := newWbRig(t, f)
 	empty := r.quote("m1", "甲")
@@ -280,6 +286,7 @@ func TestWorkbenchComposerEmptyCardIsMarkedAndNothingIsSent(t *testing.T) {
 }
 
 func TestWorkbenchComposerCardAddedWhileSendingSurvives(t *testing.T) {
+	t.Parallel()
 	f := &fakeInputs{gate: make(chan struct{})}
 	r := newWbRig(t, f)
 	a := r.quote("m1", "甲")

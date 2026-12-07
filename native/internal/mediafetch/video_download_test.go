@@ -40,6 +40,7 @@ func videoUpdate(t *testing.T, sub api.Subscription[api.VideoDownloadProgress], 
 }
 
 func TestVideoAutoByteBoundaryAndManualReuse(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name           string
 		size           int
@@ -48,6 +49,7 @@ func TestVideoAutoByteBoundaryAndManualReuse(t *testing.T) {
 		{"below", 1023, false, false}, {"equal", 1024, true, false}, {"declared-over", 1025, false, false}, {"stream-over", 1025, false, true}, {"known-over", 1025, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			e := newEnv(t)
 			e.f.noVideoTools()
 			e.f.dl.videoMax = 1024
@@ -133,6 +135,7 @@ func TestVideoAutoByteBoundaryAndManualReuse(t *testing.T) {
 }
 
 func TestVideoManualProgressConcurrencyCancel(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.f.noVideoTools()
 	e.f.dl.videoMax = 512
@@ -211,6 +214,7 @@ func TestVideoManualProgressConcurrencyCancel(t *testing.T) {
 }
 
 func TestVideoManualAddressBoundary(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"scheme", "host", "userinfo", "port", "dns", "redirect", "refresh-blocked", "refresh-ok", "http500", "cancel-refresh"} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)

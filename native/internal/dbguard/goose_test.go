@@ -13,6 +13,7 @@ import (
 // 规格要求先实证：goose Provider 碰到 goose 表里已有更大号的库，是静默通过还是报错。
 // 真实场景（程序内嵌到 2 号，库已经被更新的程序迁到 99 号）里 1、2 号都已应用。
 func TestGooseBehaviorWhenDBVersionAhead(t *testing.T) {
+	t.Parallel()
 	files := fstest.MapFS{
 		"0001_one.sql": {Data: []byte("-- +goose Up\nCREATE TABLE one (id INTEGER);\n")},
 		"0002_two.sql": {Data: []byte("-- +goose Up\nCREATE TABLE two (id INTEGER);\n")},

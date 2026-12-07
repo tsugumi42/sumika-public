@@ -71,6 +71,7 @@ func plainMsg(self bool) *Msg {
 
 // 默认不可点；悬停到行上才能点；点复制后剪贴板是整条原文，图标变对勾，过一会儿变回去。
 func TestHoverBarOnlyClickableWhenHovered(t *testing.T) {
+	t.Parallel()
 	r := newBarRig(t, plainMsg(false), false, true)
 	r.away()
 	if _, ok := r.tt.Find("复制消息"); !ok {
@@ -110,6 +111,7 @@ func TestHoverBarOnlyClickableWhenHovered(t *testing.T) {
 
 // 行高不随悬停变，也不因为有没有操作条而变：单行、多行、自己和别人、群聊和私聊都量。
 func TestHoverBarKeepsRowHeight(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("很长的一段话要折成好几行。", 12)
 	for _, self := range []bool{false, true} {
 		for _, group := range []bool{false, true} {
@@ -136,6 +138,7 @@ func TestHoverBarKeepsRowHeight(t *testing.T) {
 
 // 回复只在宿主给了 OnReply 时出现；撤回的消息没有复制也没有回复；还在出字的也不摆。
 func TestHoverBarWhichButtons(t *testing.T) {
+	t.Parallel()
 	r := newBarRig(t, plainMsg(false), false, false)
 	if _, ok := r.tt.Find("复制消息"); !ok {
 		t.Fatal("没有回复入口时复制仍该有")
@@ -161,6 +164,7 @@ func TestHoverBarWhichButtons(t *testing.T) {
 
 // 分块消息按块的顺序拼；四种场合（本地私聊、本地群聊、QQ 私聊、QQ 群）在这一层只差 Group 和有没有 OnReply，都正常。
 func TestHoverBarCopyPartsAndScenes(t *testing.T) {
+	t.Parallel()
 	parts := []Part{{Text: "前一块"}, {Quote: &PartQuote{Target: "x", Name: "他", Snippet: "被引的话"}}, {Text: "后一块"}}
 	scenes := []struct {
 		name         string
@@ -188,6 +192,7 @@ func TestHoverBarCopyPartsAndScenes(t *testing.T) {
 
 // 过程气泡没有操作条；折叠头里的用时：做完且有命令用时才写，进行中和只有思考时不写。
 func TestProcessElapsedOnlyWhenKnown(t *testing.T) {
+	t.Parallel()
 	think := &Step{Kind: StepThink, State: StepDone, Seconds: 3}
 	cmd := &Step{Kind: StepCommand, State: StepDone, Seconds: 40, Target: "ls"}
 	if s := Summarize([]*Step{think}); s.Elapsed != 0 {
@@ -225,6 +230,7 @@ func TestProcessElapsedOnlyWhenKnown(t *testing.T) {
 
 // 时间悬停显示完整日期时间。
 func TestTimeTooltipFullDateTime(t *testing.T) {
+	t.Parallel()
 	m := plainMsg(false)
 	m.At = time.Date(2026, 11, 9, 15, 4, 5, 0, time.Local)
 	r := newBarRig(t, m, false, true)

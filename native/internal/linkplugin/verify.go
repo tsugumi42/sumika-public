@@ -197,8 +197,19 @@ func (d *delivery) historyCheck(o PartOutcome, pr probe, hasProbe bool, label st
 	if o.SentAtMS <= 0 {
 		since = d.p.opt.Now()
 	}
-	qctx, cancel := context.WithTimeout(d.run.ctx, queryTimeout)
+	qctx, cancel := context.WithCancel(d.run.ctx)
+	timer := d.p.clock().NewTimer(queryTimeout)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-timer.C():
+			cancel()
+		case <-done:
+		}
+	}()
 	page, err := ex.After(qctx, d.conv, d.quote)
+	close(done)
+	timer.Stop()
 	cancel()
 	if err != nil {
 		d.logf("%s：核实取历史失败（%s），按结果不明处理，不换形式、不补发", label, reason(err))

@@ -11,6 +11,7 @@ import (
 
 // 时间到气泡右边和下边的距离（按像素量时间数字本身，不是文字框）要相等（主人 11-06 截图）。
 func TestTimeCornerGap(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 11, 6, 12, 0, 0, 0, time.Local)
 	for _, dark := range []bool{false, true} {
 		s := DefaultSettings()

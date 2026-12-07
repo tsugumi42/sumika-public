@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +28,7 @@ func newTopEnv(t *testing.T, conv string, n int) *topEnv {
 	t.Helper()
 	e := &topEnv{queue: make(chan func(), 64)}
 	a := &app{recalled: map[string]bool{}, speakers: map[string]bool{}, started: time.Now(), demoMode: true}
+	setFlatSurface(a)
 	a.imgFetch = func(context.Context, api.MediaRef, int) ([]byte, error) { return nil, errNotFound }
 	a.postFn = func(f func()) { e.queue <- f }
 	a.reader = demoReader{}
@@ -47,7 +49,21 @@ func newTopEnv(t *testing.T, conv string, n int) *topEnv {
 	return e
 }
 
-// drive 一直画帧、做回界面线程的活，直到 cond 成立
+// drain 倒空已排进队列的界面回调，返回执行条数。
+func (e *topEnv) drain() int {
+	n := 0
+	for {
+		select {
+		case f := <-e.queue:
+			f()
+			n++
+		default:
+			return n
+		}
+	}
+}
+
+// drive 按队列事件推进界面，直到 cond 成立（不每 2ms 无条件重画静态帧）。
 func (e *topEnv) drive(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
@@ -56,16 +72,27 @@ func (e *topEnv) drive(t *testing.T, what string, cond func() bool) {
 			t.Fatalf("等了 20 秒还没有：%s（msgs=%d loading=%v hasMore=%v status=%q）", what, len(e.a.msgs), e.a.loading, e.a.hasMore, e.a.status)
 		}
 		e.tt.Frame()
-		for {
-			select {
-			case f := <-e.queue:
-				f()
-				continue
-			default:
-			}
-			break
+		if e.drain() > 0 {
+			continue
 		}
-		time.Sleep(2 * time.Millisecond)
+		if cond() {
+			return
+		}
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			continue
+		}
+		if rem > 50*time.Millisecond {
+			rem = 50 * time.Millisecond
+		}
+		timer := time.NewTimer(rem)
+		select {
+		case f := <-e.queue:
+			timer.Stop()
+			f()
+			e.drain()
+		case <-timer.C:
+		}
 	}
 }
 
@@ -73,15 +100,7 @@ func (e *topEnv) drive(t *testing.T, what string, cond func() bool) {
 func (e *topEnv) frames(n int) {
 	for range n {
 		e.tt.Frame()
-		for {
-			select {
-			case f := <-e.queue:
-				f()
-				continue
-			default:
-			}
-			break
-		}
+		e.drain()
 	}
 }
 
@@ -90,19 +109,27 @@ func (e *topEnv) frames(n int) {
 func (e *topEnv) wheelUpTo(t *testing.T, want int) {
 	t.Helper()
 	dir := float32(1)
+	step := func(delta float32) {
+		e.tt.Scroll(450, 350, 0, dir*delta) // mygo Tester.Scroll 内部已 settle
+		if e.drain() > 0 {
+			e.tt.Frame()
+		}
+	}
 	for i := 0; i < 600; i++ {
 		first, _ := e.a.list.Visible()
 		if first <= want {
 			if want <= 0 { // 第 0 行只露出一部分时再推几下，真正到最顶
 				for range 3 {
-					e.tt.Scroll(450, 350, 0, dir*240)
-					e.frames(2)
+					step(240)
 				}
 			}
 			return
 		}
-		e.tt.Scroll(450, 350, 0, dir*240)
-		e.frames(2)
+		delta := float32(240)
+		if first-want > 15 {
+			delta = 720
+		}
+		step(delta)
 		if i == 2 { // 三下以后第一行没往上走，说明方向反了
 			if f2, _ := e.a.list.Visible(); f2 >= first {
 				dir = -1
@@ -127,6 +154,7 @@ const topConv = "qq:group:1002" // 800 条
 
 // 在底部（最新）不取；滚到接近顶部自动取一页（200 条）；取回来以后离开顶部，不再接着取
 func TestScrollTopAutoLoadsOnePage(t *testing.T) {
+	t.Parallel()
 	e := newTopEnv(t, topConv, 50)
 	e.frames(6)
 	if len(e.a.msgs) != 50 || e.a.loading {
@@ -151,8 +179,11 @@ func TestScrollTopAutoLoadsOnePage(t *testing.T) {
 // 正在看的那一行不动：从接近顶部（第 15 行起）取回来，前三行的气泡位置前后差多少像素。
 // 另量最坏的一种：已经在最顶上（第 0 行可见）时取回来
 func TestScrollTopKeepsAnchor(t *testing.T) {
+	t.Parallel()
 	for _, at := range []int{15, 0} {
+		at := at
 		t.Run(fmt.Sprintf("从第%d行起", at), func(t *testing.T) {
+			t.Parallel()
 			e := newTopEnv(t, topConv, 50)
 			e.frames(3)
 			e.a.olderOff = true // 先挡住自动取，用滚轮滚到位置、记下位置，再放开
@@ -197,6 +228,7 @@ func TestScrollTopKeepsAnchor(t *testing.T) {
 
 // 翻到头：一直滚到顶、自动取，直到本地没有更早的；标题栏写明，按钮灰掉，不再取
 func TestScrollTopReachesLocalEnd(t *testing.T) {
+	t.Parallel()
 	e := newTopEnv(t, topConv, 50)
 	e.frames(3)
 	if e.tt.HasText("本地没有更早的了") {
@@ -231,22 +263,23 @@ func (failingOlder) ReadMessages(context.Context, api.ConversationRequest, api.C
 
 // 自动取失败：写明失败、停下不再自动取（同一个位置不停重试只会刷屏）；点按钮（兜底）再试一次
 func TestScrollTopFailureStopsAutoLoad(t *testing.T) {
+	t.Parallel()
 	e := newTopEnv(t, topConv, 50)
-	reads := 0
+	var reads atomic.Int32
 	e.a.reader = countingOlder{failingOlder{}, &reads}
 	e.a.list.ScrollTo(0, ui.Start)
 	e.drive(t, "失败写进状态栏", func() bool { return e.a.status != "" && !e.a.loading })
-	if !e.a.olderOff || reads != 1 {
-		t.Fatalf("失败后应停下：olderOff=%v 读了 %d 次", e.a.olderOff, reads)
+	if !e.a.olderOff || reads.Load() != 1 {
+		t.Fatalf("失败后应停下：olderOff=%v 读了 %d 次", e.a.olderOff, reads.Load())
 	}
 	e.frames(20)
-	if reads != 1 {
-		t.Fatalf("停下以后不该再自动取，读了 %d 次", reads)
+	if reads.Load() != 1 {
+		t.Fatalf("停下以后不该再自动取，读了 %d 次", reads.Load())
 	}
 	// 手动重试：清掉停下的标记并再试
 	e.a.olderOff = false
 	e.a.olderPage(olderAutoPage)
-	e.drive(t, "再试一次", func() bool { return reads == 2 && !e.a.loading })
+	e.drive(t, "再试一次", func() bool { return reads.Load() == 2 && !e.a.loading })
 	if !e.a.olderOff {
 		t.Fatal("手动试又失败，应再停下")
 	}
@@ -254,16 +287,17 @@ func TestScrollTopFailureStopsAutoLoad(t *testing.T) {
 
 type countingOlder struct {
 	failingOlder
-	n *int
+	n *atomic.Int32
 }
 
 func (c countingOlder) ReadMessages(ctx context.Context, r api.ConversationRequest, cur api.Cursor) (api.Result[api.MessagePage], error) {
-	*c.n++
+	c.n.Add(1)
 	return c.failingOlder.ReadMessages(ctx, r, cur)
 }
 
 // 点引用找原消息（跳转）在翻页时，自动取不插手；换会话以后重新算
 func TestScrollTopYieldsToJumpAndResets(t *testing.T) {
+	t.Parallel()
 	e := newTopEnv(t, topConv, 50)
 	e.a.jump = jumpState{id: "不存在的", left: 3}
 	e.a.list.ScrollTo(0, ui.Start)
@@ -280,6 +314,7 @@ func TestScrollTopYieldsToJumpAndResets(t *testing.T) {
 
 // 列表还没排过版时 Visible 回 (0, -1)，"第 0 行"不是真的在顶上：不能因此就取
 func TestScrollTopIgnoresUnlaidList(t *testing.T) {
+	t.Parallel()
 	e := newTopEnv(t, topConv, 50)
 	e.a.list = e.a.newList()      // 全新的列表，没排过版
 	e.a.olderTop = e.a.msgs[0].id // 不是"刚加了行"的那一帧
@@ -301,6 +336,7 @@ func TestScrollTopIgnoresUnlaidList(t *testing.T) {
 // 最老那一行的组首判断由后台给的“再往前的那条消息”（topPrev）定：前面是不同人或隔太久，这一行是组首（显示发送者名字）；
 // 前面是同一个人几秒前的话，就合组（不重复显示名字）。时间倒过来的不采信，仍按组首算。
 func TestTopRowFollowsPrevMessage(t *testing.T) {
+	t.Parallel()
 	e := newTopEnv(t, topConv, 50)
 	e.frames(3)
 	e.a.olderOff = true

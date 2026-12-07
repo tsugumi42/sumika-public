@@ -20,6 +20,7 @@ func newPaths(t *testing.T) (paths.Paths, string) {
 }
 
 func TestResolveDirDefaultIsSibling(t *testing.T) {
+	t.Parallel()
 	p, base := newPaths(t)
 	got, err := ResolveDir(p, "", false)
 	if err != nil || got != filepath.Join(base, "Sumika-备份") {
@@ -28,6 +29,7 @@ func TestResolveDirDefaultIsSibling(t *testing.T) {
 }
 
 func TestResolveDirUsesConfiguredDir(t *testing.T) {
+	t.Parallel()
 	p, _ := newPaths(t)
 	elsewhere := filepath.Join(t.TempDir(), "我的备份")
 	got, err := ResolveDir(p, elsewhere, false)
@@ -37,6 +39,7 @@ func TestResolveDirUsesConfiguredDir(t *testing.T) {
 }
 
 func TestResolveDirRelativeResolvesBesideData(t *testing.T) {
+	t.Parallel()
 	p, base := newPaths(t)
 	got, err := ResolveDir(p, "bk", false)
 	if err != nil || got != filepath.Join(base, "bk") {
@@ -46,6 +49,7 @@ func TestResolveDirRelativeResolvesBesideData(t *testing.T) {
 
 // SUMIKA_DATA_DIR 指向临时数据目录时一律放在它旁边，不管配置写的是哪（免得临时数据混进主人的备份）
 func TestResolveDirTempDataSibling(t *testing.T) {
+	t.Parallel()
 	p, base := newPaths(t)
 	configured := filepath.Join(t.TempDir(), "主人真实的备份")
 	got, err := ResolveDir(p, configured, true)
@@ -56,6 +60,7 @@ func TestResolveDirTempDataSibling(t *testing.T) {
 
 // 备份绝不能放进数据目录里面
 func TestResolveDirRefusesInsideData(t *testing.T) {
+	t.Parallel()
 	p, _ := newPaths(t)
 	for name, dir := range map[string]string{
 		"直接在里面":     filepath.Join(p.Root, "backups-new"),
@@ -78,6 +83,7 @@ func TestResolveDirRefusesInsideData(t *testing.T) {
 
 // 联接、符号链接指进数据目录，也算在里面
 func TestResolveDirInsideDataViaLink(t *testing.T) {
+	t.Parallel()
 	p, base := newPaths(t)
 	link := filepath.Join(base, "看起来在外面")
 	makeLink(t, p.Root, link)
@@ -89,6 +95,7 @@ func TestResolveDirInsideDataViaLink(t *testing.T) {
 // 备份目录是盘符根、数据目录的上级（含经链接指到上级）：拒绝（ErrDirTooBroad）。它们并进审批门的受保护目录会让整个盘 / 整个项目变成每次问；
 // 数据目录旁边的兄弟目录、更深一层的子目录照常可以
 func TestResolveDirRefusesTooBroad(t *testing.T) {
+	t.Parallel()
 	p, base := newPaths(t)
 	root := filepath.VolumeName(base) + string(filepath.Separator)
 	if root == string(filepath.Separator) {
@@ -126,6 +133,7 @@ func TestResolveDirRefusesTooBroad(t *testing.T) {
 
 // checkReal 只比字符串：另一块盘的盘符根（和数据目录不在同一块盘，不是它的上级）也要拒绝；同一块盘上的上级、兄弟都照常判
 func TestCheckRealRootOfAnotherDrive(t *testing.T) {
+	t.Parallel()
 	if !isWindows() {
 		t.Skip("不同盘符是 Windows 的情况")
 	}
@@ -152,6 +160,7 @@ func TestCheckRealRootOfAnotherDrive(t *testing.T) {
 
 // 配置里写成 \\?\D:\x、\\.\D:\x 这类设备路径前缀：ResolveDir 还原成普通写法，返回的目录不带前缀
 func TestResolveDirStripsDevicePrefix(t *testing.T) {
+	t.Parallel()
 	if !isWindows() {
 		t.Skip("设备路径前缀是 Windows 的写法")
 	}
@@ -173,6 +182,7 @@ func TestResolveDirStripsDevicePrefix(t *testing.T) {
 }
 
 func TestResolveDirDataRootIsLink(t *testing.T) {
+	t.Parallel()
 	// 数据目录本身是联接（允许，和 paths.Open 一样）：备份目录落在联接的真实位置里面也要拒绝
 	realData := t.TempDir()
 	if _, err := paths.Init(realData); err != nil {

@@ -15,7 +15,8 @@ import (
 
 // 标题栏上的右栏钮开合右栏（笔记 D5、G）。
 func TestShellHeaderSideButton(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	tt := shellTester(a, 2048, 1030)
 	click(t, tt, "资料与活动（Ctrl+\\）")
 	if !hasKey(tt, "side") {
@@ -29,7 +30,8 @@ func TestShellHeaderSideButton(t *testing.T) {
 
 // D：标题栏：头像、标题；状态只说后台真有的（在回复、在等批准、在取数据），没有就空着，不显示条数。
 func TestShellHeaderStatus(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.demoMode = false
 	tt := shellTester(a, 2048, 1030)
 	if !tt.HasText("白羽") {
@@ -75,7 +77,8 @@ func TestShellHeaderStatus(t *testing.T) {
 
 // 玻璃：标题栏浮在消息列上面，消息列顶上让出标题栏；滚动时消息从标题栏下面透过去（列表顶 = 聊天区顶，不在标题栏下面开始）。
 func TestShellMessagesScrollUnderHeader(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	for i := range 80 {
 		a.msgs = append(a.msgs, &msg{id: "x" + string(rune('A'+i%26)) + string(rune('a'+i/26)), who: "白羽", text: "一句话", at: 60000 * int64(i+2)})
 	}

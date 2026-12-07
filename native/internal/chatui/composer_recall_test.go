@@ -25,6 +25,7 @@ func (r *composerRig) key(mods ui.Modifiers, k ui.Key) {
 }
 
 func TestComposerUpRecallsAndDownRestoresDraft(t *testing.T) {
+	t.Parallel()
 	r := focusedRecallRig(t, "第一句", "第二句")
 	r.key(0, ui.KeyUp)
 	if got := r.p.Main.Text; got != "第二句" {
@@ -49,6 +50,7 @@ func TestComposerUpRecallsAndDownRestoresDraft(t *testing.T) {
 }
 
 func TestComposerRecallKeepsTypedDraft(t *testing.T) {
+	t.Parallel()
 	r := focusedRecallRig(t, "旧的话")
 	r.tester.Type("写到一半")
 	r.tester.Frame()
@@ -68,6 +70,7 @@ func TestComposerRecallKeepsTypedDraft(t *testing.T) {
 }
 
 func TestComposerEscEndsRecallAndRestoresDraft(t *testing.T) {
+	t.Parallel()
 	r := focusedRecallRig(t, "旧的话")
 	r.tester.Type("草稿")
 	r.tester.Frame()
@@ -87,6 +90,7 @@ func TestComposerEscEndsRecallAndRestoresDraft(t *testing.T) {
 }
 
 func TestComposerUpInMultiLineMovesCaret(t *testing.T) {
+	t.Parallel()
 	r := focusedRecallRig(t, "历史")
 	r.tester.Type("第一行")
 	r.tester.Key(ui.Shift, ui.KeyEnter)
@@ -112,6 +116,7 @@ func TestComposerUpInMultiLineMovesCaret(t *testing.T) {
 }
 
 func TestComposerEditedRecallBecomesNewDraft(t *testing.T) {
+	t.Parallel()
 	r := focusedRecallRig(t, "甲", "乙")
 	r.key(0, ui.KeyUp)
 	r.tester.Type("改")
@@ -123,6 +128,7 @@ func TestComposerEditedRecallBecomesNewDraft(t *testing.T) {
 }
 
 func TestComposerHistoryMergesAndDedupes(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	p.Remember("  新发的 ")
 	p.Remember("   ")
@@ -141,6 +147,7 @@ func TestComposerHistoryMergesAndDedupes(t *testing.T) {
 }
 
 func TestComposerSendResetsRecall(t *testing.T) {
+	t.Parallel()
 	r := focusedRecallRig(t, "旧")
 	r.key(0, ui.KeyUp)
 	r.p.Remember("旧")

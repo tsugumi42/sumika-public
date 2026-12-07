@@ -131,6 +131,7 @@ func pumpTransfer(t *testing.T, a *app, q *uiQueue, tt *ui.Tester, ready func() 
 
 // 进度已经显示、下载请求还没回时点取消：点击不能被吞，晚回来的请求也不能把“已取消”盖回去。
 func TestMediaDownloadCancelWhileRequestPending(t *testing.T) {
+	t.Parallel()
 	v := view("download-event", "human", "编造发送者", "", t0)
 	v.Ref.Conversation = api.ConversationKey{Platform: "qq", Scene: "group", Conversation: "qq:group:90002"}
 	ref := &api.VideoDownloadRef{Source: v.Ref, Index: 1}
@@ -167,6 +168,7 @@ func TestMediaDownloadCancelWhileRequestPending(t *testing.T) {
 
 // 下载状态自行驱动界面，不依赖会话版本更新；完成后必须重读实际类型。
 func TestMediaDownloadControlsAndCompletedFile(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"video", "file"} {
 		for _, nested := range []bool{false, true} {
 			name := kind
@@ -259,6 +261,7 @@ func TestMediaDownloadControlsAndCompletedFile(t *testing.T) {
 }
 
 func TestDownloadFailureAndRetiredSubscription(t *testing.T) {
+	t.Parallel()
 	v := view("retired-download", "human", "编造发送者", "", t0)
 	ref := &api.VideoDownloadRef{Source: v.Ref, Index: 0}
 	v.Segments = []api.DisplaySegment{{Kind: "file", Name: "编造文件.bin", Download: ref}}

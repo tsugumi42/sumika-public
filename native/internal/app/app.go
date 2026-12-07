@@ -93,6 +93,8 @@ type Options struct {
 	LLM *llm.Client
 	// Now 是时钟；nil = time.Now
 	Now func() time.Time
+	// Clock 是测试可替换的计时器时钟（透传给渠道、出口、链接插件）；nil 时用 Now + 系统计时器
+	Clock types.Clock
 	// BackfillSettle 是 QQ 连上以后等多久才开始第一轮补录（等重连抖动过去）；0 是默认 30 秒，测试才改
 	BackfillSettle time.Duration
 	// LinkEchoWait 非 0 时代替配置里链接展开等回声的 echoWaitMS（规格-链接发送改版 A1；配置下限 500 毫秒），测试才改
@@ -134,6 +136,8 @@ type Options struct {
 	ModelRetry turn.RetryPolicy
 	// CatalogRetry 是模型目录取不到时后台重试的节奏（modelcatalog.go）；零值用 30 秒、1 分、2 分、5 分。测试换成自己的等待，不真的等
 	CatalogRetry CatalogRetry
+	// DisablePluginTrace 只供不验 logs/plugins 文件的测试关闭插件日志落盘；生产不设（false）。
+	DisablePluginTrace bool
 }
 
 // ChannelSpec 是往装配里多加的一个渠道：渠道名、平台（库文件名）、连的号和绑的角色、适配器、准入和分流。
@@ -477,8 +481,9 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 	var responder *channel.Responder
 	tc := turn.Config{
 		Root: root, Data: p,
-		Lifecycle: a.lifecycleConfig(),
-		Thinking:  string(cfg.Agent.Thinking.Group), RecentMessages: cfg.Agent.RecentMessages, Workdir: a.workdir(),
+		DisablePluginTrace: a.opt.DisablePluginTrace,
+		Lifecycle:          a.lifecycleConfig(),
+		Thinking:           string(cfg.Agent.Thinking.Group), RecentMessages: cfg.Agent.RecentMessages, Workdir: a.workdir(),
 		Now: a.now, Gate: desktopGate{app: a}, Logf: a.logfFor(applog.Turn), Warnf: a.warnFor(applog.Turn), Errorf: a.errorFor(applog.Turn), Debugf: a.debugFor(applog.Turn), Retry: a.opt.ModelRetry,
 		RefScope: memory.ScopeKey, // 参考信息块按听众的可见档存库（规格-提示词前缀稳定第七节）
 		OwnerPrivate: func(conv string) bool { // 开始新话题只允许主人的平台私聊（qq:private:<她的号>:<对方号>），对端是 qq.owner
@@ -754,6 +759,7 @@ func (a *App) shutdown(ctx context.Context, stopAdapter func()) error {
 	d.step(a.logf, "4 等提前压缩停下、停记忆插件", func() {
 		a.hub.Idle()
 		a.hub.StopPlugin(memplugin.ID)
+		a.hub.StopPlugin(lifetools.ID)
 	})
 	// 5. 出口：没发完的计划收尾，封库
 	d.step(a.logf, "5 关出口", a.outlet.Close)
@@ -827,6 +833,7 @@ func (a *App) cleanupWithContext(ctx context.Context) {
 	if a.hub != nil {
 		a.hub.Idle()
 		a.hub.StopPlugin(memplugin.ID)
+		a.hub.StopPlugin(lifetools.ID)
 	}
 	if a.outlet != nil {
 		a.outlet.Close()
@@ -867,8 +874,13 @@ func (a *App) closeProcesses() {
 	})
 }
 
-// clock 是各组件的钟：现在几点取 Options.Now，计时器用真的
-func (a *App) clock() types.Clock { return clock{now: a.now} }
+// clock 是各组件的钟：注入了 Options.Clock 时优先使用，否则现在几点取 Options.Now，计时器用真的
+func (a *App) clock() types.Clock {
+	if a.opt.Clock != nil {
+		return a.opt.Clock
+	}
+	return clock{now: a.now}
+}
 
 // workdir 是桌面 open 工具解析相对路径时的缺省目录。
 func (a *App) workdir() string {

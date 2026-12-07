@@ -40,6 +40,7 @@ func clickSummary(t *testing.T, tt *ui.Tester) {
 }
 
 func TestSummarizeRecallIsNotATool(t *testing.T) {
+	t.Parallel()
 	rec := &Step{ID: "r", Kind: StepRecall, State: StepDone, Recall: recallItems()}
 	if s := Summarize([]*Step{rec}); s.Text != "召回 3 条记忆" || s.Icon != "bookmark" || s.Running {
 		t.Errorf("只有召回：%+v", s)
@@ -59,6 +60,7 @@ func TestSummarizeRecallIsNotATool(t *testing.T) {
 }
 
 func TestRecallCardShowsItemsAndOnlyRealScores(t *testing.T) {
+	t.Parallel()
 	h := recallHost(map[string]*bool{}, DefaultSettings())
 	m := procMsg("p", 0, &Step{ID: "r", Kind: StepRecall, State: StepDone, Recall: recallItems()})
 	tt := msgsTester(h, []*Msg{m}, 900)
@@ -88,6 +90,7 @@ func TestRecallCardShowsItemsAndOnlyRealScores(t *testing.T) {
 }
 
 func TestRecallLongItemFoldsAndListScrolls(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("很长的一条记忆正文。", 40)
 	items := []RecallItem{{Text: long, Kind: "fact", Source: "原话"}}
 	for i := 0; i < 30; i++ {
@@ -119,6 +122,7 @@ func TestRecallLongItemFoldsAndListScrolls(t *testing.T) {
 
 // 模型主动调的记忆工具仍是工具卡：展开能看到它返回的内容（和自动召回分开）。
 func TestActiveMemoryToolCardShowsReturn(t *testing.T) {
+	t.Parallel()
 	h := Host{T: Derive(DefaultSettings()), Column: 720}
 	yes := true
 	steps := []*Step{{ID: "s", Kind: StepSearch, State: StepDone, Tool: "memory_search", Target: "虚构乐器", Output: "找到 1 条：编造人物甲在练虚构乐器"}}
@@ -135,6 +139,7 @@ func TestActiveMemoryToolCardShowsReturn(t *testing.T) {
 
 // LOOK_SHOT：浅色、深色各出一张，给人看。
 func TestRecallLookShot(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("LOOK_SHOT")
 	if dir == "" {
 		t.Skip("设 LOOK_SHOT 才出图")
@@ -168,6 +173,7 @@ func TestRecallLookShot(t *testing.T) {
 }
 
 func TestRecallCardShowsPrevious(t *testing.T) {
+	t.Parallel()
 	h := recallHost(map[string]*bool{}, DefaultSettings())
 	its := recallItems()
 	its[1].Previous = []RecallPrior{{Text: "旧的住址甲", At: 1_759_000_000_000}, {Text: "旧的住址乙", At: 1_758_000_000_000}}

@@ -27,8 +27,15 @@ func memApp(t *testing.T, m api.MemoryReader) (*app, *uiQueue) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	a := &app{rail: 2, ctx: ctx, cancel: cancel, keys: map[string]api.ConversationKey{}}
+	setFlatSurface(a)
 	q := &uiQueue{}
-	a.postFn = q.post
+	q.bind(a)
+	switch gm := m.(type) {
+	case *gatedMemory:
+		gm.q = q
+	case *gatedMem:
+		gm.q = q
+	}
 	a.attachMemory(m)
 	return a, q
 }
@@ -37,8 +44,16 @@ func memApp(t *testing.T, m api.MemoryReader) (*app, *uiQueue) {
 // 合并队列低优先级跑、CPU 80% 以上时，后台协程停几秒很常见。
 const uiWaitLimit = time.Minute
 
-// settleMem 反复倒界面线程的队列，直到静下来（后台线程的结果会引出新的请求）
+// settleMem 反复倒界面线程的队列，直到静下来（后台线程的结果会引出新的请求）。
+// 队列绑定了 app 的后台任务跟踪（q.bind）时走事件同步（零固定 sleep）；否则退回短静默等待。
 func settleMem(q *uiQueue) {
+	q.mu.Lock()
+	tracked := q.tracked
+	q.mu.Unlock()
+	if tracked {
+		q.waitIdle(5 * time.Second)
+		return
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	quiet := 0
 	for time.Now().Before(deadline) {
@@ -129,6 +144,7 @@ func demoRowText(i int) string {
 
 // 打开页面：挑第一个有库的角色，列表第一页出来，左栏的数字和编的数据一致
 func TestMemoryPageOpensWithFirstCharacterAndCounts(t *testing.T) {
+	t.Parallel()
 	h := newMemHarness(t, newDemoMemory(), 2048, 1030)
 	p := &h.a.mem
 	if p.char != "suzune" || p.phase != "ready" || len(p.rows) != 50 || !p.more {
@@ -159,6 +175,7 @@ func TestMemoryPageOpensWithFirstCharacterAndCounts(t *testing.T) {
 
 // 六种状态：空、加载、出错、没有记忆库、没迁移、搜不到
 func TestMemoryPageSixStates(t *testing.T) {
+	t.Parallel()
 	// 空：有库但一条都没有
 	empty := newDemoMemoryN([]string{"suzune"}, 0)
 	h := newMemHarness(t, empty, 2048, 1030)
@@ -233,6 +250,7 @@ func TestMemoryPageSixStates(t *testing.T) {
 
 // 连敲搜索词：停下来才发一次请求；中文输入走真的输入框
 func TestMemoryPageSearchTypedDebounced(t *testing.T) {
+	t.Parallel()
 	d := newDemoMemory()
 	var calls atomic.Int32
 	h := newMemHarness(t, &countingMem{demoMemory: d, calls: &calls}, 2048, 1030)
@@ -280,6 +298,7 @@ func (c *countingMem) ListMemory(ctx context.Context, req api.MemoryListRequest)
 
 // 切种类、状态组、范围，切角色：结果和编的数据逐一对上
 func TestMemoryPageFiltersAndCharacterSwitch(t *testing.T) {
+	t.Parallel()
 	h := newMemHarness(t, newDemoMemory(), 2048, 1030)
 	p := &h.a.mem
 	h.click("约定 20")
@@ -314,6 +333,7 @@ func TestMemoryPageFiltersAndCharacterSwitch(t *testing.T) {
 
 // 选中一条：详情分块出来，证据、出处、变化各自取；出处原话撤回的不显示正文；找不到的照实写
 func TestMemoryPageDetailTabs(t *testing.T) {
+	t.Parallel()
 	h := newMemHarness(t, newDemoMemory(), 2048, 1030)
 	p := &h.a.mem
 	// 第 3 条是待确认（i%7==3），出处数 [0,1,3,5,12][3%5] = 5
@@ -384,6 +404,7 @@ func TestMemoryPageDetailTabs(t *testing.T) {
 
 // 请求号：连发时旧结果晚到不能盖掉新的（改坏检查：去掉 memApplyList 里的 p.req != req，这个测试变红）
 func TestMemoryPageStaleListResultIsDropped(t *testing.T) {
+	t.Parallel()
 	d := newDemoMemory()
 	gate := make(chan struct{})
 	slow := &gatedMem{demoMemory: d, block: "AAA", gate: gate}
@@ -417,12 +438,19 @@ type gatedMem struct {
 	*demoMemory
 	block string
 	gate  chan struct{}
+	q     *uiQueue
 	done  atomic.Int32 // 卡在闸门上的那次请求读完了
 }
 
 func (g *gatedMem) ListMemory(ctx context.Context, req api.MemoryListRequest) (api.Result[api.MemoryPage], error) {
 	if req.Query == g.block {
+		if g.q != nil {
+			g.q.track(-1)
+		}
 		<-g.gate
+		if g.q != nil {
+			g.q.track(1)
+		}
 		defer g.done.Add(1)
 	}
 	return g.demoMemory.ListMemory(ctx, req)
@@ -430,6 +458,7 @@ func (g *gatedMem) ListMemory(ctx context.Context, req api.MemoryListRequest) (a
 
 // 滚到离底 10 行才取下一页，一次只取一页；下一页没取到：保留已取的，底部写"没取到，点这里重试"
 func TestMemoryPagePagingNearBottom(t *testing.T) {
+	t.Parallel()
 	d := newDemoMemoryN([]string{"suzune"}, 400)
 	var inflight, maxInflight, pages atomic.Int32
 	m := &pagingMem{demoMemory: d, inflight: &inflight, max: &maxInflight, pages: &pages}
@@ -501,6 +530,7 @@ func (g *pagingMem) ListMemory(ctx context.Context, req api.MemoryListRequest) (
 
 // 换读服务（宿主切 archive / receive）：整页清回空，旧订阅取消；nil 是后台没起来
 func TestMemoryPageReaderSwap(t *testing.T) {
+	t.Parallel()
 	d1 := newDemoMemory()
 	h := newMemHarness(t, d1, 2048, 1030)
 	p := &h.a.mem
@@ -541,11 +571,13 @@ func TestMemoryPageReaderSwap(t *testing.T) {
 
 // 库里有变化：计数立刻更新，列表不自己乱跳，出"有 N 处变化，点这里刷新"；什么都没点时自动刷新
 func TestMemoryPageChangeNotice(t *testing.T) {
+	t.Parallel()
 	d := newDemoMemory()
 	h := newMemHarness(t, d, 2048, 1030)
 	p := &h.a.mem
 	// 什么都没点、没选中、在最顶端：自动刷新，新的一条出现在最上面
 	d.Bump("suzune")
+	h.q.waitPost(time.Second)
 	h.frame()
 	if len(p.rows) != 50 || p.rows[0].Text != "刚刚新写的一条（演示）" {
 		t.Fatalf("自动刷新：%d 行，第一行 %q", len(p.rows), p.rows[0].Text)
@@ -557,6 +589,7 @@ func TestMemoryPageChangeNotice(t *testing.T) {
 	h.click(demoRowText(4))
 	before := p.rows[0].Ref
 	d.Bump("suzune")
+	h.q.waitPost(time.Second)
 	h.frame()
 	if p.rows[0].Ref != before {
 		t.Error("选中了一条以后，列表不该自己重排")
@@ -575,6 +608,7 @@ func TestMemoryPageChangeNotice(t *testing.T) {
 
 // 窄窗口：详情盖在列表上，能回去
 func TestMemoryPageNarrowWindowOverlay(t *testing.T) {
+	t.Parallel()
 	h := newMemHarness(t, newDemoMemory(), 1000, 800)
 	if _, ok := h.tt.Find("点左边的一条，看她凭什么记下它"); ok {
 		t.Fatal("窄窗口里没选中时不该占详情栏")
@@ -596,6 +630,7 @@ func TestMemoryPageNarrowWindowOverlay(t *testing.T) {
 
 // 最近变动：列出、点一行去看那一条
 func TestMemoryPageRecentChanges(t *testing.T) {
+	t.Parallel()
 	h := newMemHarness(t, newDemoMemory(), 2048, 1030)
 	h.click("最近变动")
 	p := &h.a.mem
@@ -610,6 +645,7 @@ func TestMemoryPageRecentChanges(t *testing.T) {
 
 // 页面上没有会改库的按钮（第一步只看不改）：整个页面的字里没有这些词
 func TestMemoryPageHasNoWriteButtons(t *testing.T) {
+	t.Parallel()
 	h := newMemHarness(t, newDemoMemory(), 2048, 1030)
 	h.click(demoRowText(3))
 	for _, tab := range []string{"出处", "变化", "详情"} {
@@ -627,6 +663,7 @@ func TestMemoryPageHasNoWriteButtons(t *testing.T) {
 // 设计自查（docs/设计自查.md 第二、三条）：很长的无空格正文、很长的范围标签，在 2048×1030 下不把布局撑开——
 // 每一段字的右边缘都在窗口里，列表里的字不压到详情栏，详情栏的字不出窗口
 func TestMemoryPageLongTextStaysInsideTheirColumns(t *testing.T) {
+	t.Parallel()
 	d := newDemoMemory()
 	long := strings.Repeat("很长的没有空格的文字", 40)
 	d.rows["suzune"][1].Text = long
@@ -653,6 +690,7 @@ func TestMemoryPageLongTextStaysInsideTheirColumns(t *testing.T) {
 // 放大十倍（规格-记忆页 第十节第 9 条的界面一半）：10 个角色、每个 3000 条事实 + 1000 个片段，翻到 1000 行：
 // 窗口里的字段数（虚拟列表只建看得见的行）、滚动每帧耗时。数字写进测试输出，提交说明从输出里抄
 func TestMemoryPageScaleTenfold(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("放大十倍的量数很慢，-short 跳过")
 	}
@@ -710,6 +748,7 @@ func TestMemoryPageScaleTenfold(t *testing.T) {
 
 // 标签两两不同才能交给 ChipChoice / Dropdown（重复会 panic）；键 ↔ 标签的翻译：标签里的数字变了，选中项跟着键走
 func TestMemoryPageLabelHelpers(t *testing.T) {
+	t.Parallel()
 	got := uniqLabels([]string{"铃音 · 5", "铃音 · 5", "铃花 · 5", "铃音 · 5"})
 	want := []string{"铃音 · 5", "铃音 · 5（2）", "铃花 · 5", "铃音 · 5（3）"}
 	for i := range want {
@@ -743,6 +782,7 @@ func TestMemoryPageLabelHelpers(t *testing.T) {
 
 // 下拉：打开、选一项，键跟着变
 func TestMemoryPageDropdownPick(t *testing.T) {
+	t.Parallel()
 	vals := []string{"", "x", "y"}
 	labels := []string{"会话：全部", "群一 · 3", "群二 · 5"}
 	key := ""
@@ -818,6 +858,7 @@ func (c *countMem) waitSubs(t *testing.T, want int) {
 // 切到别的页：订阅取消、不再发请求；后台提交了新东西也不动；回来：重新订、重新取，角色、筛选、选中项还在，走开时新写的那条出现
 // （改坏检查：去掉 view 开头的 memSync，订阅一直活着，waitSubs(0) 报错）
 func TestMemoryPageSubscriptionStopsWhenLeaving(t *testing.T) {
+	t.Parallel()
 	m := &countMem{demoMemory: newDemoMemory()}
 	h := newMemHarness(t, m, 2048, 1030)
 	p := &h.a.mem
@@ -861,6 +902,7 @@ func TestMemoryPageSubscriptionStopsWhenLeaving(t *testing.T) {
 
 // 窗口隐藏 / 最小化：记忆页在前台也不订阅（away 标记由窗口事件设）；显示回来再订
 func TestMemoryPageSubscriptionStopsWhenWindowHidden(t *testing.T) {
+	t.Parallel()
 	m := &countMem{demoMemory: newDemoMemory()}
 	h := newMemHarness(t, m, 2048, 1030)
 	if m.subs() != 1 {
@@ -880,6 +922,7 @@ func TestMemoryPageSubscriptionStopsWhenWindowHidden(t *testing.T) {
 
 // 在途的查询跟着取消：卡在读服务里的列表请求，离开页面时它的 ctx 被取消；晚到的失败结果不把页面弄成"出错"；回来重新取成功
 func TestMemoryPageInFlightQueryCancelledWhenLeaving(t *testing.T) {
+	t.Parallel()
 	m := &countMem{demoMemory: newDemoMemory(), blockFirst: "第 7 条"}
 	h := newMemHarness(t, m, 2048, 1030)
 	p := &h.a.mem
@@ -915,6 +958,7 @@ func TestMemoryPageInFlightQueryCancelledWhenLeaving(t *testing.T) {
 
 // 回来以后选中项在走开时变了（状态组不同）：详情栏标"这条刚刚变了"
 func TestMemoryPageResumeMarksChangedDetail(t *testing.T) {
+	t.Parallel()
 	m := &changeMem{countMem: &countMem{demoMemory: newDemoMemory()}}
 	h := newMemHarness(t, m, 2048, 1030)
 	p := &h.a.mem
@@ -948,6 +992,7 @@ func (c *changeMem) ReadMemoryDetail(ctx context.Context, character, ref string)
 // 出处原话在内存里最多留 20 条（取了 30 条，剩最近的 20 条）；离开记忆页就清；等的时候被丢掉的，结果回来也不留
 // （改坏检查：去掉 memLoadQuote 里按 memQuoteKeep 丢最早的那段，长度变 30 报错）
 func TestMemoryPageQuoteCapAndClearOnLeave(t *testing.T) {
+	t.Parallel()
 	m := &manySourcesMem{demoMemory: newDemoMemory()}
 	h := newMemHarness(t, m, 2048, 1030)
 	p := &h.a.mem
@@ -995,6 +1040,7 @@ func (c *manySourcesMem) ReadMemoryDetail(ctx context.Context, character, ref st
 // 对照：同样拖选详情里的正文，剪贴板里有（证明这个测试选得中、复制得到）
 // （改坏检查：memQuoteBody 里的 ui.Text 加回 .Selectable()，第一个断言报错）
 func TestMemoryPageQuoteIsNotSelectable(t *testing.T) {
+	t.Parallel()
 	h := newMemHarness(t, &retextMem{demoMemory: newDemoMemory()}, 2048, 1030)
 	h.click(demoRowText(3))
 	// 从这段字的头拖到尾、复制：能选中的字剪贴板里就有，不能选中的没有
@@ -1033,6 +1079,7 @@ func (c *retextMem) ReadMemoryDetail(ctx context.Context, character, ref string)
 
 // 正式只读服务接到实际页面：共用事实随角色切换保留，专属条目和未见原话不跟过去。
 func TestMemoryPageSharedSourceAndRoleBoundary(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	p, err := paths.Init(t.TempDir())
 	if err != nil {

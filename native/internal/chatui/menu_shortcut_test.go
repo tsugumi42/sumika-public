@@ -11,6 +11,7 @@ func hasCtrlC(got string) bool {
 
 // 选中了文字：复制右边标 Ctrl+C（mygo 的可选文字自带，复制的就是选区）；没选中复制整条，没有对应的键，不标。
 func TestMessageMenuCopyShortcutOnlyWithSelection(t *testing.T) {
+	t.Parallel()
 	r := newMenuRig(t, false, true, false)
 	x, y := r.selectMiddle(t)
 	r.tt.RightClickAt(x, y)
@@ -29,6 +30,7 @@ func TestMessageMenuCopyShortcutOnlyWithSelection(t *testing.T) {
 
 // 能回复的会话里，纯图片没有文字可引用：回复变灰、右边写原因，点了没反应；不是整项消失。
 func TestMessageMenuReplyGreysOutWithoutText(t *testing.T) {
+	t.Parallel()
 	r := newMenuRig(t, false, true, true)
 	img, ok := r.tt.Find("查看图片")
 	if !ok {

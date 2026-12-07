@@ -35,6 +35,7 @@ func stateOf(file string, hasSchema bool, tracks ...TrackState) State {
 }
 
 func TestDecideCreate(t *testing.T) {
+	t.Parallel()
 	tracks := []Track{readyTrack(), {Name: "memory-index", Version: 1}}
 	d, err := Decide(State{File: "new.db"}, tracks)
 	if err != nil {
@@ -46,6 +47,7 @@ func TestDecideCreate(t *testing.T) {
 }
 
 func TestDecideTooNewWinsOverNormalTrack(t *testing.T) {
+	t.Parallel()
 	chat := readyTrack() // latest 3, min_reader 2
 	qq := reqTrack()     // latest 2, min_reader 2
 	st := stateOf("x.db", true,
@@ -66,6 +68,7 @@ func TestDecideTooNewWinsOverNormalTrack(t *testing.T) {
 }
 
 func TestDecideReadNewer(t *testing.T) {
+	t.Parallel()
 	chat := readyTrack() // latest 3, min_reader 2
 	st := stateOf("x.db", true,
 		TrackState{Name: "chat", HasGooseTable: true, Applied: 9, Schema: &SchemaRow{Track: "chat", Version: 9, MinReader: 2}},
@@ -87,6 +90,7 @@ func TestDecideReadNewer(t *testing.T) {
 }
 
 func TestDecideOpenWithoutSchema(t *testing.T) {
+	t.Parallel()
 	chat := readyTrack()
 	st := stateOf("x.db", false, TrackState{Name: "chat", HasGooseTable: true, Applied: 3})
 	d, err := Decide(st, []Track{chat})
@@ -99,6 +103,7 @@ func TestDecideOpenWithoutSchema(t *testing.T) {
 }
 
 func TestDecideOpenMissingRow(t *testing.T) {
+	t.Parallel()
 	chat := readyTrack()
 	qq := reqTrack()
 	st := stateOf("x.db", true,
@@ -115,6 +120,7 @@ func TestDecideOpenMissingRow(t *testing.T) {
 }
 
 func TestDecideOpenSchemaBehindGoose(t *testing.T) {
+	t.Parallel()
 	chat := readyTrack()
 	st := stateOf("x.db", true,
 		TrackState{Name: "chat", HasGooseTable: true, Applied: 3, Schema: &SchemaRow{Track: "chat", Version: 2, MinReader: 2}},
@@ -129,6 +135,7 @@ func TestDecideOpenSchemaBehindGoose(t *testing.T) {
 }
 
 func TestDecideOpenCurrent(t *testing.T) {
+	t.Parallel()
 	chat := readyTrack()
 	st := stateOf("x.db", true,
 		TrackState{Name: "chat", HasGooseTable: true, Applied: 3, Schema: &SchemaRow{Track: "chat", Version: 3, MinReader: 2}},
@@ -143,6 +150,7 @@ func TestDecideOpenCurrent(t *testing.T) {
 }
 
 func TestDecideMigrate(t *testing.T) {
+	t.Parallel()
 	chat := readyTrack() // 3
 	qq := reqTrack()     // 2
 	st := stateOf("x.db", true,
@@ -165,6 +173,7 @@ func TestDecideMigrate(t *testing.T) {
 // 没有版本表的老库：goose 的号超过程序 latest 时不再假装能读（规格第 3 条 3a 扩大）；
 // 落后就按 0 版推断，迁并补写。
 func TestDecideLegacyWithoutSchema(t *testing.T) {
+	t.Parallel()
 	chat := readyTrack() // latest 3, min_reader 2
 	t.Run("更高就是太新", func(t *testing.T) {
 		st := stateOf("x.db", false, TrackState{Name: "chat", HasGooseTable: true, Applied: 9})
@@ -203,6 +212,7 @@ func TestDecideLegacyWithoutSchema(t *testing.T) {
 }
 
 func TestDecideFixedTrack(t *testing.T) {
+	t.Parallel()
 	index := Track{Name: "memory-index", Version: Floors["memory-index"]}
 	st := stateOf("x.db", true, TrackState{Name: "memory-index", Applied: Floors["memory-index"], Schema: &SchemaRow{Track: "memory-index", Version: Floors["memory-index"], MinReader: Floors["memory-index"]}})
 	st.UserTables = []string{"memory_vectors"}
@@ -228,6 +238,7 @@ func TestDecideFixedTrack(t *testing.T) {
 // 规格第 3 条 3a：goose 比版本表新、也比程序新（较新的程序迁完、写版本表之前崩了），
 // 版本表里的 min_reader 不可信，按太新处理。
 func TestDecideSchemaBehindAndGooseAhead(t *testing.T) {
+	t.Parallel()
 	chat := readyTrack() // latest 3
 	cases := []struct {
 		name          string
@@ -262,6 +273,7 @@ func TestDecideSchemaBehindAndGooseAhead(t *testing.T) {
 }
 
 func TestDecideUnknownSchema(t *testing.T) {
+	t.Parallel()
 	chat := readyTrack()
 	st := stateOf("x.db", false, TrackState{Name: "chat", Applied: 0})
 	st.UserTables = []string{"some_other_program_table"}
@@ -275,6 +287,7 @@ func TestDecideUnknownSchema(t *testing.T) {
 }
 
 func TestDecideAcceptsLegacyWithoutGoose(t *testing.T) {
+	t.Parallel()
 	memory := mapTrack("memory", 0, map[int64]string{1: markerBreaking + "\nCREATE TABLE m (id INTEGER);\n"})
 	memory.AcceptNoGoose = true
 	st := stateOf("x.db", false, TrackState{Name: "memory", Applied: 0})
@@ -292,6 +305,7 @@ func TestDecideAcceptsLegacyWithoutGoose(t *testing.T) {
 }
 
 func TestDecideEmptyDatabaseIsFresh(t *testing.T) {
+	t.Parallel()
 	d, err := Decide(State{File: "empty.db", Exists: true}, []Track{readyTrack()})
 	if err != nil {
 		t.Fatal(err)
@@ -303,6 +317,7 @@ func TestDecideEmptyDatabaseIsFresh(t *testing.T) {
 
 // 只有 sumika_schema、没有 goose 表：不算“有用户表”，按新建走（规格第 3 条 3b）。
 func TestDecideSchemaOnlyIsFresh(t *testing.T) {
+	t.Parallel()
 	st := State{
 		File: "schema-only.db", Exists: true, HasSchema: true,
 		SchemaRows: map[string]SchemaRow{"memory-index": {Track: "memory-index", Version: 1, MinReader: 1}},
@@ -319,6 +334,7 @@ func TestDecideSchemaOnlyIsFresh(t *testing.T) {
 
 // 规格第 3 条第 4 步先于第 6 步：一轨较新、一轨有待跑时整份不迁。
 func TestDecideNewerWinsOverPending(t *testing.T) {
+	t.Parallel()
 	chat := readyTrack() // latest 3
 	qq := reqTrack()     // latest 2
 	st := stateOf("x.db", true,
@@ -342,6 +358,7 @@ func TestDecideNewerWinsOverPending(t *testing.T) {
 }
 
 func TestDecideRejectsUnknownTrackState(t *testing.T) {
+	t.Parallel()
 	st := stateOf("x.db", true, TrackState{Name: "other", HasGooseTable: true})
 	if _, err := Decide(st, []Track{readyTrack()}); err == nil {
 		t.Fatal("探查结果缺这条轨时要报错")

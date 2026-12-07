@@ -129,6 +129,7 @@ func phaseLocalOptions(t *testing.T, initialized bool) backend.Options {
 
 // 零小号：全新目录和已初始化目录都停在 phaseLocal，本地私聊能写；全新目录复制了示例卡。
 func TestHostZeroAccountsStartsLocal(t *testing.T) {
+	t.Parallel()
 	for _, initialized := range []bool{false, true} {
 		name := "全新目录"
 		if initialized {
@@ -201,6 +202,7 @@ func TestHostOneAccountFreshDirInitializesThenArchive(t *testing.T) {
 func TestHostLocalManualReceive(t *testing.T) {
 	t.Parallel()
 	t.Run("成功进接收中", func(t *testing.T) {
+		t.Parallel()
 		opt := phaseLocalOptions(t, true)
 		var log stateLog
 		h := newHost(opt, log.add)
@@ -210,7 +212,9 @@ func TestHostLocalManualReceive(t *testing.T) {
 			t.Fatalf("%+v", log.last())
 		}
 		writePhaseLocalConfig(t, opt.DataDir, "http://127.0.0.1:1/v1", "ws://127.0.0.1:1/", "编的令牌")
+		h.op.Lock()
 		h.account, h.qqCount, h.noRecv = "100", 1, ""
+		h.op.Unlock()
 		if r := h.startReceive(); r.Outcome != receiveStarted {
 			t.Fatalf("从本地开始接收：%+v", r)
 		}
@@ -219,6 +223,7 @@ func TestHostLocalManualReceive(t *testing.T) {
 		}
 	})
 	t.Run("失败回本地", func(t *testing.T) {
+		t.Parallel()
 		opt := phaseLocalOptions(t, true)
 		var log stateLog
 		h := newHost(opt, log.add)
@@ -235,7 +240,9 @@ func TestHostLocalManualReceive(t *testing.T) {
 		if text == string(b) || os.WriteFile(file, []byte(text), 0o644) != nil {
 			t.Fatal("没改到 URL")
 		}
+		h.op.Lock()
 		h.account, h.qqCount, h.noRecv = "100", 1, ""
+		h.op.Unlock()
 		if r := h.startReceive(); r.Outcome != receiveOpenFailed || !r.Retryable() {
 			t.Fatalf("完整接收开不了应回可重试的失败：%+v", r)
 		}
@@ -289,7 +296,9 @@ func TestHostLocalManualReceiveRejectsRunningTurn(t *testing.T) {
 		t.Fatalf("%+v", log.last())
 	}
 	writePhaseLocalConfig(t, opt.DataDir, srv.URL, "ws://127.0.0.1:1/", "编的令牌")
+	h.op.Lock()
 	h.account, h.qqCount, h.noRecv = "100", 1, ""
+	h.op.Unlock()
 	key := api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: "console:" + phaseLocalChar}
 	sent := make(chan error, 1)
 	go func() { sent <- h.desk.Reader.SendLocal(context.Background(), key, "在吗", nil) }()
@@ -326,11 +335,9 @@ func TestHostLocalManualReceiveRejectsRunningTurn(t *testing.T) {
 // 自动接收：协议端连不上时留在本地可用，不拆后台，本地回合不受影响。
 func TestHostAutoReceiveStaysLocalWhenPeerDown(t *testing.T) {
 	t.Parallel()
-	old := autoReceiveDelays
-	autoReceiveDelays = []time.Duration{time.Millisecond}
-	t.Cleanup(func() { autoReceiveDelays = old })
 	opt := phaseLocalOptions(t, true)
 	sh, log := autoShell(t, opt)
+	sh.autoDelays = []time.Duration{time.Millisecond}
 	sh.host.start()
 	defer sh.host.shutdown()
 	if log.last().Phase != phaseLocal {

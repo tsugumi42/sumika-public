@@ -98,6 +98,46 @@ func guardFixture(t *testing.T, e *testEnv, enabled bool) string {
 	return guardFixtureKeys(t, e, enabled, "model: gte-multilingual-base")
 }
 
+var (
+	guardFixtureDBOnce  sync.Once
+	guardFixtureDBBytes []byte
+)
+
+func guardFixtureTemplate(t *testing.T) []byte {
+	t.Helper()
+	guardFixtureDBOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "sumika-guard-tpl-*")
+		if err != nil {
+			return
+		}
+		defer os.RemoveAll(dir)
+		f := filepath.Join(dir, "memory.db")
+		db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(f))
+		if err != nil {
+			return
+		}
+		ok := true
+		for _, q := range []string{
+			`CREATE TABLE facts (id TEXT PRIMARY KEY, kind TEXT, status TEXT, text TEXT, subject TEXT, scope TEXT, conversation TEXT, created_at INTEGER, learned_at INTEGER, temporal TEXT, valid_to INTEGER)`,
+			`CREATE TABLE episodes (id TEXT PRIMARY KEY, text TEXT, scope TEXT, conversation TEXT, created_at INTEGER, learned_at INTEGER, status TEXT)`,
+			`INSERT INTO facts VALUES ('100', 'fact', 'active', '主人把备用电池收在蓝柜底层', 'owner', 'owner', '', 1, 1, NULL, NULL)`,
+		} {
+			if _, err := db.Exec(q); err != nil {
+				ok = false
+				break
+			}
+		}
+		_ = db.Close()
+		if !ok {
+			return
+		}
+		if b, err := os.ReadFile(f); err == nil && len(b) > 0 {
+			guardFixtureDBBytes = b
+		}
+	})
+	return guardFixtureDBBytes
+}
+
 // guardFixtureKeys 是 guardFixture 的底：embed 一节里 enabled 前面写哪些键由调用方给
 func guardFixtureKeys(t *testing.T, e *testEnv, enabled bool, embedKeys string) string {
 	t.Helper()
@@ -117,6 +157,12 @@ func guardFixtureKeys(t *testing.T, e *testEnv, enabled bool, embedKeys string) 
 	file = filepath.Join(e.data, "go", "characters", testChar, "memory.db")
 	if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
 		t.Fatal(err)
+	}
+	if tpl := guardFixtureTemplate(t); tpl != nil {
+		if err := os.WriteFile(file, tpl, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return file
 	}
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(file))
 	if err != nil {

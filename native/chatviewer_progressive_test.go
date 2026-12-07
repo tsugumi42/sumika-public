@@ -38,6 +38,7 @@ func noModal(t *testing.T, tt *ui.Tester, when string) {
 
 // 加载快（低于阈值就好了）：逐帧都没有浮层、没有加载指示，图一直在，尺寸不变。
 func TestViewerFastLoadShowsNoOverlay(t *testing.T) {
+	t.Parallel()
 	a, tt, big := loadingApp(t)
 	if err := tt.Click("查看图片"); err != nil {
 		t.Fatal(err)
@@ -77,6 +78,7 @@ func TestViewerFastLoadShowsNoOverlay(t *testing.T) {
 
 // 加载慢：阈值之前没有指示，阈值之后出现在右下角；原图好了指示消失，尺寸不变。
 func TestViewerSlowLoadShowsCornerSpinner(t *testing.T) {
+	t.Parallel()
 	a, tt, big := loadingApp(t)
 	if err := tt.Click("查看图片"); err != nil {
 		t.Fatal(err)
@@ -120,6 +122,7 @@ func TestViewerSlowLoadShowsCornerSpinner(t *testing.T) {
 
 // 失败：角落出现失败图标（不等阈值），图还在，没有浮层。
 func TestViewerFailureShowsCornerIcon(t *testing.T) {
+	t.Parallel()
 	a, tt, big := loadingApp(t)
 	if err := tt.Click("查看图片"); err != nil {
 		t.Fatal(err)

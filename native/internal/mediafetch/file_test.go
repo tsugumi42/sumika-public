@@ -19,6 +19,7 @@ func (fn fileResolverFunc) FileURL(ctx context.Context, conv string, s types.Seg
 }
 
 func TestFileDownloadPolicy(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, file, body, state string
 		size                    int64
@@ -81,6 +82,7 @@ func TestFileDownloadPolicy(t *testing.T) {
 }
 
 func TestFileURLResolutionAndRefresh(t *testing.T) {
+	t.Parallel()
 	for _, initial := range []string{"", testSegURL("/old")} {
 		t.Run(initial, func(t *testing.T) {
 			e := newEnv(t)
@@ -131,6 +133,7 @@ func TestFileURLResolutionAndRefresh(t *testing.T) {
 }
 
 func TestForwardFileTaskIdentity(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	e.serve("/file", 200, []byte("编造文件"))

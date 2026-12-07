@@ -25,6 +25,7 @@ func stepBy(tt *ui.Tester, d time.Duration) {
 
 // Fill：悬停的底 140 毫秒淡进，离开淡出；减少动态效果时颜色照样淡变（AnimateColor 本来就不受它影响）。
 func TestFillFadesHover(t *testing.T) {
+	t.Parallel()
 	for _, reduce := range []bool{false, true} {
 		tk := Derive(DefaultSettings())
 		tt := ui.NewTester(func(c *ui.Context) {
@@ -62,6 +63,7 @@ func TestFillFadesHover(t *testing.T) {
 
 // 悬停操作条的透明度通道带 NonMotion：减少动态效果时仍然淡入，不是硬切。
 func TestHoverBarFadesUnderReduceMotion(t *testing.T) {
+	t.Parallel()
 	r := newBarRig(t, plainMsg(false), false, true)
 	r.away()
 	stepBy(r.tt, time.Second)
@@ -79,6 +81,7 @@ func TestHoverBarFadesUnderReduceMotion(t *testing.T) {
 
 // 新消息进场（行内状态驱动那一套）：减少动态效果时淡入还在、位移为 0。
 func TestAppearFadesUnderReduceMotion(t *testing.T) {
+	t.Parallel()
 	for _, reduce := range []bool{false, true} {
 		tk := Derive(DefaultSettings())
 		seen := map[string]bool{}
@@ -118,6 +121,7 @@ func TestAppearFadesUnderReduceMotion(t *testing.T) {
 
 // 选区条这类小浮层：第一次出现淡入加 2 像素（150），消失淡出（100）；减少动态时只淡不位移；选区条位置变动时跟手。
 func TestTipTransitionPopover(t *testing.T) {
+	t.Parallel()
 	for _, reduce := range []bool{false, true} {
 		tk := Derive(DefaultSettings())
 		open := false

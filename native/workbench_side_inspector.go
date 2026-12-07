@@ -77,7 +77,7 @@ func (a *app) sideDetailFetch(st *sideContextState, id string) {
 	delete(st.detailErr, id)
 	gen := st.gen
 	ctx := a.base()
-	go func() {
+	a.goBG(func() {
 		d, err := src.RequestDetail(ctx, id)
 		a.post(func() {
 			cur := &a.workbench.shell.sideContext
@@ -101,7 +101,7 @@ func (a *app) sideDetailFetch(st *sideContextState, id string) {
 			}
 			cur.detail[id] = d
 		})
-	}()
+	})
 }
 
 // sideRequestDetail 画检查器：四页的分段选择，下面是当前页。内容在右栏的滚动区里一起滚。

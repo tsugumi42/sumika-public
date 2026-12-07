@@ -52,7 +52,8 @@ func TestAttentionNotifiesOnlyWhenWindowNotForeground(t *testing.T) {
 // 弹不弹只看"窗口在前台 且 正摆着的是这个会话"：在前台但看的是别的会话、停在设置页、窗口在后台，都弹；
 // 看着的会话换成通知说的那个，就不弹。走真的根视图，验证每帧确实把"正摆着哪个会话"交了出来。
 func TestAttentionSkipsOnlyWhenWatchingThatConversation(t *testing.T) {
-	a := shellApp()
+	t.Parallel()
+	a := shellAppFlat()
 	a.rail, a.sel = 0, "local:r1"
 	tt := shellTester(a, 2048, 1030)
 	var got []shown
@@ -121,6 +122,7 @@ func TestAttentionConversationFromID(t *testing.T) {
 // 点通知：窗口叫出来（这里没有真窗口，只验界面状态）、切到通知说的会话并滚到最新一条；
 // 已经选中它就不重订阅只滚到底；会话不在列表里不乱动；别的通知不管。走真后端和真会话表。
 func TestNotificationClickOpensThatConversation(t *testing.T) {
+	t.Parallel()
 	h := wbUI(t, llmtest.Script{Reply: llmtest.Text("编造回复")}, nil)
 	s := &shell{a: h.a}
 	if h.a.sel != "console:char00" {

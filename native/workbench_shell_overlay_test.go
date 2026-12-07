@@ -23,6 +23,7 @@ func overlayApp(n int) *app {
 }
 
 func TestShellLastMessageStopsAtComposerTop(t *testing.T) {
+	t.Parallel()
 	a := overlayApp(60)
 	tt := shellTester(a, 2048, 1030)
 	a.list.ScrollToEnd()
@@ -54,6 +55,7 @@ func boxOfLabel(t *testing.T, tt *ui.Tester, label string) uiBox {
 }
 
 func TestShellMessagesScrollUnderComposerAndHeader(t *testing.T) {
+	t.Parallel()
 	for _, material := range []string{"liquid", "blur"} {
 		a := overlayApp(60)
 		a.workbench.shell.material = material
@@ -90,6 +92,7 @@ func TestShellMessagesScrollUnderComposerAndHeader(t *testing.T) {
 
 // 输入框变高（加了引用卡）：消息列底部的内边距跟着变，滚到底最后一条仍停在输入框上沿。
 func TestShellListBottomInsetFollowsComposerHeight(t *testing.T) {
+	t.Parallel()
 	a := overlayApp(60)
 	tt := shellTester(a, 2048, 1030)
 	a.list.ScrollToEnd()
@@ -120,6 +123,7 @@ func TestShellListBottomInsetFollowsComposerHeight(t *testing.T) {
 
 // 给别的线用的“浮层上沿”：消息列可见区 = 列表框去掉上下浮层，OverlayInsets 给出这两个高度（实测，不写死）。
 func TestShellOverlayInsetsAreMeasured(t *testing.T) {
+	t.Parallel()
 	a := overlayApp(5)
 	tt := shellTester(a, 2048, 1030)
 	top, bottom := a.wbOverlayInsets()

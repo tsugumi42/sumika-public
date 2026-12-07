@@ -166,7 +166,20 @@ func (a *app) sideLogWatch(st *sideLogState, rd api.WhisperLogReader, k api.Conv
 	ctx, cancel := context.WithCancel(a.base())
 	st.stop = cancel
 	gen, seen := st.gen, st.seen
+	if track := a.bgTrack; track != nil {
+		track(1)
+	}
 	go func() {
+		firstDone := false
+		finishFirst := func() {
+			if !firstDone {
+				firstDone = true
+				if track := a.bgTrack; track != nil {
+					track(-1)
+				}
+			}
+		}
+		defer finishFirst()
 		defer cancel()
 		sub, err := rd.WatchWhisperLog(ctx, k)
 		if err != nil {
@@ -205,6 +218,7 @@ func (a *app) sideLogWatch(st *sideLogState, rd api.WhisperLogReader, k api.Conv
 					cur.err = ""
 					cur.merge(snap.Value, true)
 				})
+				finishFirst()
 			case <-idle.C:
 				if time.Since(time.Unix(0, seen.Load())) > sideLogIdle {
 					a.post(func() {
@@ -227,7 +241,7 @@ func (a *app) sideLogOlder(st *sideLogState, rd api.WhisperLogReader, k api.Conv
 	}
 	st.loading = true
 	gen, cursor, ctx := st.gen, st.next, a.base()
-	go func() {
+	a.goBG(func() {
 		p, err := rd.ReadWhisperLog(ctx, k, cursor, 0)
 		a.post(func() {
 			cur := &a.workbench.shell.sideLog
@@ -242,7 +256,7 @@ func (a *app) sideLogOlder(st *sideLogState, rd api.WhisperLogReader, k api.Conv
 			cur.actErr = ""
 			cur.merge(p, false)
 		})
-	}()
+	})
 }
 
 func (a *app) sideLogCancel(st *sideLogState, rd api.WhisperLogReader, k api.ConversationKey, batch, character string) {
@@ -255,7 +269,7 @@ func (a *app) sideLogCancel(st *sideLogState, rd api.WhisperLogReader, k api.Con
 	}
 	st.acting[id] = true
 	gen, ctx := st.gen, a.base()
-	go func() {
+	a.goBG(func() {
 		_, err := rd.CancelWhisper(ctx, k, batch, character)
 		a.post(func() {
 			cur := &a.workbench.shell.sideLog
@@ -269,7 +283,7 @@ func (a *app) sideLogCancel(st *sideLogState, rd api.WhisperLogReader, k api.Con
 			}
 			cur.actErr = ""
 		})
-	}()
+	})
 }
 
 // sideLogDetail 读一条的全文（点开时）；已经读到或正在读就不再读。
@@ -286,7 +300,7 @@ func (a *app) sideLogDetail(st *sideLogState, rd api.WhisperLogReader, k api.Con
 	st.busy[id] = true
 	delete(st.detailE, id)
 	gen, ctx := st.gen, a.base()
-	go func() {
+	a.goBG(func() {
 		d, err := rd.ReadWhisperLogEntry(ctx, k, id, true)
 		a.post(func() {
 			cur := &a.workbench.shell.sideLog
@@ -306,7 +320,7 @@ func (a *app) sideLogDetail(st *sideLogState, rd api.WhisperLogReader, k api.Con
 			}
 			cur.detail[id] = d
 		})
-	}()
+	})
 }
 
 var logStateName = map[string]string{

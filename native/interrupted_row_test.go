@@ -11,7 +11,7 @@ import (
 // 用说话的角色的名字和颜色；被切断的命令是“停了”，展开处第一句写清程序退出时中断；系统行本身还是通知条。
 func TestInterruptedTurnShowsProcessBeforeNotice(t *testing.T) {
 	t.Parallel()
-	a := shellApp()
+	a := shellAppFlat()
 	k := api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: "console:r1"}
 	charOf := func(id string) (character, bool) {
 		return character{ID: id, Name: "白羽", Color: "#3377bb"}, id == "r1"

@@ -45,6 +45,7 @@ func mutateSQLite(t *testing.T, file string, stmts ...string) {
 
 // 设了快照目录却不给 RelName：直接报错，不开库、不碰文件（快照前缀靠它区分同名的库）。
 func TestOpenRequiresRelNameWithSnapshotDir(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	before := fileSHA(t, file)
@@ -76,6 +77,7 @@ func TestOpenRequiresRelNameWithSnapshotDir(t *testing.T) {
 // 同一进程对同一个文件的 Open 互斥：两个 goroutine 同时开有待跑迁移的库，
 // 后一个等前一个迁完，看到“无待跑”，只拍一份快照。
 func TestOpenSameFileSerializedInProcess(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	calls := 0
@@ -182,6 +184,7 @@ func walFootprint(t *testing.T, file string) uint64 {
 // 空间检查同时看库所在盘和快照目录所在盘，大小按库 + -wal 的 2 倍算：
 // 正好 2 倍通过，少 1 字节不通过。
 func TestOpenSpaceChecksTwiceFootprintOnBothVolumes(t *testing.T) {
+	t.Parallel()
 	t.Run("正好 2 倍通过", func(t *testing.T) {
 		file := filepath.Join(t.TempDir(), "qq.db")
 		writer := pendingWALDB(t, file)
@@ -265,6 +268,7 @@ func TestOpenSpaceChecksTwiceFootprintOnBothVolumes(t *testing.T) {
 
 // 拍快照前清掉这个库残留的 .partial，别的库的不动。
 func TestOpenRemovesStaleSnapshotPartials(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "chat.db")
 	pendingChatDB(t, file)
 	calls := 0
@@ -294,6 +298,7 @@ func TestOpenRemovesStaleSnapshotPartials(t *testing.T) {
 
 // 快照里 goose 号和迁移前不一致：核对失败，不迁移、坏快照删掉。
 func TestOpenSnapshotGooseNumberMismatchFails(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	before := logicalState(t, file)
@@ -332,6 +337,7 @@ func TestOpenSnapshotGooseNumberMismatchFails(t *testing.T) {
 
 // 快照能打开、但 integrity_check 不通过：snapshot_failed，不迁移、坏快照删掉。
 func TestOpenSnapshotIntegrityFailureFails(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	db := openTestDB(t, file)
@@ -378,6 +384,7 @@ func TestOpenSnapshotIntegrityFailureFails(t *testing.T) {
 
 // 换回后的 sumika_schema 和迁移前不一致：restore_failed，快照标 -restorefailed 永远留着。
 func TestOpenRestoreVerifiesSchemaTable(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		mutate string
@@ -440,6 +447,7 @@ func chatGooseAt(t *testing.T, file string, applied int64) {
 
 // ActionOpen 要补写版本表：缺表、缺行、落后都写回 goose 的号。
 func TestOpenBackfillsSchemaOnOpen(t *testing.T) {
+	t.Parallel()
 	t.Run("缺表", func(t *testing.T) {
 		file := filepath.Join(t.TempDir(), "chat.db")
 		chatGooseAt(t, file, 2)
@@ -506,6 +514,7 @@ func TestOpenBackfillsSchemaOnOpen(t *testing.T) {
 
 // 迁移成功后版本表是新号（不只是迁移前补写）。
 func TestOpenMigrateWritesVersionTable(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "chat.db")
 	chatGooseAt(t, file, 1)
 	o := testOptions(file, new(int))
@@ -526,6 +535,7 @@ func TestOpenMigrateWritesVersionTable(t *testing.T) {
 
 // 一轨较新能读、一轨有待跑：整份不迁、不拍快照，Report.Newer 填上。
 func TestOpenNewerWinsOverPending(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	db := openTestDB(t, file)
 	execAll(t, db,
@@ -577,6 +587,7 @@ func TestOpenNewerWinsOverPending(t *testing.T) {
 
 // 太新的消息：带“被较新的 Sumika”和 %q 过的 migrated_by，截到 64 个字符以内。
 func TestOpenTooNewMessageQuotesMigratedBy(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "chat.db")
 	long := strings.Repeat("a", 60) + "\"\n" + strings.Repeat("b", 10)
 	db := openTestDB(t, file)
@@ -642,6 +653,7 @@ func TestOpenTooNewMessageQuotesMigratedBy(t *testing.T) {
 // verifyRestored 单独比“sumika_schema 在不在”：Probe 出来的 SchemaRows 在表存在时总是非 nil，
 // 正常路径上 DeepEqual 也会拦住表消失；这里直接构造 before，守住这条防线本身（复核 M08c）。
 func TestVerifyRestoredChecksSchemaPresence(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "chat.db")
 	chatGooseAt(t, file, 1)
 	err := verifyRestored(context.Background(), file, nil, State{File: file, Exists: true, HasSchema: true})
@@ -652,6 +664,7 @@ func TestVerifyRestoredChecksSchemaPresence(t *testing.T) {
 
 // 只有 sumika_schema、没有 goose 表和用户表：按新建走，OpenDB 收到 fresh=true。
 func TestOpenSchemaOnlyTreatedAsNew(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "chat.db")
 	db := openTestDB(t, file)
 	execAll(t, db, schemaDDL(),
@@ -685,6 +698,7 @@ func TestOpenSchemaOnlyTreatedAsNew(t *testing.T) {
 
 // 0 字节之外，一张用户表都没有的库（空文件打开又关、只剩 sqlite_sequence）也按新建走。
 func TestOpenNoUserTablesTreatedAsNew(t *testing.T) {
+	t.Parallel()
 	setups := map[string]func(t *testing.T, file string){
 		"空文件打开又关": func(t *testing.T, file string) {
 			db := openTestDB(t, file)
@@ -733,6 +747,7 @@ func TestOpenNoUserTablesTreatedAsNew(t *testing.T) {
 
 // Unavailable 包住底层错误：errors.Is 能穿过去。
 func TestUnavailableUnwrapsCause(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "chat.db")
 	pendingChatDB(t, file)
 	sentinel := errors.New("injected free space failure")

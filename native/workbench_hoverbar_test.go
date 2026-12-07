@@ -8,6 +8,7 @@ import (
 
 // 悬停操作条接进新界面：四种场合都有复制，回复只在本地私聊；悬停前后整行高度不变；撤回的消息没有复制。
 func TestWorkbenchHoverBarScenes(t *testing.T) {
+	t.Parallel()
 	const text = "第一句在这。第二句在那。"
 	scenes := []struct {
 		name  string

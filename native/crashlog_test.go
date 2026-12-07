@@ -16,6 +16,7 @@ import (
 // 子进程里真的崩一次（另一个协程里没接住的 panic），看 crash.log 里有没有出错信息和调用栈。
 // 旧代码（没有 SetCrashOutput）下 crash.log 不存在，这条会红。
 func TestCrashLogCapturesPanic(t *testing.T) {
+	t.Parallel()
 	if dir := os.Getenv("SUMIKA_CRASH_CHILD"); dir != "" {
 		if err := openCrashLog(dir, time.Now()); err != nil {
 			t.Fatal(err)
@@ -51,6 +52,7 @@ func TestCrashLogCapturesPanic(t *testing.T) {
 
 // 数据目录还没初始化（没有 logs/）时不替它建目录
 func TestCrashLogSkipsWithoutLogsDir(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	if err := openCrashLog(data, time.Now()); err != nil {
 		t.Fatalf("没有 logs/ 时应该什么都不做，得到 err=%v", err)
@@ -62,6 +64,7 @@ func TestCrashLogSkipsWithoutLogsDir(t *testing.T) {
 
 // 超过 1 MiB 上限时先截断再写启动标记，且不泄漏 *os.File（解除 SetCrashOutput 后 Windows 上能立刻删除文件）。
 func TestCrashLogTruncatesAndClosesHandle(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	logs := filepath.Join(data, "logs")
 	if err := os.MkdirAll(logs, 0o755); err != nil {
@@ -93,6 +96,7 @@ func TestCrashLogTruncatesAndClosesHandle(t *testing.T) {
 
 // crashLogsDir 路由：demo 和解析失败统一回退到 os.DevNull（不能在 %APPDATA% 落盘），正常配置落到 <dataDir>/logs。
 func TestCrashLogsDirRouting(t *testing.T) {
+	t.Parallel()
 	opt := logEnv(t)
 	if got := crashLogsDir(opt, true); got != os.DevNull {
 		t.Fatalf("demo 模式 crashLogsDir = %q, want %q", got, os.DevNull)

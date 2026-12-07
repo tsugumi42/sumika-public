@@ -173,18 +173,11 @@ func TestCtlStatus(t *testing.T) {
 	}
 }
 
-// setQuickSettle 改 receive start 不带 --wait 时多等的时间，测试结束还原
-func setQuickSettle(t *testing.T, d time.Duration) {
-	t.Helper()
-	old := quickSettle
-	quickSettle = d
-	t.Cleanup(func() { quickSettle = old })
-}
-
 // receive start 走 host.startReceive（夹具里 receive 一定开不了：回到只看历史并写明原因），--wait 同
 func TestCtlReceiveStartAndStopUseTheTrayFunctions(t *testing.T) {
-	setQuickSettle(t, 30*time.Second) // 失败是当场的，不靠 0.2 秒的墙钟：机器忙时 0.2 秒内没做完会回“已开始”，测试就白红
+	t.Parallel()
 	e := newCtlEnv(t, false)
+	e.sh.quickSettle = 30 * time.Second // 失败是当场的，不靠 0.2 秒的墙钟：机器忙时 0.2 秒内没做完会回“已开始”，测试就白红
 	e.sh.host.start()
 	r := e.ask(t, ctlproto.Request{Cmd: "receive", Args: []string{"start"}})
 	if r.OK || r.Code != ctlproto.CodeFailed || !strings.Contains(r.Error, "开始接收失败") || ctlproto.ExitCode(r) != 1 {
@@ -225,8 +218,9 @@ func TestCtlReceiveStartWithoutAccount(t *testing.T) {
 
 // 打开后台进行中（占着 op 锁）：status 照样当场回，不等；receive start 不带 --wait 回"已开始"；带 --wait 超时回 timeout 并带当时的阶段
 func TestCtlStatusAndStartWhileSwitching(t *testing.T) {
-	setQuickSettle(t, time.Second) // 慢的那一路要等“已开始”的回复：比生产的 0.2 秒宽，给后台线程排上队留余量
+	t.Parallel()
 	e := newCtlEnv(t, false)
+	e.sh.quickSettle = time.Second // 慢的那一路要等“已开始”的回复：比生产的 0.2 秒宽，给后台线程排上队留余量
 	e.sh.host.start()
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
@@ -256,8 +250,9 @@ func TestCtlStatusAndStartWhileSwitching(t *testing.T) {
 
 // 查外部程序路径很慢时也不能挡开始接收：查路径在后台做、不持 op 锁；接收后台照常走到打开这一步。
 func TestCtlReceiveStartWhileToolLookupIsSlow(t *testing.T) {
-	setQuickSettle(t, time.Second)
+	t.Parallel()
 	e := newCtlEnv(t, false)
+	e.sh.quickSettle = time.Second
 	lookupEntered, releaseLookup := make(chan struct{}), make(chan struct{})
 	openEntered, releaseOpen := make(chan struct{}), make(chan struct{})
 	var onceLookup, onceOpen, onceRelease sync.Once
@@ -605,10 +600,9 @@ func TestCtlDemoMode(t *testing.T) {
 // 界面线程卡住超过时限：autostart 不能说"没改成"。修改已经排进界面线程，缓过来以后照样会写；
 // 说没改成，Agent 会据此重试或放弃，和实际状态对不上
 func TestCtlAutostartTimeoutDoesNotClaimItFailed(t *testing.T) {
-	old := uiCallLimit
-	uiCallLimit = 50 * time.Millisecond
-	t.Cleanup(func() { uiCallLimit = old })
+	t.Parallel()
 	e := newCtlEnv(t, false)
+	e.sh.uiCallLimit = 50 * time.Millisecond
 	release := make(chan struct{})
 	var applied atomic.Bool
 	e.sh.setOpenAtLogin = func(on bool) error {

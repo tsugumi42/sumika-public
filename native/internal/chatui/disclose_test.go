@@ -40,6 +40,7 @@ func reduceName(reduce bool) string {
 // 审批决定后：同一张卡的高度用“利落”弹簧收到结果那一行，单调减少、不过冲、终点等于一开始就是结果行的高度；
 // 按钮、凹块先淡出，结果的字淡入，中途只有一个结果状态。动画放完不再要帧。
 func TestAskCardCollapsesInPlace(t *testing.T) {
+	t.Parallel()
 	results := map[ApprovalState]string{ApprovalAllowed: "已允许", ApprovalDenied: "已拒绝", ApprovalExpired: "超时", ApprovalRevoked: "已撤回"}
 	for _, reduce := range []bool{false, true} {
 		for state, word := range results {
@@ -135,6 +136,7 @@ func TestAskCardCollapsesInPlace(t *testing.T) {
 
 // 收起期间点“允许一次”“拒绝”、按 Esc 都不再算（决定已经做完）。
 func TestAskCardFrozenWhileCollapsing(t *testing.T) {
+	t.Parallel()
 	var called []string
 	h := askHost(func(string, ApprovalScope) { called = append(called, "允许") }, func(string, string) { called = append(called, "拒绝") })
 	st := askStep(time.Time{})
@@ -161,6 +163,7 @@ func TestAskCardFrozenWhileCollapsing(t *testing.T) {
 
 // 从历史里读出来就是已决定的：直接是一行，不播收起；滚出去又回来也不播。
 func TestAskCardHistoryIsOneRow(t *testing.T) {
+	t.Parallel()
 	h := askHost(nil, nil)
 	st := askStep(time.Time{})
 	st.Approval.State, st.State = ApprovalAllowed, StepDone
@@ -253,6 +256,7 @@ func fillerMsgs(prefix string, n int) []*Msg {
 // 过程气泡在列表里展开：行顶可见、列表没贴底时，展开行上方的行一帧都不动，下方的行只往下走；
 // 高度单调增加、不过冲、终点等于直接展开的高度；放完不再要帧。每种都在减少动态效果下再测一次。
 func TestProcessBubbleExpandInList(t *testing.T) {
+	t.Parallel()
 	for _, reduce := range []bool{false, true} {
 		t.Run(reduceName(reduce), func(t *testing.T) {
 			msgs := append(append(fillerMsgs("a", 3), thoughtMsg("p", 14)), fillerMsgs("b", 14)...)
@@ -334,6 +338,7 @@ func TestProcessBubbleExpandInList(t *testing.T) {
 
 // 列表贴着末尾跟随时，或宿主没给条件（默认）、或这一行的顶部不在可见范围里：高度直接切换，内容照样淡入。
 func TestProcessBubbleExpandHardCutCases(t *testing.T) {
+	t.Parallel()
 	type tcase struct {
 		name   string
 		follow bool
@@ -383,6 +388,7 @@ func TestProcessBubbleExpandHardCutCases(t *testing.T) {
 
 // 内容淡入：硬切时高度到位了，字仍从淡到浓（减少动态效果下也是）。
 func TestProcessBubbleHardCutContentFadesIn(t *testing.T) {
+	t.Parallel()
 	for _, reduce := range []bool{false, true} {
 		r := newListRig(t, true, reduce, append(fillerMsgs("a", 3), thoughtMsg("p", 14)), true)
 		before := darkness(r.tt)
@@ -413,6 +419,7 @@ func twoStepMsg(id string) *Msg {
 
 // 过程气泡里面的思考行、命令卡展开收起（C6、C7）：同样的规矩——单调、不过冲、上方不动、终点一致、放完不再要帧；减少动态直接到位。
 func TestInnerRowsExpandInList(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, toggle string }{{"思考行", "q-t"}, {"命令卡", "q-c"}}
 	for _, tc := range cases {
 		for _, reduce := range []bool{false, true} {
@@ -497,6 +504,7 @@ func askListMsg(state ApprovalState) *Msg {
 // 审批卡在列表里收起：不管贴不贴底都动（它就是要看着变的那一张卡）。
 // 贴底时卡在最下面，上面的行只被带着往下走（单调，没有自己的动画）；不贴底时上方一动不动、下方的行只往上走。
 func TestAskCardCollapsesInList(t *testing.T) {
+	t.Parallel()
 	for _, follow := range []bool{true, false} {
 		for _, reduce := range []bool{false, true} {
 			t.Run(fmt.Sprintf("贴底=%v/%s", follow, reduceName(reduce)), func(t *testing.T) {

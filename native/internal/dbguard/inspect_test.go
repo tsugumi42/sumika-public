@@ -12,6 +12,7 @@ import (
 
 // Inspect 只读：文件不存在给新建，太新 / 认不出 / 探查失败给带固定原因词的错误，一个字节都不写。
 func TestInspectReadOnlyDecision(t *testing.T) {
+	t.Parallel()
 	t.Run("文件不存在", func(t *testing.T) {
 		file := filepath.Join(t.TempDir(), "new.db")
 		dec, err := Inspect(context.Background(), file, []Track{readyTrack()})
@@ -107,6 +108,7 @@ func TestInspectReadOnlyDecision(t *testing.T) {
 
 // 只有 sumika_schema 不算“有用户表”（规格第 3 条 3b）。
 func TestProbeUserTablesExcludeSchema(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "only-schema.db")
 	db := openTestDB(t, file)
 	execAll(t, db, schemaDDL(),
@@ -141,6 +143,7 @@ func TestProbeUserTablesExcludeSchema(t *testing.T) {
 
 // Probe 用的只读连接写不进去：mode=ro 和 query_only 两层都在。
 func TestProbeConnectionRejectsWrites(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "ro.db")
 	db := openTestDB(t, file)
 	execAll(t, db, `CREATE TABLE t (id INTEGER PRIMARY KEY)`)

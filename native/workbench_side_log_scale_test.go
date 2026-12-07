@@ -127,6 +127,7 @@ func countElementsOnce(t *testing.T, tt *ui.Tester) int {
 // 十个角色、一万条聊天消息、2000 批悄悄话的对话日志（ADR-056、规格 15.4）：只画读到的页，元素数随读到的页涨、不随总量涨；
 // 记录元素数和帧耗时 P95（日志标签开着时在日志里滚动、在聊天区里滚动）。
 func TestSideLogScaleTenCharacters(t *testing.T) {
+	t.Parallel()
 	n, batches := 10000, 2000
 	if testing.Short() {
 		n, batches = 2000, 400
@@ -154,13 +155,16 @@ func TestSideLogScaleTenCharacters(t *testing.T) {
 	q := &uiQueue{}
 	a := &app{sel: key.Conversation, group: true, title: "编造的十人群", msgs: msgs, chars: chars, keys: map[string]api.ConversationKey{key.Conversation: key},
 		reader: rd, host: hostState{Mode: "receive"}, recalled: map[string]bool{}, speakers: map[string]bool{}, started: time.Now()}
-	a.postFn = q.post
+	if os.Getenv("WHISPER_SHOT") == "" {
+		setFlatSurface(a)
+	}
+	q.bind(a)
 	a.homes = []conv{{Key: key, Kind: "home", Title: "编造的十人群", Observers: ids}}
 	a.list = a.newList()
 	a.workbench.shell.st.Panes.SideOpen = true
 	tt := shellTester(a, 2048, 1030)
 	frames := func() {
-		for range 3 {
+		for range 2 {
 			settleMem(q)
 			tt.Frame()
 		}
@@ -194,9 +198,8 @@ func TestSideLogScaleTenCharacters(t *testing.T) {
 	}
 	sideShot(t, tt, "9-十个角色的对话日志")
 	// 先量帧、再数元素：数元素要打开无障碍树，之后每帧都多一份整棵树的导出，会把帧耗时量大
-	for range 10 { // 先滚进内容中间：滚动要真的挪动内容才算
+	for range 10 { // 先滚进内容中间：滚动要真的挪动内容才算（Scroll 内部已 settle）
 		tt.Scroll(1900, 500, 0, 600)
-		tt.Frame()
 	}
 	sideP95, sideWorst := measure(1900, 500, sample)
 	chatP95, chatWorst := measure(900, 500, sample)

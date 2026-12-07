@@ -14,6 +14,7 @@ import (
 // 同一个设置项“生不生效”，设置页的投影、Agent 设置工具的白名单、自知投影的暴露名单、注册表四处说同一句话（质检 X-01、X-10）。
 // 注册表是唯一的出处：另外三处只许引用它，不许自己另说一份。
 func TestSettingsTruthAgreesAcrossSurfaces(t *testing.T) {
+	t.Parallel()
 	// 设置页投影里的键
 	c := config.Defaults()
 	c.Characters = map[string]config.CharacterModels{"anne": {}}
