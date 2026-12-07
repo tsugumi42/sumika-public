@@ -91,10 +91,11 @@ type Options struct {
 	register func([]byte, string) error
 }
 type request struct {
-	ctx   context.Context
-	data  Data
-	tweet *Tweet
-	done  chan response
+	ctx    context.Context
+	data   Data
+	tweet  *Tweet
+	warmup bool
+	done   chan response
 }
 type response struct {
 	out Output
@@ -103,12 +104,14 @@ type response struct {
 
 // Renderer 独占离屏 Context；并发调用排入同一个 worker。
 type Renderer struct {
-	jobs  chan request
-	stop  chan struct{}
-	done  chan struct{}
-	once  sync.Once
-	opt   Options
-	fonts *fontSet // 第一次画推特卡片时在 worker 里加载
+	jobs         chan request
+	stop         chan struct{}
+	done         chan struct{}
+	once         sync.Once
+	warmupOnce   sync.Once
+	opt          Options
+	useFontCache bool
+	fonts        *fontSet // 第一次画推特卡片或后台预热时在 worker 里加载
 }
 
 func New() *Renderer { return NewWith(Options{}) }
@@ -118,10 +121,11 @@ func NewWith(o Options) *Renderer {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	useFontCache := o.register == nil
 	if o.register == nil {
 		o.register = ui.RegisterFont
 	}
-	r := &Renderer{jobs: make(chan request), stop: make(chan struct{}), done: make(chan struct{}), opt: o}
+	r := &Renderer{jobs: make(chan request), stop: make(chan struct{}), done: make(chan struct{}), opt: o, useFontCache: useFontCache}
 	go func() {
 		defer close(r.done)
 		for {
@@ -129,6 +133,15 @@ func NewWith(o Options) *Renderer {
 			case <-r.stop:
 				return
 			case j := <-r.jobs:
+				if j.warmup {
+					select {
+					case <-r.stop:
+						return
+					default:
+					}
+					r.ensureFonts()
+					continue
+				}
 				if err := j.ctx.Err(); err != nil {
 					j.done <- response{err: err}
 					continue
@@ -165,6 +178,34 @@ func (r *Renderer) tweetCap() int {
 func (r *Renderer) Uncapped() bool { return r.tweetCap() == 0 }
 
 func (r *Renderer) Close() { r.once.Do(func() { close(r.stop) }); <-r.done }
+
+// WarmupFonts 在渲染 worker 中异步预热推特卡片字体（如 48 MB 文渊圆体），
+// 消除首张推特卡片渲染时的读盘与字表解析卡顿。幂等、不阻塞调用方，也不会阻挡 Close。
+func (r *Renderer) WarmupFonts() {
+	if r == nil {
+		return
+	}
+	r.warmupOnce.Do(func() {
+		go func() {
+			select {
+			case <-r.stop:
+				return
+			case r.jobs <- request{ctx: context.Background(), warmup: true}:
+			}
+		}()
+	})
+}
+
+func (r *Renderer) ensureFonts() {
+	if r.fonts != nil {
+		return
+	}
+	r.fonts = loadFontsWithCache(r.opt, r.opt.register, r.useFontCache, cardDefaultFont)
+	for _, s := range r.fonts.issues {
+		r.logf("推特卡片：%s", s)
+	}
+}
+
 func (r *Renderer) Render(ctx context.Context, d Data) (Output, error) {
 	return r.submit(ctx, request{ctx: ctx, data: d, done: make(chan response, 1)})
 }
@@ -174,14 +215,9 @@ func (r *Renderer) RenderTweet(ctx context.Context, t Tweet) (Output, error) {
 	return r.submit(ctx, request{ctx: ctx, tweet: &t, done: make(chan response, 1)})
 }
 
-// renderTweet 在 worker 里跑：字体第一次用时加载，加载问题和缺字写日志
+// renderTweet 在 worker 里跑：字体第一次用时加载（若已后台预热则直接复用），加载问题和缺字写日志
 func (r *Renderer) renderTweet(t Tweet) (Output, error) {
-	if r.fonts == nil {
-		r.fonts = loadFonts(r.opt, r.opt.register, cardDefaultFont)
-		for _, s := range r.fonts.issues {
-			r.logf("推特卡片：%s", s)
-		}
-	}
+	r.ensureFonts()
 	setting := ThemeAuto
 	if r.opt.Theme != nil {
 		setting = r.opt.Theme()
@@ -313,31 +349,95 @@ func render(d Data) (Output, error) {
 	return out, nil
 }
 
-// encode 把渲染出的图裁到 h 高、编成 PNG，超过 2 MB 改 JPEG 90，再超就报错
+const cardDirectJPEGHeight = 2400
+
+var errPNGTooLarge = errors.New("png exceeds limit")
+
+type boundedBuffer struct {
+	buf   *bytes.Buffer
+	limit int
+}
+
+func (w boundedBuffer) Write(p []byte) (int, error) {
+	if w.buf.Len()+len(p) > w.limit {
+		return 0, errPNGTooLarge
+	}
+	return w.buf.Write(p)
+}
+
+// likelyExceedsPNG 对超长卡片抽样估算像素复杂度：纯文字长图背景大片均一仍适合 PNG，
+// 含多张大配图或高熵纹理的超长卡片直接跳过注定超限的 PNG 编码，直出 JPEG 90。
+func likelyExceedsPNG(img *image.RGBA, h int) bool {
+	if h < cardDirectJPEGHeight {
+		return false
+	}
+	w := min(Width, img.Bounds().Dx())
+	maxY := min(h, img.Bounds().Dy())
+	if w < 16 || maxY < cardDirectJPEGHeight {
+		return false
+	}
+	const stepX, stepY = 8, 8
+	samples, varied := 0, 0
+	for y := 0; y < maxY; y += stepY {
+		row := img.Pix[y*img.Stride:]
+		for x := stepX; x < w; x += stepX {
+			i0 := (x - stepX) * 4
+			i1 := x * 4
+			dr := int(row[i1]) - int(row[i0])
+			dg := int(row[i1+1]) - int(row[i0+1])
+			db := int(row[i1+2]) - int(row[i0+2])
+			if dr < 0 {
+				dr = -dr
+			}
+			if dg < 0 {
+				dg = -dg
+			}
+			if db < 0 {
+				db = -db
+			}
+			samples++
+			if dr+dg+db >= 18 {
+				varied++
+			}
+		}
+	}
+	return samples > 0 && int64(w)*int64(maxY)*int64(varied)/int64(samples) > 700_000
+}
+
+// encode 把渲染出的图裁到 h 高：普通卡片用 PNG BestSpeed（超 2 MB 提前中断改 JPEG 90/80/70）；
+// 超长且高复杂度的多图卡片直接跳过注定超限的 PNG，直出 JPEG 90/80/70，再超就报错。
 func encode(out *Output, img *image.RGBA, h int) error {
 	out.Width, out.Height = Width, h
 	cropped := img.SubImage(image.Rect(0, 0, Width, h))
 	var b bytes.Buffer
-	if err := png.Encode(&b, cropped); err != nil {
-		return err
+	needJPEG := likelyExceedsPNG(img, h)
+	if !needJPEG {
+		enc := png.Encoder{CompressionLevel: png.BestSpeed}
+		err := enc.Encode(boundedBuffer{buf: &b, limit: maxEncoded}, cropped)
+		switch {
+		case err == nil:
+			out.MIME = "image/png"
+			out.Bytes = b.Bytes()
+			return nil
+		case errors.Is(err, errPNGTooLarge):
+			needJPEG = true
+		default:
+			return err
+		}
 	}
-	out.MIME = "image/png"
 	// 超过 2 MB 改 JPEG 90；很高的推特卡片（不封顶的长推文）还可能超，再降到 80、70
 	for _, q := range []int{90, 80, 70} {
-		if b.Len() <= maxEncoded {
-			break
-		}
 		b.Reset()
 		if err := jpeg.Encode(&b, cropped, &jpeg.Options{Quality: q}); err != nil {
 			return err
 		}
 		out.MIME = "image/jpeg"
+		if b.Len() <= maxEncoded {
+			out.Bytes = b.Bytes()
+			return nil
+		}
 	}
-	if b.Len() > maxEncoded {
-		return errors.New("卡片编码超过2 MB")
-	}
-	out.Bytes = b.Bytes()
-	return nil
+	return errors.New("卡片编码超过2 MB")
 }
 
 func (d Data) Semantic() string {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -13,6 +14,7 @@ import (
 	"io"
 	"math"
 	"math/bits"
+	"sync"
 	"time"
 
 	xdraw "golang.org/x/image/draw"
@@ -139,32 +141,126 @@ func analyzePanorama(imgs []image.Image) panoVerdict {
 type rgb [3]float64
 
 // bandRows 取 [x0,x1) 这几列，沿高度分成 panoRows 段，每段求平均颜色。
+// 对常见具体像素类型直接读 Pix/YCbCr 切片，消除 img.At() 逐像素接口虚调用；其余格式回退 At()。
 func bandRows(img image.Image, x0, x1 int) []rgb {
 	b := img.Bounds()
 	h := b.Dy()
 	out := make([]rgb, panoRows)
-	for i := range panoRows {
-		y0, y1 := h*i/panoRows, h*(i+1)/panoRows
-		if y1 <= y0 {
-			y1 = y0 + 1
-		}
-		var sum rgb
-		n := 0
-		for y := y0; y < y1 && y < h; y++ {
-			for x := x0; x < x1; x++ {
-				r, g, bl, _ := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
-				sum[0] += float64(r >> 8)
-				sum[1] += float64(g >> 8)
-				sum[2] += float64(bl >> 8)
-				n++
+	switch im := img.(type) {
+	case *image.RGBA:
+		for i := range panoRows {
+			y0, y1 := h*i/panoRows, h*(i+1)/panoRows
+			if y1 <= y0 {
+				y1 = y0 + 1
 			}
-		}
-		if n > 0 {
-			for c := range sum {
-				sum[c] /= float64(n)
+			var sum rgb
+			n := 0
+			for y := y0; y < y1 && y < h; y++ {
+				row := im.Pix[y*im.Stride:]
+				for x := x0; x < x1; x++ {
+					off := x * 4
+					sum[0] += float64(row[off])
+					sum[1] += float64(row[off+1])
+					sum[2] += float64(row[off+2])
+					n++
+				}
 			}
+			if n > 0 {
+				inv := 1 / float64(n)
+				sum[0] *= inv
+				sum[1] *= inv
+				sum[2] *= inv
+			}
+			out[i] = sum
 		}
-		out[i] = sum
+	case *image.NRGBA:
+		for i := range panoRows {
+			y0, y1 := h*i/panoRows, h*(i+1)/panoRows
+			if y1 <= y0 {
+				y1 = y0 + 1
+			}
+			var sum rgb
+			n := 0
+			for y := y0; y < y1 && y < h; y++ {
+				row := im.Pix[y*im.Stride:]
+				for x := x0; x < x1; x++ {
+					off := x * 4
+					a := row[off+3]
+					if a == 0xff {
+						sum[0] += float64(row[off])
+						sum[1] += float64(row[off+1])
+						sum[2] += float64(row[off+2])
+					} else {
+						aa := uint32(a)
+						sum[0] += float64(((uint32(row[off]) * 0x101 * aa) / 0xff) >> 8)
+						sum[1] += float64(((uint32(row[off+1]) * 0x101 * aa) / 0xff) >> 8)
+						sum[2] += float64(((uint32(row[off+2]) * 0x101 * aa) / 0xff) >> 8)
+					}
+					n++
+				}
+			}
+			if n > 0 {
+				inv := 1 / float64(n)
+				sum[0] *= inv
+				sum[1] *= inv
+				sum[2] *= inv
+			}
+			out[i] = sum
+		}
+	case *image.YCbCr:
+		for i := range panoRows {
+			y0, y1 := h*i/panoRows, h*(i+1)/panoRows
+			if y1 <= y0 {
+				y1 = y0 + 1
+			}
+			var sum rgb
+			n := 0
+			for y := y0; y < y1 && y < h; y++ {
+				py := b.Min.Y + y
+				for x := x0; x < x1; x++ {
+					px := b.Min.X + x
+					yi := im.YOffset(px, py)
+					ci := im.COffset(px, py)
+					r, g, bl := color.YCbCrToRGB(im.Y[yi], im.Cb[ci], im.Cr[ci])
+					sum[0] += float64(r)
+					sum[1] += float64(g)
+					sum[2] += float64(bl)
+					n++
+				}
+			}
+			if n > 0 {
+				inv := 1 / float64(n)
+				sum[0] *= inv
+				sum[1] *= inv
+				sum[2] *= inv
+			}
+			out[i] = sum
+		}
+	default:
+		for i := range panoRows {
+			y0, y1 := h*i/panoRows, h*(i+1)/panoRows
+			if y1 <= y0 {
+				y1 = y0 + 1
+			}
+			var sum rgb
+			n := 0
+			for y := y0; y < y1 && y < h; y++ {
+				for x := x0; x < x1; x++ {
+					r, g, bl, _ := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
+					sum[0] += float64(r >> 8)
+					sum[1] += float64(g >> 8)
+					sum[2] += float64(bl >> 8)
+					n++
+				}
+			}
+			if n > 0 {
+				inv := 1 / float64(n)
+				sum[0] *= inv
+				sum[1] *= inv
+				sum[2] *= inv
+			}
+			out[i] = sum
+		}
 	}
 	return out
 }
@@ -196,23 +292,85 @@ func bandMAD(a, b []rgb) float64 {
 }
 
 // dHash 是 9×8 灰度的差分哈希：每格取一小片区域的平均亮度，每行 8 个“左格是否比右格暗”。
+// 同样优先直读具体像素切片，其余格式回退 At()。
 func dHash(img image.Image) uint64 {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
 	const cols, rows, grid = 9, 8, 6
 	var cell [rows][cols]float64
-	for cy := range rows {
-		for cx := range cols {
-			var sum float64
-			for sy := range grid {
-				for sx := range grid {
-					x := (cx*grid + sx) * w / (cols * grid)
-					y := (cy*grid + sy) * h / (rows * grid)
-					r, g, bl, _ := img.At(b.Min.X+min(x, w-1), b.Min.Y+min(y, h-1)).RGBA()
-					sum += 0.299*float64(r>>8) + 0.587*float64(g>>8) + 0.114*float64(bl>>8)
+	switch im := img.(type) {
+	case *image.RGBA:
+		for cy := range rows {
+			for cx := range cols {
+				var sum float64
+				for sy := range grid {
+					y := min((cy*grid+sy)*h/(rows*grid), h-1)
+					row := im.Pix[y*im.Stride:]
+					for sx := range grid {
+						x := min((cx*grid+sx)*w/(cols*grid), w-1)
+						off := x * 4
+						sum += 0.299*float64(row[off]) + 0.587*float64(row[off+1]) + 0.114*float64(row[off+2])
+					}
 				}
+				cell[cy][cx] = sum / (grid * grid)
 			}
-			cell[cy][cx] = sum / (grid * grid)
+		}
+	case *image.NRGBA:
+		for cy := range rows {
+			for cx := range cols {
+				var sum float64
+				for sy := range grid {
+					y := min((cy*grid+sy)*h/(rows*grid), h-1)
+					row := im.Pix[y*im.Stride:]
+					for sx := range grid {
+						x := min((cx*grid+sx)*w/(cols*grid), w-1)
+						off := x * 4
+						a := row[off+3]
+						if a == 0xff {
+							sum += 0.299*float64(row[off]) + 0.587*float64(row[off+1]) + 0.114*float64(row[off+2])
+						} else {
+							aa := uint32(a)
+							r := ((uint32(row[off]) * 0x101 * aa) / 0xff) >> 8
+							g := ((uint32(row[off+1]) * 0x101 * aa) / 0xff) >> 8
+							bl := ((uint32(row[off+2]) * 0x101 * aa) / 0xff) >> 8
+							sum += 0.299*float64(r) + 0.587*float64(g) + 0.114*float64(bl)
+						}
+					}
+				}
+				cell[cy][cx] = sum / (grid * grid)
+			}
+		}
+	case *image.YCbCr:
+		for cy := range rows {
+			for cx := range cols {
+				var sum float64
+				for sy := range grid {
+					py := b.Min.Y + min((cy*grid+sy)*h/(rows*grid), h-1)
+					for sx := range grid {
+						px := b.Min.X + min((cx*grid+sx)*w/(cols*grid), w-1)
+						yi := im.YOffset(px, py)
+						ci := im.COffset(px, py)
+						r, g, bl := color.YCbCrToRGB(im.Y[yi], im.Cb[ci], im.Cr[ci])
+						sum += 0.299*float64(r) + 0.587*float64(g) + 0.114*float64(bl)
+					}
+				}
+				cell[cy][cx] = sum / (grid * grid)
+			}
+		}
+	default:
+		for cy := range rows {
+			for cx := range cols {
+				var sum float64
+				for sy := range grid {
+					for sx := range grid {
+						x := (cx*grid + sx) * w / (cols * grid)
+						y := (cy*grid + sy) * h / (rows * grid)
+						r, g, bl, _ := img.At(b.Min.X+min(x, w-1), b.Min.Y+min(y, h-1)).RGBA()
+						sum += 0.299*float64(r>>8) + 0.587*float64(g>>8) + 0.114*float64(bl>>8)
+					}
+				}
+				cell[cy][cx] = sum / (grid * grid)
+			}
 		}
 	}
 	var hash uint64
@@ -228,6 +386,7 @@ func dHash(img image.Image) uint64 {
 }
 
 // stitchPanorama 把图横向拼成一张；高度取最小的（差 1 像素时裁掉多的），带透明度的先垫白底。
+// 对 RGBA/NRGBA/YCbCr 直写 Pix 切片避免 draw.Over 退回逐像素接口调用。
 func stitchPanorama(imgs []image.Image) *image.NRGBA {
 	h, w := math.MaxInt, 0
 	for _, im := range imgs {
@@ -235,28 +394,137 @@ func stitchPanorama(imgs []image.Image) *image.NRGBA {
 		w += im.Bounds().Dx()
 	}
 	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
 	x := 0
 	for _, im := range imgs {
 		b := im.Bounds()
-		draw.Draw(dst, image.Rect(x, 0, x+b.Dx(), h), im, b.Min, draw.Over)
-		x += b.Dx()
+		sw := b.Dx()
+		blitOverWhite(dst, x, im, b, sw, h)
+		x += sw
 	}
 	return dst
 }
 
-// encodePanorama 编码成 JPEG（pngOnly 为真用 PNG）；超过 maxBytes 就每次缩到 80% 重编，最多 panoShrinkTries 次，仍超限报 ErrMediaLimit。
+func blitOverWhite(dst *image.NRGBA, dstX int, src image.Image, b image.Rectangle, w, h int) {
+	switch im := src.(type) {
+	case *image.YCbCr:
+		for y := range h {
+			py := b.Min.Y + y
+			dstRow := dst.Pix[y*dst.Stride+dstX*4 : y*dst.Stride+(dstX+w)*4]
+			for x := range w {
+				px := b.Min.X + x
+				yi := im.YOffset(px, py)
+				ci := im.COffset(px, py)
+				r, g, bl := color.YCbCrToRGB(im.Y[yi], im.Cb[ci], im.Cr[ci])
+				di := x * 4
+				dstRow[di] = r
+				dstRow[di+1] = g
+				dstRow[di+2] = bl
+				dstRow[di+3] = 0xff
+			}
+		}
+	case *image.NRGBA:
+		for y := range h {
+			srcRow := im.Pix[y*im.Stride : y*im.Stride+w*4]
+			dstRow := dst.Pix[y*dst.Stride+dstX*4 : y*dst.Stride+(dstX+w)*4]
+			for x := range w {
+				si := x * 4
+				a := srcRow[si+3]
+				switch a {
+				case 0xff:
+					dstRow[si] = srcRow[si]
+					dstRow[si+1] = srcRow[si+1]
+					dstRow[si+2] = srcRow[si+2]
+					dstRow[si+3] = 0xff
+				case 0:
+					dstRow[si] = 0xff
+					dstRow[si+1] = 0xff
+					dstRow[si+2] = 0xff
+					dstRow[si+3] = 0xff
+				default:
+					aa := uint32(a)
+					inv := uint32(0xff - a)
+					dstRow[si] = uint8((uint32(srcRow[si])*aa + 255*inv + 127) / 255)
+					dstRow[si+1] = uint8((uint32(srcRow[si+1])*aa + 255*inv + 127) / 255)
+					dstRow[si+2] = uint8((uint32(srcRow[si+2])*aa + 255*inv + 127) / 255)
+					dstRow[si+3] = 0xff
+				}
+			}
+		}
+	case *image.RGBA:
+		for y := range h {
+			srcRow := im.Pix[y*im.Stride : y*im.Stride+w*4]
+			dstRow := dst.Pix[y*dst.Stride+dstX*4 : y*dst.Stride+(dstX+w)*4]
+			for x := range w {
+				si := x * 4
+				a := srcRow[si+3]
+				switch a {
+				case 0xff:
+					dstRow[si] = srcRow[si]
+					dstRow[si+1] = srcRow[si+1]
+					dstRow[si+2] = srcRow[si+2]
+					dstRow[si+3] = 0xff
+				case 0:
+					dstRow[si] = 0xff
+					dstRow[si+1] = 0xff
+					dstRow[si+2] = 0xff
+					dstRow[si+3] = 0xff
+				default:
+					inv := uint32(0xff - a)
+					dstRow[si] = uint8(min(255, uint32(srcRow[si])+inv))
+					dstRow[si+1] = uint8(min(255, uint32(srcRow[si+1])+inv))
+					dstRow[si+2] = uint8(min(255, uint32(srcRow[si+2])+inv))
+					dstRow[si+3] = 0xff
+				}
+			}
+		}
+	default:
+		rect := image.Rect(dstX, 0, dstX+w, h)
+		draw.Draw(dst, rect, image.NewUniform(color.White), image.Point{}, draw.Src)
+		draw.Draw(dst, rect, src, b.Min, draw.Over)
+	}
+}
+
+type contextWriter struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (cw contextWriter) Write(p []byte) (int, error) {
+	if err := cw.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return cw.w.Write(p)
+}
+
+// encodePanorama 编码成 JPEG（pngOnly 为真先用 PNG BestSpeed，超 maxBytes 自动回退 JPEG 92）；
+// 仍超 maxBytes 就每次缩到 80% 重编，最多 panoShrinkTries 次，仍超限报 ErrMediaLimit。
 func encodePanorama(img image.Image, pngOnly bool, maxBytes int64) ([]byte, string, int, int, error) {
+	return encodePanoramaContext(context.Background(), img, pngOnly, maxBytes)
+}
+
+func encodePanoramaContext(ctx context.Context, img image.Image, pngOnly bool, maxBytes int64) ([]byte, string, int, int, error) {
 	cur := img
+	pngEnc := png.Encoder{CompressionLevel: png.BestSpeed}
 	for try := 0; ; try++ {
+		if err := ctx.Err(); err != nil {
+			return nil, "", 0, 0, err
+		}
 		var out bytes.Buffer
+		cw := contextWriter{ctx: ctx, w: &out}
 		mime := "image/jpeg"
 		var err error
 		if pngOnly {
 			mime = "image/png"
-			err = png.Encode(&out, cur)
+			err = pngEnc.Encode(cw, cur)
+			if err == nil && int64(out.Len()) > maxBytes {
+				// BestSpeed PNG 超体积上限时优先切 JPEG 92 保留原分辨率，后续仍超再缩放
+				out.Reset()
+				mime = "image/jpeg"
+				pngOnly = false
+				err = jpeg.Encode(cw, cur, &jpeg.Options{Quality: panoJPEGQuality})
+			}
 		} else {
-			err = jpeg.Encode(&out, cur, &jpeg.Options{Quality: panoJPEGQuality})
+			err = jpeg.Encode(cw, cur, &jpeg.Options{Quality: panoJPEGQuality})
 		}
 		if err != nil {
 			return nil, "", 0, 0, err
@@ -267,6 +535,9 @@ func encodePanorama(img image.Image, pngOnly bool, maxBytes int64) ([]byte, stri
 		}
 		if try >= panoShrinkTries {
 			return nil, "", 0, 0, linkreader.ErrMediaLimit
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, "", 0, 0, err
 		}
 		b := cur.Bounds()
 		w, h := max(1, int(float64(b.Dx())*panoShrinkStep)), max(1, int(float64(b.Dy())*panoShrinkStep))
@@ -282,8 +553,82 @@ type panoramaOutcome struct {
 	err     error
 }
 
-// stitchLoaded 解码这组已下载的图、判断、拼接、编码，整个放在一个协程里，限时 timeout；
-// 判断不通过或失败返回 res == nil，超时也是（协程晚到的结果会被释放）。调用方不释放 loaded。
+// decodePanoramaImages 按有界并发度（最多 4）解码多张拆图并严格保序；任一失败、动图或 ctx 取消立即中止其余解码。
+func decodePanoramaImages(ctx context.Context, loaded []Loaded) ([]image.Image, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	for _, l := range loaded {
+		if l.Kind == types.BodyGIF || l.Resource == nil {
+			return nil, false, errors.New("不支持动图或空图片")
+		}
+	}
+	imgs := make([]image.Image, len(loaded))
+	formats := make([]string, len(loaded))
+	errs := make([]error, len(loaded))
+
+	decodeOne := func(decodeCtx context.Context, idx int) {
+		var im image.Image
+		var format string
+		err := loaded[idx].Resource.Read(func(r io.Reader) error {
+			var e error
+			im, format, e = image.Decode(io.LimitReader(contextReader{ctx: decodeCtx, r: r}, 64<<20))
+			return e
+		})
+		if err != nil {
+			errs[idx] = err
+			return
+		}
+		if format == "gif" {
+			errs[idx] = errors.New("不支持动图")
+			return
+		}
+		imgs[idx] = im
+		formats[idx] = format
+	}
+
+	if len(loaded) == 1 {
+		decodeOne(ctx, 0)
+	} else {
+		decodeCtx, decodeCancel := context.WithCancel(ctx)
+		defer decodeCancel()
+		sem := make(chan struct{}, min(maxImageConcurrency, len(loaded)))
+		var wg sync.WaitGroup
+		for i := range loaded {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				select {
+				case sem <- struct{}{}:
+				case <-decodeCtx.Done():
+					errs[i] = decodeCtx.Err()
+					return
+				}
+				defer func() { <-sem }()
+				decodeOne(decodeCtx, i)
+				if errs[i] != nil {
+					decodeCancel()
+				}
+			}()
+		}
+		wg.Wait()
+	}
+
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	allPNG := true
+	for i := range loaded {
+		if errs[i] != nil {
+			return nil, false, errs[i]
+		}
+		allPNG = allPNG && formats[i] == "png"
+	}
+	return imgs, allPNG, nil
+}
+
+// stitchLoaded 有界并发解码这组已下载的图、判断、拼接、编码，限时 timeout；
+// 判断不通过或失败返回 res == nil，超时/取消立即向下透传中止解码与编码（协程晚到的结果会被释放）。调用方不释放 loaded。
 func (p *Preparer) stitchLoaded(ctx context.Context, loaded []Loaded) panoramaOutcome {
 	timeout := p.PanoramaTimeout
 	if timeout <= 0 {
@@ -294,30 +639,34 @@ func (p *Preparer) stitchLoaded(ctx context.Context, loaded []Loaded) panoramaOu
 	done := make(chan panoramaOutcome, 1)
 	maxBytes := p.imageMax()
 	go func() {
-		imgs := make([]image.Image, 0, len(loaded))
-		allPNG := true
-		for _, l := range loaded {
-			var im image.Image
-			var format string
-			err := l.Resource.Read(func(r io.Reader) error {
-				var e error
-				im, format, e = image.Decode(io.LimitReader(r, 64<<20))
-				return e
-			})
-			if err != nil || l.Kind == types.BodyGIF || format == "gif" {
-				done <- panoramaOutcome{verdict: panoVerdict{Reason: "decode"}}
+		imgs, allPNG, err := decodePanoramaImages(ctx, loaded)
+		if err != nil {
+			if ctx.Err() != nil {
+				done <- panoramaOutcome{verdict: panoVerdict{Reason: "timeout"}, err: ctx.Err()}
 				return
 			}
-			allPNG = allPNG && format == "png"
-			imgs = append(imgs, im)
+			done <- panoramaOutcome{verdict: panoVerdict{Reason: "decode"}}
+			return
+		}
+		if ctx.Err() != nil {
+			done <- panoramaOutcome{verdict: panoVerdict{Reason: "timeout"}, err: ctx.Err()}
+			return
 		}
 		v := analyzePanorama(imgs)
 		if !v.OK {
 			done <- panoramaOutcome{verdict: v}
 			return
 		}
-		data, mime, w, h, err := encodePanorama(stitchPanorama(imgs), allPNG, maxBytes)
+		if ctx.Err() != nil {
+			done <- panoramaOutcome{verdict: panoVerdict{Reason: "timeout"}, err: ctx.Err()}
+			return
+		}
+		data, mime, w, h, err := encodePanoramaContext(ctx, stitchPanorama(imgs), allPNG, maxBytes)
 		if err != nil {
+			if ctx.Err() != nil {
+				done <- panoramaOutcome{verdict: panoVerdict{Reason: "timeout"}, err: ctx.Err()}
+				return
+			}
 			done <- panoramaOutcome{verdict: panoVerdict{Reason: "encode", Seams: v.Seams}, err: err}
 			return
 		}

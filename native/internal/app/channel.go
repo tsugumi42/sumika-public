@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sumika-native/internal/applog"
 	"time"
@@ -104,7 +105,7 @@ func (a *App) onLinkStored(s channel.Stored) {
 	}
 }
 
-// closeLinks 先停队列（取消在取的、迟到的不写库），再关共享的取数；没装的跳过
+// closeLinks 先停队列（取消在取的、迟到的不写库），再关共享的取数与短期媒体缓存；没装的跳过
 func (a *App) closeLinks() {
 	if a.links != nil {
 		a.links.Close()
@@ -112,8 +113,18 @@ func (a *App) closeLinks() {
 	if a.linkSvc != nil {
 		a.linkSvc.Close()
 	}
+	if a.linkMedia != nil {
+		_ = a.linkMedia.Close()
+	}
 	if a.linkCards != nil {
 		a.linkCards.Close()
+	}
+}
+
+// warmupLinkCards 在真实运行启动后异步预热推特卡片字体（幂等、不阻塞启动；本地模式或插件关闭时跳过）。
+func (a *App) warmupLinkCards() {
+	if a.linkCards != nil && !a.opt.LocalOnly && a.pluginActive(linkplugin.ID) {
+		a.linkCards.WarmupFonts()
 	}
 }
 
@@ -241,9 +252,13 @@ func (a *App) openChannel(responder **channel.Responder) error {
 	outCfg.Adapters, outCfg.Mode = adapters, a.outletMode
 	outCfg.OnPart, outCfg.Clock, outCfg.Logf = a.onQQPart, a.clock(), a.logfFor(applog.Channel)
 	outCfg.Errorf = a.errorFor(applog.Channel)
+	outCfg.MediaTempDir = filepath.Join(a.paths.Root, "go", "tmp", "outlet-media")
 	outlet, err := channel.NewOutlet(outCfg)
 	if err != nil {
 		return err
+	}
+	if err := outlet.SweepTemp(a.now()); err != nil {
+		a.logf("清理出口旧临时图片失败：%v", err)
 	}
 	a.outlet = outlet
 	// 发送等回包超时以后才到的回包（适配器可选能力）：交给出口，叫醒正在等回声的链接插件（规格-链接发送改版 B17）

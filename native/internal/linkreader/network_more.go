@@ -1,13 +1,10 @@
 package linkreader
 
-import (
-	"regexp"
-	"strings"
-)
+import "regexp"
 
 func domesticHost(host string) bool {
-	host = strings.ToLower(host)
-	return biliHost(host) || hostSuffix(host, "douyin.com", "iesdouyin.com", "douyinpic.com", "douyincdn.com", "byteimg.com", "music.163.com", "music.126.net", "afdian.com", "afdian.net", "ifdian.net", "afdiancdn.com", "xiaoheihe.cn", "xiaohongshu.com", "xhslink.com", "xhslink.cn") || host == "163cn.tv"
+	host = normalizeHost(host)
+	return biliHost(host) || hostSuffix(host, "douyin.com", "iesdouyin.com", "douyinpic.com", "douyincdn.com", "douyinvod.com", "byteimg.com", "music.163.com", "music.126.net", "afdian.com", "afdian.net", "ifdian.net", "afdiancdn.com", "xiaoheihe.cn", "xiaohongshu.com", "xhslink.com", "xhslink.cn") || host == "163cn.tv"
 }
 
 func moreMediaHost(host string) bool {

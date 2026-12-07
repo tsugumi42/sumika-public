@@ -182,6 +182,6 @@ func trustedHost(host string) bool {
 }
 
 func biliHost(host string) bool {
-	host = strings.ToLower(host)
-	return host == "b23.tv" || host == "bili2233.cn" || host == "bilibili.com" || strings.HasSuffix(host, ".bilibili.com") || strings.HasSuffix(host, ".hdslb.com") || host == "biliimg.com" || strings.HasSuffix(host, ".biliimg.com")
+	host = normalizeHost(host)
+	return host == "b23.tv" || host == "bili2233.cn" || hostSuffix(host, "bilibili.com", "hdslb.com", "biliimg.com", "bilivideo.com", "bilivideo.cn")
 }
