@@ -112,11 +112,3 @@ func TestSelectionBarNeverCoversSelectedText(t *testing.T) {
 		})
 	}
 }
-
-func TestShotSelectionBarRightToLeft(t *testing.T) {
-	r := newPosRig(t, false, 150)
-	r.tt.SetScale(1.25)
-	r.tt.Frame()
-	r.drag(t, 0, 0.6, 0, 0.2)
-	newuiShot(t, r.tt, "5-selection-bar-right-to-left.png")
-}

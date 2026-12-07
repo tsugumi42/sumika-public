@@ -359,8 +359,12 @@ func TestHandWrittenTailMatchersAgreeWithRegex(t *testing.T) {
 		rnd ^= rnd << 17
 		return int(rnd >> 33)
 	}
+	iters, minHits := 300000, 2000
+	if testing.Short() {
+		iters, minHits = 10000, 50
+	}
 	hit := [3]int{}
-	for i := 0; i < 300000; i++ {
+	for i := 0; i < iters; i++ {
 		var b strings.Builder
 		for j, n := 0, next()%7; j < n; j++ {
 			b.WriteString(pieces[next()%len(pieces)])
@@ -382,22 +386,26 @@ func TestHandWrittenTailMatchersAgreeWithRegex(t *testing.T) {
 			hit[2]++
 		}
 	}
-	if hit[0] < 2000 || hit[1] < 2000 || hit[2] < 2000 {
-		t.Errorf("随机串里命中的太少，对照没意义：%v", hit)
+	if hit[0] < minHits || hit[1] < minHits || hit[2] < minHits {
+		t.Errorf("随机串里命中的太少，对照没意义：%v（下限 %d）", hit, minHits)
 	}
 }
 
 // 一行几十万字符（压缩过的 JSON）也要在秒级扫完；换成手写判断之前用正则要几分钟。
 func TestLongLineIsFast(t *testing.T) {
 	t.Parallel()
+	reps := 40000
+	if testing.Short() {
+		reps = 4000
+	}
 	var b strings.Builder
-	for i := 0; i < 40000; i++ {
+	for i := 0; i < reps; i++ {
 		b.WriteString("x 13572468 yy ")
 	}
 	start := time.Now()
 	hits := Scan([]Line{{Where: "w", Text: b.String(), File: "a.json"}}, testKnown())
-	if len(hits) != 40000 {
-		t.Errorf("命中 %d", len(hits))
+	if len(hits) != reps {
+		t.Errorf("命中 %d，期望 %d", len(hits), reps)
 	}
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("长行扫得太慢：%v", d)

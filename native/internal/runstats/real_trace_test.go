@@ -1,3 +1,5 @@
+//go:build manual
+
 package runstats
 
 // 手动对真实 trace.db 的只读副本跑一遍失败分类，只打印各类别的计数，不打印原文（规格第 4 步验收：交回计数）。

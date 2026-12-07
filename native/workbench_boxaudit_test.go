@@ -362,9 +362,32 @@ func auditScene(t *testing.T, s boxScene, out *[]boxResult) {
 // 表格表头的 Clip）都是符合预期的做法，依据和数量见排查笔记；它们不在这里拦，只在 TestBoxAuditScenes 里出数。
 func TestBoxNoChildOverflowsParent(t *testing.T) {
 	t.Parallel()
-	specs := boxSceneSpecs([]int{1200, 480}, false)
-	if len(specs) < 30 {
-		t.Fatalf("只审计了 %d 个场景，场景表走空了", len(specs))
+	var specs []boxSceneSpec
+	minSpecs := 30
+	if testing.Short() {
+		// -short 跑 1 宽核心代表场景（覆盖主界面/聊天/过程/引用/右栏/转发弹层/设置/运行页）；双宽 36+ 全矩阵进 nightly
+		keep := map[string]bool{
+			"本地私聊-text/宽1200":   true,
+			"本地私聊-p-cmd/宽1200":  true,
+			"本地私聊-media/宽1200":  true,
+			"引用卡6张/宽1200":       true,
+			"右栏资料/宽1200":        true,
+			"右栏转发详情/宽1200":      true,
+			"QQ群长内容-text/宽1200": true,
+			"运行页状态/宽1200":       true,
+			"设置页/宽1200":         true,
+		}
+		for _, sp := range boxSceneSpecs([]int{1200}, true) {
+			if keep[sp.name] {
+				specs = append(specs, sp)
+			}
+		}
+		minSpecs = len(keep)
+	} else {
+		specs = boxSceneSpecs([]int{1200, 480}, false)
+	}
+	if len(specs) < minSpecs {
+		t.Fatalf("只审计了 %d 个场景（期望至少 %d），场景表走空了", len(specs), minSpecs)
 	}
 	for _, sp := range specs {
 		sp := sp

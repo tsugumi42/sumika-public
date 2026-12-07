@@ -444,6 +444,9 @@ func TestPrepareLazyVideoThumbnail(t *testing.T) {
 
 // TestDASHConcurrentDownloadAndCancelCleanup 验证 B 站 DASH 音视频轨并发下载、共享原子 ByteBudget、单轨失败立刻取消对端且 0 临时文件泄漏。
 func TestDASHConcurrentDownloadAndCancelCleanup(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy ffmpeg transcode runs in non-short nightly")
+	}
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("没有 ffmpeg，跳过 DASH 并发测试")
 	}
@@ -567,6 +570,9 @@ func TestDASHConcurrentDownloadAndCancelCleanup(t *testing.T) {
 
 // TestXVideoToGIFTranscodeValid 验证放宽线程与 palettegen=stats_mode=diff 后 X 动图转码产出合法 GIF 且不残留临时文件。
 func TestXVideoToGIFTranscodeValid(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy ffmpeg transcode runs in non-short nightly")
+	}
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("没有 ffmpeg，跳过动图转码测试")
 	}

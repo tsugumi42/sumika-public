@@ -134,14 +134,6 @@ func TestStickyAvatarShortGroupAtBottomOfGroup(t *testing.T) {
 	}
 }
 
-func TestShotStickyAvatarMiddle(t *testing.T) {
-	r := newStickyRig(t, 6, 7)
-	r.tt.SetScale(1.25)
-	r.st.ScrollTo(2, ui.Center)
-	r.frames()
-	newuiShotRect(t, r.tt, "10-sticky-avatar-middle.png", ui.Rect{X: 0, Y: 0, W: 640, H: 600})
-}
-
 // 底部有提示栏（栏在消息列下面）或玻璃输入框（叠在消息列上面）：滚过每个位置，
 // 头像的可见部分都在视口里、不越过栏的上沿，被视口底边裁掉的消息，头像一起被裁。
 func TestStickyAvatarClippedByViewport(t *testing.T) {

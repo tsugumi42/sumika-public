@@ -137,11 +137,15 @@ func TestRecentMessagesSkipsRecalled(t *testing.T) {
 func TestRecentMessagesIsFastOnBigTable(t *testing.T) {
 	t.Parallel()
 	s, _ := fresh(t)
-	// 3 万条一条语句灌进去（和 insertEvent 写的是同一张表、同样的列；一条条 Exec 要 7 秒左右，一条语句不到半秒）：
+	totalRows := 30000
+	if testing.Short() {
+		totalRows = 3000
+	}
+	// 批量一条语句灌进去（和 insertEvent 写的是同一张表、同样的列）：
 	// 这条测的是取最近 30 条用不用索引，不是写入
-	if _, err := s.Events.Exec(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 29999)
+	if _, err := s.Events.Exec(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
 		INSERT INTO events (id, channel, conversation, actor_kind, actor_id, origin, kind, text, segments_json, reply_to, created_at)
-		SELECT printf('big%06d', i), 'qq', 'qq:group:' || (i % 10), 'human', 'qq:1', 'peer', 'message', 'x', NULL, NULL, 1000 + i FROM n`); err != nil {
+		SELECT printf('big%06d', i), 'qq', 'qq:group:' || (i % 10), 'human', 'qq:1', 'peer', 'message', 'x', NULL, NULL, 1000 + i FROM n`, totalRows-1); err != nil {
 		t.Fatal(err)
 	}
 	// 全表扫的写法在这个规模上每次几秒；有索引是不到 1 毫秒。上限放宽到 100 毫秒，机器忙也不该碰到；
@@ -160,7 +164,7 @@ func TestRecentMessagesIsFastOnBigTable(t *testing.T) {
 		}
 		total += d
 	}
-	t.Logf("3 万条事件的库，取最近 30 条：每次 %v", total/rounds)
+	t.Logf("%d 条事件的库，取最近 30 条：每次 %v", totalRows, total/rounds)
 }
 
 func mustRecent(t *testing.T, s *Store, conv string, before int64, n int) []RecentRow {

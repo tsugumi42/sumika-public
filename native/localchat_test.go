@@ -394,9 +394,19 @@ func (h *localUIHarness) send(t *testing.T, text string) {
 func TestLocalChatUIStreamsStopsAndSwitches(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})
-	// 10000 条历史超过硬门槛：回复前先用活实例压缩（P2-1 起本地私聊从起点读），摘要合格再照常流式回复
-	const summary = "## 聊了什么\n主人翻了一遍编的历史 0 到 9999，最后说了一句编的输入。\n## 答应过的事\n没有答应过什么。\n## 主人的状态和心情\n像在整理旧记录，语气平常。\n## 还没聊完的事\n等主人接着往下说。"
-	h := newLocalUI(t, llmtest.Script{Reply: llmtest.Text("前半句", "，完整回复"), Replies: []llmtest.Reply{llmtest.Text(summary)}}, release, 10000)
+	// -short 下灌入 1000 条历史（与 workbench_composer_test.go 对齐）；完整 10000 条触发压缩走 nightly
+	history := 10000
+	if testing.Short() {
+		history = 1000
+	}
+	expectCompact := !testing.Short()
+	script := llmtest.Script{Reply: llmtest.Text("前半句", "，完整回复")}
+	if expectCompact {
+		// 10000 条历史超过硬门槛：回复前先用活实例压缩（P2-1 起本地私聊从起点读），摘要合格再照常流式回复
+		const summary = "## 聊了什么\n主人翻了一遍编的历史 0 到 9999，最后说了一句编的输入。\n## 答应过的事\n没有答应过什么。\n## 主人的状态和心情\n像在整理旧记录，语气平常。\n## 还没聊完的事\n等主人接着往下说。"
+		script.Replies = []llmtest.Reply{llmtest.Text(summary)}
+	}
+	h := newLocalUI(t, script, release, history)
 	if len(h.a.chars) != 10 || len(h.a.msgs) != 200 {
 		t.Fatalf("十倍数据没走正常分页：角色 %d，消息 %d", len(h.a.chars), len(h.a.msgs))
 	}
@@ -412,7 +422,7 @@ func TestLocalChatUIStreamsStopsAndSwitches(t *testing.T) {
 				if compactAt.IsZero() {
 					compactAt = time.Now()
 				}
-			case !compactAt.IsZero() && replyAt.IsZero() && strings.Contains(body, "编的输入"):
+			case (!expectCompact || !compactAt.IsZero()) && replyAt.IsZero() && strings.Contains(body, "编的输入"):
 				replyAt = time.Now()
 			}
 		}
@@ -420,24 +430,28 @@ func TestLocalChatUIStreamsStopsAndSwitches(t *testing.T) {
 		return h.tt.HasText("前半句") && h.a.localRun("console:char00").busy
 	})
 	reqs := h.requests()
-	compact := -1
-	for i, body := range reqs {
-		if strings.Contains(body, "整理上下文的请求") {
-			compact = i
-			break
+	if expectCompact {
+		compact := -1
+		for i, body := range reqs {
+			if strings.Contains(body, "整理上下文的请求") {
+				compact = i
+				break
+			}
 		}
-	}
-	if compact < 0 {
-		t.Fatalf("10000 条历史这一轮没有先压缩：%d 次模型请求", len(reqs))
-	}
-	if compact+1 != len(reqs)-1 {
-		t.Fatalf("压缩请求后面没有紧接着回复请求：压缩是第 %d 次，共 %d 次", compact+1, len(reqs))
-	}
-	if reply := reqs[compact+1]; !strings.Contains(reply, "前面的聊天已经整理成下面的摘要") || !strings.Contains(reply, "编的输入") {
-		t.Fatalf("压缩后的回复请求没换上新快照：%s", reply[:min(len(reply), 300)])
-	}
-	if compactAt.IsZero() || replyAt.IsZero() {
-		t.Fatalf("没量到压缩到回复的先后：压缩 %v，回复 %v", compactAt, replyAt)
+		if compact < 0 {
+			t.Fatalf("10000 条历史这一轮没有先压缩：%d 次模型请求", len(reqs))
+		}
+		if compact+1 != len(reqs)-1 {
+			t.Fatalf("压缩请求后面没有紧接着回复请求：压缩是第 %d 次，共 %d 次", compact+1, len(reqs))
+		}
+		if reply := reqs[compact+1]; !strings.Contains(reply, "前面的聊天已经整理成下面的摘要") || !strings.Contains(reply, "编的输入") {
+			t.Fatalf("压缩后的回复请求没换上新快照：%s", reply[:min(len(reply), 300)])
+		}
+		if compactAt.IsZero() || replyAt.IsZero() {
+			t.Fatalf("没量到压缩到回复的先后：压缩 %v，回复 %v", compactAt, replyAt)
+		}
+	} else if len(reqs) == 0 || !strings.Contains(reqs[len(reqs)-1], "编的输入") {
+		t.Fatalf("回复请求缺少输入：%d 次模型请求", len(reqs))
 	}
 	stream, shown := h.tt.Find("前半句")
 	stop, clickable := h.tt.Find("停止生成")
@@ -448,8 +462,12 @@ func TestLocalChatUIStreamsStopsAndSwitches(t *testing.T) {
 		t.Fatalf("停止按钮不可达或目标小于 24：%+v", stop)
 	}
 	t.Logf("草稿方框=%+v；停止目标=%+v；可访问文本 %d 项；Tester 构建帧最大 %.2f ms", stream, stop, len(h.tt.Texts()), float64(h.maxFrame)/float64(time.Millisecond))
-	t.Logf("10 角色、10000 历史，驻留消息 %d；读历史到压缩请求 %d ms，压缩到回复请求 %d ms（读历史加压缩共 %d ms），输入到首段显示 %d ms",
-		len(h.a.msgs), compactAt.Sub(started).Milliseconds(), replyAt.Sub(compactAt).Milliseconds(), replyAt.Sub(started).Milliseconds(), time.Since(started).Milliseconds())
+	if expectCompact {
+		t.Logf("10 角色、%d 历史，驻留消息 %d；读历史到压缩请求 %d ms，压缩到回复请求 %d ms（读历史加压缩共 %d ms），输入到首段显示 %d ms",
+			history, len(h.a.msgs), compactAt.Sub(started).Milliseconds(), replyAt.Sub(compactAt).Milliseconds(), replyAt.Sub(started).Milliseconds(), time.Since(started).Milliseconds())
+	} else {
+		t.Logf("10 角色、%d 历史，驻留消息 %d；输入到首段显示 %d ms", history, len(h.a.msgs), time.Since(started).Milliseconds())
+	}
 	h.a.open("console:char01")
 	h.tt.Frame()
 	if h.tt.HasText("前半句") {

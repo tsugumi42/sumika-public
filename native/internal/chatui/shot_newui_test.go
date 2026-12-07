@@ -1,3 +1,5 @@
+//go:build manual
+
 package chatui
 
 import (
@@ -113,4 +115,26 @@ func TestShotMessageMenu(t *testing.T) {
 	r2.tt.Frame()
 	r2.tt.Frame()
 	newuiShotRect(t, r2.tt, "7-menu-with-selection.png", ui.Rect{X: 0, Y: 60, W: 520, H: 200})
+}
+
+func TestShotSelectionBarRightToLeft(t *testing.T) {
+	if os.Getenv("NEWUI_SHOT") == "" {
+		t.Skip("设 NEWUI_SHOT 才出图")
+	}
+	r := newPosRig(t, false, 150)
+	r.tt.SetScale(1.25)
+	r.tt.Frame()
+	r.drag(t, 0, 0.6, 0, 0.2)
+	newuiShot(t, r.tt, "5-selection-bar-right-to-left.png")
+}
+
+func TestShotStickyAvatarMiddle(t *testing.T) {
+	if os.Getenv("NEWUI_SHOT") == "" {
+		t.Skip("设 NEWUI_SHOT 才出图")
+	}
+	r := newStickyRig(t, 6, 7)
+	r.tt.SetScale(1.25)
+	r.st.ScrollTo(2, ui.Center)
+	r.frames()
+	newuiShotRect(t, r.tt, "10-sticky-avatar-middle.png", ui.Rect{X: 0, Y: 0, W: 640, H: 600})
 }

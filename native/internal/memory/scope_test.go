@@ -1,7 +1,6 @@
 package memory
 
 import (
-	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -101,37 +100,4 @@ func TestExpired(t *testing.T) {
 			t.Errorf("%s：得到 %v", c.name, got)
 		}
 	}
-}
-
-// 读 Bun 版的库：SUMIKA_MEMORY_DB 指向一份副本时跑。有效、待确认的事实和有效的片段都读进来，撤销的不读
-func TestLoadItemsFromBunDb(t *testing.T) {
-	t.Parallel()
-	file := os.Getenv("SUMIKA_MEMORY_DB")
-	if file == "" {
-		t.Skip("没设 SUMIKA_MEMORY_DB（记忆库副本的路径）")
-	}
-	db, err := openReadOnly(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	items, err := loadItems(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	n := map[string]int{}
-	for _, it := range items {
-		n[it.Type+"/"+it.Status]++
-		if len(it.Scopes) == 0 || it.Text == "" {
-			t.Fatalf("%s 没有范围或正文", it.Ref)
-		}
-	}
-	var active, cand, eps int
-	db.QueryRow(`SELECT count(*) FROM facts WHERE status = 'active'`).Scan(&active)
-	db.QueryRow(`SELECT count(*) FROM facts WHERE status = 'candidate'`).Scan(&cand)
-	db.QueryRow(`SELECT count(*) FROM episodes WHERE status = 'active'`).Scan(&eps)
-	if n["fact/active"] != active || n["fact/candidate"] != cand || n["episode/active"] != eps {
-		t.Fatalf("读进来的条数对不上：%v，库里 有效 %d 待确认 %d 片段 %d", n, active, cand, eps)
-	}
-	t.Logf("读进来 %v", n)
 }

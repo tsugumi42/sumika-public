@@ -1,3 +1,5 @@
+//go:build manual
+
 package chatui
 
 import (
@@ -73,26 +75,6 @@ func saveCrop(t *testing.T, tt *ui.Tester, dir, name string, r ui.Rect) {
 
 func grow(r ui.Rect, by float32) ui.Rect {
 	return ui.Rect{X: r.X - by, Y: r.Y - by, W: r.W + 2*by, H: r.H + 2*by}
-}
-
-func thumb(t *testing.T, c1, c2 color.RGBA) ui.ImageSource {
-	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, 112, 112))
-	for y := range 112 {
-		for x := range 112 {
-			f := float64(x+y) / 224
-			img.Set(x, y, color.RGBA{R: uint8(float64(c1.R)*(1-f) + float64(c2.R)*f), G: uint8(float64(c1.G)*(1-f) + float64(c2.G)*f), B: uint8(float64(c1.B)*(1-f) + float64(c2.B)*f), A: 255})
-		}
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatal(err)
-	}
-	src, err := ui.DecodeImage(buf.Bytes())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return src
 }
 
 func TestComposerShots(t *testing.T) {

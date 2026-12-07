@@ -291,6 +291,9 @@ func TestMediaCacheSingleflightCancelIsolation(t *testing.T) {
 }
 
 func TestMediaCacheDiskVideoHardlinkLifecycleEvictionAndClose(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy ffmpeg transcode runs in non-short nightly")
+	}
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("没有 ffmpeg，跳过真实视频磁盘缓存测试")
 	}

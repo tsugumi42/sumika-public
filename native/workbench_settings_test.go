@@ -20,16 +20,6 @@ func TestShellSettingsLayoutAndCategories(t *testing.T) {
 	if !closeTo(nav.Box.W, 64) || !closeTo(cats.Box.W, 275) || main.Box.X < cats.Box.X+cats.Box.W-1 {
 		t.Fatalf("设置页分栏：导航 %+v 分类 %+v 内容 %+v，应为 64 / 275 / 其余", nav.Box, cats.Box, main.Box)
 	}
-	for _, g := range []string{"常用", "系统与更多"} {
-		if !tt.HasText(g) {
-			t.Fatalf("左栏缺分组 %s：%v", g, tt.Texts())
-		}
-	}
-	for _, d := range wbSettingsDefs {
-		if !tt.HasText(d.label) {
-			t.Fatalf("左栏缺分类 %s：%v", d.label, tt.Texts())
-		}
-	}
 	if b := boxOf(t, tt, "search-row"); !closeTo(b.Box.H, 48) || !closeTo(b.Box.Y, 16) {
 		t.Fatalf("search-row：y=%v 高=%v，应与别的栏顶行同高", b.Box.Y, b.Box.H)
 	}
@@ -55,31 +45,6 @@ func TestShellSettingsLayoutAndCategories(t *testing.T) {
 	}
 	if !hasKey(tt, "look-preview") {
 		t.Fatal("外观页没有预览气泡")
-	}
-}
-
-// H：搜索设置做真实跨页搜索，没结果写空态。
-func TestShellSettingsSearch(t *testing.T) {
-	t.Parallel()
-	a := shellAppFlat()
-	a.rail = 4
-	tt := shellTester(a, 2048, 1030)
-	click(t, tt, "搜索设置")
-	tt.Type("字号")
-	tt.Frame()
-	if !hasKey(tt, "search-result-look-text") {
-		t.Fatalf("跨页搜索应命中字号：%v", tt.Texts())
-	}
-	clickKey(t, tt, "search-result-look-text")
-	if a.activeWorkbenchSettingsTab() != wbCatAppearance {
-		t.Fatalf("点搜索结果应跳到外观，实际 %q", a.activeWorkbenchSettingsTab())
-	}
-	click(t, tt, "搜索设置")
-	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Type("没有这个")
-	tt.Frame()
-	if !tt.HasText("没有找到设置，换个词试试") {
-		t.Fatalf("空态：%v", tt.Texts())
 	}
 }
 

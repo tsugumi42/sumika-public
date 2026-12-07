@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -20,7 +21,7 @@ import (
 // alignAreas 是走结构检查的外壳区域：每一块都从这个元素开始往下查。
 var alignAreas = []string{"navigation", "sidebar", "chat-header", "window-capsule", "composer", "composer-note", "side-header", "side-content"}
 
-// alignSkip 是不走结构检查的东西，每条写清为什么。外壳里新画了东西，不在 alignAreas 也不在这里，TestWindowCoverage 就红。
+// alignSkip 是不走结构检查的东西，每条写清为什么。外壳里新画了东西，不在 alignAreas 也不在这里，TestWindowAlignment 的覆盖率检查就红。
 var alignSkip = map[string]string{
 	"workbench-messages":  "消息列表：虚拟列表，气泡有 chatui 的按像素测试",
 	"chat-header-fill":    "标题栏浮条的玻璃底，和 chat-header 同位，边线由 chat-header 查",
@@ -40,6 +41,15 @@ type alignScene struct {
 }
 
 func alignScenes() []alignScene {
+	if testing.Short() {
+		// -short 跑 4 个覆盖宽/窄/深/大字与 4 种场合的代表组合；完整 20 场景笛卡尔积进 nightly
+		return []alignScene{
+			{fmt.Sprintf("本地私聊/宽2048/深false/字%v", chatui.TextDefault), "local:r1", false, 0, 2048, 1030, false, chatui.TextDefault},
+			{fmt.Sprintf("本地群聊/宽1200/深false/字%v", chatui.TextDefault), "home:g1", true, 0, 1200, 1030, false, chatui.TextDefault},
+			{fmt.Sprintf("QQ私聊/宽2048/深true/字%v", chatui.TextDefault), "qq:private:80001:90001", false, 1, 2048, 1030, true, chatui.TextDefault},
+			{"QQ群/宽1200/深false/字20", "qq:group:90002", true, 1, 1200, 1030, false, 20},
+		}
+	}
 	var out []alignScene
 	for _, place := range []struct {
 		name  string
@@ -84,36 +94,35 @@ func alignTester(t *testing.T, sc alignScene) (*app, *ui.Tester) {
 	return a, tt
 }
 
-func TestWindowStructure(t *testing.T) {
+// TestWindowAlignment 单遍建窗同时校验结构（CheckTree）、内容边线对齐与覆盖率（alignAreas / alignSkip），
+// 避免同一场景重复创建 3 遍 ui.Tester。
+func TestWindowAlignment(t *testing.T) {
 	t.Parallel()
-	uitest.RequireWindowsFontMetrics(t, "聊天头部和标题的间距")
+	areas := map[string]bool{}
+	for _, k := range alignAreas {
+		areas[k] = true
+	}
 	for _, sc := range alignScenes() {
 		sc := sc
 		t.Run(sc.name, func(t *testing.T) {
 			t.Parallel()
 			a, tt := alignTester(t, sc)
 			root := uitest.Tree(tt)
-			var pairs []uitest.Pair
-			for _, key := range alignAreas {
-				if n := root.Find(key); n != nil {
-					uitest.CheckTree(t, n, sc.name, a.workbench.shell.kit.T.RInnerMin, &pairs)
+
+			// 1. 结构检查（依赖 Windows 字体度量，非 Windows 跳过该项但不跳过边线与覆盖率检查）
+			if runtime.GOOS == "windows" {
+				var pairs []uitest.Pair
+				for _, key := range alignAreas {
+					if n := root.Find(key); n != nil {
+						uitest.CheckTree(t, n, sc.name, a.workbench.shell.kit.T.RInnerMin, &pairs)
+					}
+				}
+				if len(pairs) == 0 {
+					t.Fatalf("%s：一块都没查到，检查走空了", sc.name)
 				}
 			}
-			if len(pairs) == 0 {
-				t.Fatalf("%s：一块都没查到，检查走空了", sc.name)
-			}
-		})
-	}
-}
 
-func TestWindowContentEdges(t *testing.T) {
-	t.Parallel()
-	for _, sc := range alignScenes() {
-		sc := sc
-		t.Run(sc.name, func(t *testing.T) {
-			t.Parallel()
-			_, tt := alignTester(t, sc)
-			root := uitest.Tree(tt)
+			// 2. 内容边线对齐
 			same := func(what string, want float32, got ...float32) {
 				t.Helper()
 				for i, v := range got {
@@ -173,22 +182,8 @@ func TestWindowContentEdges(t *testing.T) {
 			if pill, members := root.Find("side-tabs"), root.Find("members-section"); pill != nil && members != nil {
 				same("右栏胶囊和成员左边线", pill.Box.X, members.ContentLeft())
 			}
-		})
-	}
-}
 
-// 每个画了底或边框的元素，要么在结构检查的区域里，要么在 alignSkip 里写明原因。
-func TestWindowCoverage(t *testing.T) {
-	t.Parallel()
-	areas := map[string]bool{}
-	for _, k := range alignAreas {
-		areas[k] = true
-	}
-	for _, sc := range alignScenes() {
-		sc := sc
-		t.Run(sc.name, func(t *testing.T) {
-			t.Parallel()
-			_, tt := alignTester(t, sc)
+			// 3. 覆盖率检查：每个画了底或边框的元素，要么在 alignAreas 里，要么在 alignSkip 里写明原因
 			var walk func(n *uitest.Node)
 			walk = func(n *uitest.Node) {
 				if n.Hidden || n.Box.W <= 0 || n.Box.H <= 0 {
@@ -207,7 +202,7 @@ func TestWindowCoverage(t *testing.T) {
 					walk(ch)
 				}
 			}
-			walk(uitest.Tree(tt))
+			walk(root)
 		})
 	}
 }

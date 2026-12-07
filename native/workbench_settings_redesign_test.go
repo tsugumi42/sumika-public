@@ -362,6 +362,15 @@ func TestWorkbenchSettingsRealCrossTabSearch(t *testing.T) {
 	if a.activeWorkbenchSettingsTab() != wbCatModels || !a.models.advancedOpen {
 		t.Fatalf("搜“上下文”未跳到模型与角色并展开进阶：tab=%q adv=%v", a.activeWorkbenchSettingsTab(), a.models.advancedOpen)
 	}
+
+	// 9. 无结果搜索显示空态（经 UI 搜索框输入验证）
+	click(t, tt, "搜索设置")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("没有这个")
+	tt.Frame()
+	if !tt.HasText("没有找到设置，换个词试试") {
+		t.Fatalf("空态：%v", tt.Texts())
+	}
 }
 
 func TestWorkbenchQQTraySyncedToggles(t *testing.T) {

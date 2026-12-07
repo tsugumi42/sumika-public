@@ -106,6 +106,9 @@ func meanAbsDiff(a, b []uint8) float64 {
 // 平均每个像素差不超过 2.5（满分 255；不同的图标差得远多于此，见对照组）。差得多的几个已经固定成老版本（pinnedLegacyIcons），这里量出来是 0。
 func TestIconLookUnchanged(t *testing.T) {
 	t.Parallel()
+	if testing.Short() {
+		t.Skip("icon pixel raster comparison runs in non-short nightly")
+	}
 	const limit = 2.5
 	if len(legacyIconBodies) != 82 {
 		t.Fatalf("老表应有 82 个图标，现在 %d 个", len(legacyIconBodies))
@@ -127,6 +130,9 @@ func TestIconLookUnchanged(t *testing.T) {
 // 对照组：相近但不同的图标，量出来的差要超过门槛，证明这个量分得出“换了图标”（以前用 add 对 close 太容易，门槛 12 时 info 和 warning 也算一样）。
 func TestIconLookMetricSeparatesSimilarIcons(t *testing.T) {
 	t.Parallel()
+	if testing.Short() {
+		t.Skip("icon pixel raster comparison runs in non-short nightly")
+	}
 	const limit = 2.5
 	for _, p := range [][2]string{{"information", "warning"}, {"refresh_2", "refresh_1"}, {"archive", "unarchive"}, {"bell", "bellOff"}, {"volume", "volumeOff"}, {"zoomIn", "zoomOut"}} {
 		for _, fill := range []bool{false, true} {
@@ -157,10 +163,12 @@ func TestPinnedLegacyIconsAreOldBodies(t *testing.T) {
 		if name == "minus" {
 			mc = "minimize"
 		}
-		d := meanAbsDiff(rasterGray(t, Icon(name, false)), rasterGray(t, icons.Must(mc, false)))
-		d2 := meanAbsDiff(rasterGray(t, Icon(name, true)), rasterGray(t, icons.Must(mc, true)))
-		if d <= 2.5 && d2 <= 2.5 {
-			t.Errorf("%s 和新画法其实差不多（%.2f、%.2f），不用固定", name, d, d2)
+		if !testing.Short() {
+			d := meanAbsDiff(rasterGray(t, Icon(name, false)), rasterGray(t, icons.Must(mc, false)))
+			d2 := meanAbsDiff(rasterGray(t, Icon(name, true)), rasterGray(t, icons.Must(mc, true)))
+			if d <= 2.5 && d2 <= 2.5 {
+				t.Errorf("%s 和新画法其实差不多（%.2f、%.2f），不用固定", name, d, d2)
+			}
 		}
 	}
 	// 不在固定名单里的，不该在 ownSVG 里（grip、alert 是自己画的，MingCute 里没有）
