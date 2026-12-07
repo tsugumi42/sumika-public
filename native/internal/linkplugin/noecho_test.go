@@ -3,6 +3,9 @@ package linkplugin
 import (
 	"strings"
 	"testing"
+	"time"
+
+	"sumika-native/internal/channel/types"
 )
 
 // 没确认送达、等满了也没回声的图：照旧走阶梯（转 180° 重发、再退文字版），但它不是“被拒”——
@@ -87,4 +90,106 @@ func TestRejectedTwiceSkipsBothRungs(t *testing.T) {
 	if len(s) != 4 || len(s[3].images) != 0 {
 		t.Fatalf("第一次原图、转图、文字版，第二次只发文字版：%d 帧 %+v", len(s), s)
 	}
+}
+
+// “没等到确认”只管起步，不自己续命：按它从转 180° 起步的那次，原样没发，不再记一次、也不写进“试过”；
+// 原样那一档按自己记下的时刻满 6 小时就过期（不跟着别的级的结论续），同一张图再来时重新原样试。
+// 改坏检查：ladder 里去掉 !quiet（起步时照记），或 quietUntil 改回跟 until 共用，这条红（第三次仍从转图起步）
+func TestQuietStartDoesNotRenew(t *testing.T) {
+	t.Parallel()
+	var f *flow
+	f = newFlow(t, func(n int, p sentPart) echoReply {
+		if len(p.images) > 0 {
+			return unconfirmed(f.clock)
+		}
+		return okSent("mt", f.clock)
+	}, nil)
+	t0 := f.clock
+	f.deliver(nil, textAndPics("编的正文", picture(t, 2)))
+	f.clock = t0.Add(3 * time.Hour)
+	f.deliver(nil, textAndPics("编的正文", picture(t, 2)))
+	s := f.out.sent()
+	if len(s) != 5 || len(s[3].images) != 1 || s[3].images[0] != s[1].images[0] {
+		t.Fatalf("先决条件：第二次从转 180° 起步：%d 帧 %+v", len(s), s)
+	}
+	if strings.Contains(s[4].text, "直接发、") || !strings.Contains(s[4].text, "试过转 180° 直接发）") {
+		t.Fatalf("第二次原样没发，文字版不写试过直接发：%q", s[4].text)
+	}
+	f.clock = t0.Add(verdictTTL + time.Minute)
+	f.deliver(nil, textAndPics("编的正文", picture(t, 2)))
+	s = f.out.sent()
+	if len(s) != 8 || len(s[5].images) != 1 || s[5].images[0] != s[0].images[0] {
+		t.Fatalf("原样那一档从第一次起满 6 小时过期，第三次重新原样起步：%d 帧 %+v", len(s), s[5:])
+	}
+}
+
+func gifPart(text string) types.Part {
+	m := types.MemoryMedia("gif1", "image/gif", 2, 2, []byte("GIF89a\x02\x00\x02\x00\x00\x00\x00;"))
+	return types.Part{Kind: types.PartMessage, Body: []types.BodySegment{{Kind: types.BodyText, Text: text}, {Kind: types.BodyGIF, Media: m}}}
+}
+
+// 边界：quietStart 跳过原样但阶梯为空（动图不可转，或转图已明确被拒）时，len(tried)==0 且 category==CategoryNoEcho，
+// 保持 unconfirmed=true，退文字版仍写“可能没发出去：一直没等到 QQ 确认送达”，绝不误印“QQ 拒收”。
+// 改坏检查：去掉 ladder 末尾 len(item.tried)==0 && item.category==CategoryNoEcho 的兜底，两条子用例均红。
+func TestQuietStartEmptyRungsKeepsUnconfirmed(t *testing.T) {
+	t.Parallel()
+	t.Run("gif_cannot_turn", func(t *testing.T) {
+		t.Parallel()
+		var f *flow
+		f = newFlow(t, func(n int, p sentPart) echoReply {
+			if len(p.images) > 0 {
+				return unconfirmed(f.clock)
+			}
+			return okSent("mt", f.clock)
+		}, nil)
+		t0 := f.clock
+		f.deliver(nil, gifPart("编的正文"))
+		f.clock = t0.Add(3 * time.Hour)
+		f.deliver(nil, gifPart("编的正文"))
+		s := f.out.sent()
+		if len(s) != 3 || len(s[2].images) != 0 {
+			t.Fatalf("第一次动图+文字版，第二次跳过原样且动图不可转直退文字版：%d 帧 %+v", len(s), s)
+		}
+		if strings.Contains(s[2].text, "拒收") || strings.Contains(s[2].text, "被拒") {
+			t.Fatalf("quietStart 空阶梯不该误印拒收：%q", s[2].text)
+		}
+		if !strings.Contains(s[2].text, "动图可能没发出去：一直没等到 QQ 确认送达") {
+			t.Fatalf("应写没等到确认送达：%q", s[2].text)
+		}
+		// 满 6 小时后原样期限过期（第二次未续期），第三次重新原样试发
+		f.clock = t0.Add(verdictTTL + time.Minute)
+		f.deliver(nil, gifPart("编的正文"))
+		s = f.out.sent()
+		if len(s) != 5 || len(s[3].images) != 1 {
+			t.Fatalf("原样满 6 小时过期后应重新原样试发：%d 帧 %+v", len(s), s[3:])
+		}
+	})
+	t.Run("rotated_already_bad", func(t *testing.T) {
+		t.Parallel()
+		var f *flow
+		f = newFlow(t, func(n int, p sentPart) echoReply {
+			switch {
+			case n == 1:
+				return unconfirmed(f.clock) // 原样没等到确认 -> quietUntil[formDirect]
+			case len(p.images) > 0:
+				return rejected() // 转 180° 明确被拒 -> bad[formRotated]
+			default:
+				return okSent("mt", f.clock)
+			}
+		}, nil)
+		t0 := f.clock
+		f.deliver(nil, textAndPics("编的正文", picture(t, 2)))
+		f.clock = t0.Add(time.Hour)
+		f.deliver(nil, textAndPics("编的正文", picture(t, 2)))
+		s := f.out.sent()
+		if len(s) != 4 || len(s[3].images) != 0 {
+			t.Fatalf("第一次原图+转图+文字版，第二次原样 quietStart 且转图已 bad，直退文字版：%d 帧 %+v", len(s), s)
+		}
+		if strings.Contains(s[3].text, "拒收") || strings.Contains(s[3].text, "被拒") {
+			t.Fatalf("quietStart 且 rungs 为空时不该误印拒收：%q", s[3].text)
+		}
+		if !strings.Contains(s[3].text, "图可能没发出去：一直没等到 QQ 确认送达") {
+			t.Fatalf("应写没等到确认送达：%q", s[3].text)
+		}
+	})
 }

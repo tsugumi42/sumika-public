@@ -55,29 +55,31 @@ type sendItem struct {
 
 // delivery 管一个结果计划从发出去到收尾的全过程
 type delivery struct {
-	p        *Plugin
-	run      *expansionRun
-	conv     types.Conversation
-	snap     Snapshot
-	send     config.LinkSend           // 冻结的发送流程设置（等回声、核实、两个实验）
-	site     string                    // 插件日志的 site、url
-	url      string                    //
-	link     string                    // 原链接（文字版附上）
-	quote    string                    // 源消息号，文字版引用它
-	nodeName string                    // 合并转发里节点的显示名退路（配置没写、QQ 昵称又取不到时用）
-	fwd      linkexpand.ForwardOptions // 配置里合并转发的节点名和卡片文字
-	result   *linkreader.Result
-	items    []textItem
-	mode     string          // 这个网站的发图方式（auto / rotate / forward），决定阶梯从哪一级开始
-	excluded map[string]bool // 这次展开里已确认的段的平台消息号，翻历史核实“就是这一条”时排除
-	known    []types.Part    // 已经确认送到的段，文字版据此判断链接是不是已经出现过
-	unsure   []types.Part    // 结果不明的段：不补发，只是记下
-	blocks   []types.Part    // 协议端明确说发不了的形式，文字版确认后记组合（能力缺失按场合降级）
-	videos   *videoKeep      // 本地文件视频留的硬链接备份（供合并转发退回单独发与独立视频方案 A 两级退路使用）
-	hardFail bool            // 有段没送到又没有补救
-	broken   bool            // 被取消或没能入队：不再发任何东西
-	why      []string        // 没送到的原因（写进插件日志的 error），不含正文
-	textOdd  bool            // 文字版结果不明
+	// quietStart 是 runParts 交给阶梯的一次性标记：这一段原样没发，按“上次没等到确认”直接换形式起步（ladder 读后清掉）
+	quietStart bool
+	p          *Plugin
+	run        *expansionRun
+	conv       types.Conversation
+	snap       Snapshot
+	send       config.LinkSend           // 冻结的发送流程设置（等回声、核实、两个实验）
+	site       string                    // 插件日志的 site、url
+	url        string                    //
+	link       string                    // 原链接（文字版附上）
+	quote      string                    // 源消息号，文字版引用它
+	nodeName   string                    // 合并转发里节点的显示名退路（配置没写、QQ 昵称又取不到时用）
+	fwd        linkexpand.ForwardOptions // 配置里合并转发的节点名和卡片文字
+	result     *linkreader.Result
+	items      []textItem
+	mode       string          // 这个网站的发图方式（auto / rotate / forward），决定阶梯从哪一级开始
+	excluded   map[string]bool // 这次展开里已确认的段的平台消息号，翻历史核实“就是这一条”时排除
+	known      []types.Part    // 已经确认送到的段，文字版据此判断链接是不是已经出现过
+	unsure     []types.Part    // 结果不明的段：不补发，只是记下
+	blocks     []types.Part    // 协议端明确说发不了的形式，文字版确认后记组合（能力缺失按场合降级）
+	videos     *videoKeep      // 本地文件视频留的硬链接备份（供合并转发退回单独发与独立视频方案 A 两级退路使用）
+	hardFail   bool            // 有段没送到又没有补救
+	broken     bool            // 被取消或没能入队：不再发任何东西
+	why        []string        // 没送到的原因（写进插件日志的 error），不含正文
+	textOdd    bool            // 文字版结果不明
 	// textLanded 是文字版确认送到了
 	textLanded bool
 	// splitStop 记同一条原文拆出来的几条里哪一条被拒：后面的不再发，只记部分送到（B16）。
@@ -326,7 +328,9 @@ func (d *delivery) runParts(items []sendItem, depth int, first bool) error {
 		}
 		handed[i] = true
 		releaseItem(items[i])
+		d.quietStart = cat == CategoryNoEcho
 		d.failedPart(items[i].backup, cat, i, false)
+		d.quietStart = false
 		first = false
 		i++
 	}
@@ -636,7 +640,11 @@ func (d *delivery) failedPart(orig types.Part, category string, idx int, explici
 		d.videoBack(orig, idx)
 		return
 	}
-	d.step(formOf(orig), resultOf(category), taskrun.OutcomeFailed, nil) // 第一次发（原样）就被拒，也记一行
+	if d.quietStart {
+		d.step(formOf(orig), "上次没确认，这次没发", taskrun.OutcomeDegraded, nil)
+	} else {
+		d.step(formOf(orig), resultOf(category), taskrun.OutcomeFailed, nil) // 第一次发（原样）就被拒，也记一行
+	}
 	if orig.Kind == types.PartForward && hasForwardVideo(orig) {
 		// 没回声（不是明确失败）的带视频转发：不知道卡在哪，视频没备份、不能整段转图。
 		// 视频拿出来单独补发，剩下的图走阶梯（转 180° 重发）；不记“这个会话转发里放不了视频”
@@ -983,7 +991,11 @@ func resultOf(category string) string {
 // minRank 是起步的级别。原样那一级被拒（fresh 为假）就先记进按图的结论
 func (d *delivery) ladder(part types.Part, category string, idx, minRank int, fresh bool) {
 	label := fmt.Sprintf("第 %d 段", idx+1)
-	item := textItem{part: part, category: category, guard: d.guard, unconfirmed: category == CategoryNoEcho && !fresh}
+	// quietStart：原样这次没发，是按“上次没等到确认”直接换形式起步的。不再记一次“没等到确认”（不然同一张图常发时
+	// 6 小时期限一直续、原样永远不再试），也不写进“试过”（复核问题 4）
+	quiet := d.quietStart
+	d.quietStart = false
+	item := textItem{part: part, category: category, guard: d.guard, unconfirmed: category == CategoryNoEcho && !fresh && !quiet}
 	outer := d.guard
 	defer func() { d.guard = outer; d.rescues = nil }() // 下面可能接过某一级自己开的看守，出去时还原；没补救上的原段不报
 	if d.partLost(part) {
@@ -996,7 +1008,7 @@ func (d *delivery) ladder(part types.Part, category string, idx, minRank int, fr
 		key = d.conv.String() + "|" + k
 	}
 	var unsupported []types.Part
-	if !fresh {
+	if !fresh && !quiet {
 		item.tried = append(item.tried, formOf(part))
 		if category == CategoryUnsupported {
 			unsupported = append(unsupported, part)
@@ -1078,6 +1090,11 @@ func (d *delivery) ladder(part types.Part, category string, idx, minRank int, fr
 			d.broken = true
 			return
 		}
+	}
+	// quietStart 跳过原样且阶梯没有可试形式（如动图不可转，或转图已明确被拒）时，本次一级未发但起因仍是“没等到确认”：
+	// 保持 unconfirmed=true，避免 fallback.go 误印“QQ 拒收”
+	if len(item.tried) == 0 && item.category == CategoryNoEcho {
+		item.unconfirmed = true
 	}
 	d.warnf("%s：能试的形式都没发出去，退文字版", label)
 	if len(unsupported) > 0 && len(unsupported) == len(item.tried) {

@@ -216,10 +216,12 @@ type verdictBook struct {
 }
 
 type verdict struct {
-	bad   [formCount]bool
-	quiet [formCount]bool // 没等到确认（不是被拒）：只影响起步，不跳级
-	good  int             // -1 没有
-	until time.Time
+	bad [formCount]bool
+	// quietUntil 是各形式“没等到确认”（不是被拒）的期限：只影响起步，不跳级。按形式各自计时，不跟 until 走：
+	// until 每记一次结论就续 6 小时（转图成功也算），共用的话原样那一档会被别的级一直续着，同一张图常发就永远不再原样试（复核问题 4）
+	quietUntil [formCount]time.Time
+	good       int // -1 没有
+	until      time.Time
 }
 
 func (b *verdictBook) empty() bool {
@@ -239,7 +241,10 @@ func (b *verdictBook) get(key string, now time.Time) (bad, quiet [formCount]bool
 		delete(b.m, key)
 		return bad, quiet, -1
 	}
-	return v.bad, v.quiet, v.good
+	for f := range quiet {
+		quiet[f] = now.Before(v.quietUntil[f])
+	}
+	return v.bad, quiet, v.good
 }
 
 // mark 记一次结论：ok 为真是这种形式发成了，否则是被明确拒收
@@ -247,7 +252,7 @@ func (b *verdictBook) mark(key string, f form, ok bool, now time.Time) {
 	b.record(key, f, now, func(v *verdict) {
 		if ok {
 			v.good = int(f)
-			v.bad[f], v.quiet[f] = false, false
+			v.bad[f], v.quietUntil[f] = false, time.Time{}
 			return
 		}
 		v.bad[f] = true
@@ -260,7 +265,7 @@ func (b *verdictBook) mark(key string, f form, ok bool, now time.Time) {
 // markQuiet 记“这种形式发出去了却没等到确认”：不算被拒（见 verdictBook 的说明）
 func (b *verdictBook) markQuiet(key string, f form, now time.Time) {
 	b.record(key, f, now, func(v *verdict) {
-		v.quiet[f] = true
+		v.quietUntil[f] = now.Add(verdictTTL)
 		if v.good == int(f) {
 			v.good = -1
 		}

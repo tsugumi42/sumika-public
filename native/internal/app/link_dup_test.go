@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -93,9 +94,7 @@ func dupScenario(t *testing.T, entry string, echoID string, opaque bool) (*testE
 		if got := peer.recallSnapshot(); got[0] != dup.id {
 			t.Fatalf("自动撤回的应是补发份 %s：%v", dup.id, got)
 		}
-		peer.mu.Lock()
-		peer.recalls = nil
-		peer.mu.Unlock()
+		peer.resetRecalls()
 	}
 	orig.id = echoID
 	return e, a, peer, orig, dup, conn
@@ -157,6 +156,16 @@ func TestRecallLinkDupHostGate(t *testing.T) {
 		// 补发份不是确认的：不撤
 		set(`UPDATE outbound_parts SET state = 'unknown' WHERE plan_id = ? AND idx = ?`, dup.planID, dup.idx)
 		refuse("补发份没确认", bad(ref(orig), ref(dup)), "补发份不是确认送到的那一段")
+		// 补发份库里仍是结果未知、但协议端的迟到回包确认了同一个号（ADR-400 复核问题 1）：出口记着，宿主认它是确认的，撤得掉
+		a.outlet.LateReceipt("qq", types.LateReceipt{Receipt: types.Receipt{PartID: fmt.Sprintf("%s:%d", dup.planID, dup.idx), Status: types.ReceiptConfirmed, PlatformID: dup.id}, After: 10 * time.Second})
+		refuse("迟到回包号不对", bad(ref(orig), wrongDupID), "补发份不是确认送到的那一段")
+		if err := bad(ref(orig), ref(dup)); err != nil {
+			t.Fatalf("补发份只靠迟到回包确认，号对得上：该能撤：%v", err)
+		}
+		if got := peer.recallSnapshot(); len(got) != 1 || got[0] != dup.id {
+			t.Fatalf("撤的是补发份的号：%v", got)
+		}
+		peer.resetRecalls()
 		set(`UPDATE outbound_parts SET state = 'confirmed' WHERE plan_id = ? AND idx = ?`, dup.planID, dup.idx)
 		// 原段不是回声认领的（回包确认）：不撤
 		set(`UPDATE outbound_parts SET via = 'reply' WHERE plan_id = ? AND idx = ?`, orig.planID, orig.idx)
