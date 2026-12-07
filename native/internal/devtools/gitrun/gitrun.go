@@ -5,6 +5,7 @@ package gitrun
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -38,10 +39,15 @@ func Run(dir string, env []string, stdin []byte, args ...string) (out []byte, co
 
 // RunStderr 和 Run 一样，另外把 git 的标准错误也带回来（隐私扫描在 git 失败时要原样打印它）。
 func RunStderr(dir string, env []string, stdin []byte, args ...string) (out, errOut []byte, code int, err error) {
+	return RunContext(context.Background(), dir, env, stdin, args...)
+}
+
+// RunContext 和 RunStderr 一样，带超时或取消控制（推送钩子调 git ls-remote 用）。
+func RunContext(ctx context.Context, dir string, env []string, stdin []byte, args ...string) (out, errOut []byte, code int, err error) {
 	if env == nil {
 		env = CleanEnv()
 	}
-	cmd := exec.Command(Program, append([]string{"-c", "core.quotepath=false"}, args...)...)
+	cmd := exec.CommandContext(ctx, Program, append([]string{"-c", "core.quotepath=false"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = env
 	if stdin != nil {
@@ -56,7 +62,7 @@ func RunStderr(dir string, env []string, stdin []byte, args ...string) (out, err
 		return so.Bytes(), se.Bytes(), ee.ExitCode(), nil
 	}
 	if runErr != nil {
-		return nil, nil, -1, runErr
+		return so.Bytes(), se.Bytes(), -1, runErr
 	}
 	return so.Bytes(), se.Bytes(), 0, nil
 }

@@ -98,7 +98,7 @@ go tool mygo vet ./cmd/sumika-proto
 
 ## 本版配方实跑记录
 
-2026-11-06，独立临时模块直接 require mygo v0.7.4，Go 1.27.3 windows/amd64、CGO_ENABLED=0。从 recipes.md 原样提取7个 Go 块一起编译，3个 Tester 场景实跑；命令均由本次任务的 heavy-job.lock 与 scripts/run-low.ps1 串行调起，单轮持锁设置25分钟上限，结束释放。[实跑，本次输出]
+2026-11-06，独立临时模块直接 require mygo v0.7.4，Go 1.27.3 windows/amd64、CGO_ENABLED=0。从 recipes.md 原样提取7个 Go 块一起编译，3个 Tester 场景实跑；命令均按低优先级与重活锁串行调起（现已迁至 `sumika-dev run-low` / `sumika-dev slot`），单轮持锁设置25分钟上限，结束释放。[实跑，本次输出]
 
 ```text
 go mod tidy                         exit 0

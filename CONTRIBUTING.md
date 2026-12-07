@@ -4,31 +4,31 @@
 
 ## 先知道的几件事
 
-- **目前只支持 Windows。** 桌面程序、git 钩子（会调 PowerShell）、rg 和 fd 的下载、读密钥（DPAPI）都只按 Windows 做过。
-- **主线是 Go。** 后台和原生界面都在 `native/`（Go 1.27），界面用 mygo + CrychicUI 自己画，不是网页。旧的 Bun 后台和网页界面已经退役（ADR-203），2026-11-01 分到了单独的仓库 sumika-bun（不带历史；私有远端只做备份，本机不留，要看就克隆），只当历史资料，不再加功能、不再修；Go 代码注释里写的 `daemon/…`、`web/…` 和主仓库已经没有的 `scripts/…` 脚本（对拍生成器 `go-golden-turn.test.ts`、`gen-go-policy.ts` 等；照 JS 行为生成样本的 `go-golden-json.ts`、`gen-go-unicode.ts` 还在主仓库）指那边的同名文件。
-- **脚本还用 Bun。** 退役的是 Bun 后台，不是 Bun 本身：git 钩子、文档检查、隐私扫描这些脚本（`scripts/*.ts`）都由 Bun 跑，所以开发机上仍要装 Bun。
+- **目前只支持 Windows。** 桌面程序、测试名额作业对象、读密钥（DPAPI）都以 Windows 为主目标（CI 同时在 Linux 上跑 Go 测试和文档检查）。
+- **全仓纯 Go。** 后台、原生界面（mygo + CrychicUI + MewTypeUI）以及全部开发工具与 git 钩子检查（`native/cmd/sumika-dev`、`.githooks/`）都在 Go 1.27，不再依赖 Bun / Node.js。旧的 Bun 后台和网页界面已经退役（ADR-203），2026-11-01 分到了单独的仓库 sumika-bun，只当历史资料；Go 代码注释里偶尔提到的 `daemon/…`、`web/…` 指那边的历史同名文件。
 - **数据不进 git。** 角色卡、配置、聊天记录、记忆都在数据目录 `data/` 里，被 `.gitignore` 挡着。仓库里只有一张示例角色卡（`characters/example/`）和示例配置（`sumika.example.yml`）。
 - **测试绝不碰真实数据。** 测试只用临时目录（Go 的 `t.TempDir()`），不读写 `data/`，也不读写 MaiBot、AstrBot、SnowLuma 的文件。测试和示例里的 QQ 号、群名、昵称一律编（`100`、`200`、"编的甲"这类）。
 
 ## 一、搭环境
 
-1. 装 [Go](https://go.dev/dl/) 1.27.3 以上（以 `native/go.mod` 里的 go 行为准）。作用：编译后台和界面、跑测试。
-2. 装 [Bun](https://bun.sh/)。作用：跑 git 钩子和 `scripts/` 里的检查脚本。
-3. 在仓库根目录执行：
+1. 装 [Go](https://go.dev/dl/) 1.27.3 以上（以 `native/go.mod` 里的 go 行为准）。作用：编译后台、界面与开发工具 `sumika-dev`，并跑测试。
+2. 在 `native/` 目录下编译 `sumika-dev`，安装原生 git 钩子并拉取测试工具（rg、fd）：
 
    ```bash
-   bun install
+   cd native
+   go build -o bin/sumika-dev.exe ./cmd/sumika-dev
+   ./bin/sumika-dev.exe hook install
+   ./bin/sumika-dev.exe fetch tools
    ```
 
-   作用：装脚本用的依赖；装上 git 钩子（lefthook）；把 rg、fd 两个小工具下载到 `vendor/bin/`（按钉死的版本和 SHA-256 核对，来源只有两个项目的官方发布页）。内核的工具对拍测试要用这两个工具，缺了会红。
-
-   装完自查两样：`.git/hooks/` 里有没有 `pre-commit`、`commit-msg`、`pre-push`，没有就执行 `bunx lefthook install`；`vendor/bin/` 里有没有 `rg.exe`、`fd.exe`，没有就执行 `bun scripts/fetch-tools.ts` 重试（下载失败时 `bun install` 只警告、不报错）。
-4. 可选，按要做的事装：
+   作用：`hook install` 将本仓 `core.hooksPath` 切到 `.githooks`（启用 `pre-commit`、`commit-msg`、`pre-push`）；`fetch tools` 把 rg、fd 两个小工具下载到 `vendor/bin/`（按钉死的版本和 SHA-256 核对，来源只有两个项目的官方发布页）。内核的工具对拍测试要用这两个工具，缺了会红。
+   如需本地界面字体与 Twemoji 表情素材，执行 `./bin/sumika-dev.exe fetch assets`（或 `./bin/sumika-dev.exe fetch twemoji --yes`）。
+3. 可选，按要做的事装：
    - [Magpie](https://github.com/yetone/magpie) 模型网关（默认 `127.0.0.1:3425`）：要真调模型时才需要。
    - SnowLuma：要接真实 QQ 小号时才需要。Sumika 只连接它，不负责安装和登录。
-   - 本地嵌入服务：记忆的向量检索用，可选。Go 后台现在借用 MaiBot-Embeddings 项目的 `server.py`，在配置的 `embed` 一节写全 `python`、`serverDir`、`model` 三项（见 `sumika.example.yml`），receive 模式会自己把它当子进程起来。不配也能跑：记忆检索只用全文，发送前守卫只比原文。
+   - 本地嵌入服务：记忆的向量检索用，可选。Go 后台支持内置 `cmd/sumika-models`（`embed.backend: go-models`，onnxruntime.dll 可由 `sumika-dev fetch ort --yes` 取回）或旧的 Python `server.py`。不配也能跑：记忆检索只用全文，发送前守卫只比原文。
 
-开了新的 git worktree 时，`node_modules/` 和 `vendor/bin/` 都不会跟着过去（被 git 忽略），在 worktree 里再执行一次 `bun install`；只缺工具的话，也可以把主工作区的 `vendor/bin/` 拷过去。
+开了新的 git worktree 时，`vendor/bin/` 不会被 git 跟踪，在 worktree 里执行一次 `sumika-dev fetch tools`（或从主工作区拷 `vendor/bin/` 过去）即可；`core.hooksPath` 存在公共 `.git/config` 里，装一次所有 worktree 共用。
 
 ## 二、编译和运行
 
@@ -63,39 +63,39 @@
 
 ## 三、测试
 
-下面的 `go test`、`go vet` 都在 `native/` 里跑，`bun scripts/...` 在仓库根目录跑。
+下面的命令都在 `native/` 里跑：
 
-- **改的过程中**：只跑你动到的包，比如：
-
-  ```bash
-  go test ./internal/channel/snowluma
-  ```
-
-- **合进 main 之前**：在分支上把改动都提交、先合上最新的 main，然后在仓库根执行：
+- **改的过程中**：经 `sumika-dev slot` 只跑你动到的包（自动排全机名额、低优先级、内存上限和 `-p`/`-parallel` 调优），比如：
 
   ```bash
-  bun scripts/go-verify.ts
+  ./bin/sumika-dev.exe slot -- go test -short -count=1 ./internal/channel/snowluma
   ```
 
-  它挑出改了文件的包和它们的直接导入方（根包除外，只多一层，ADR-362），低优先级对整个模块跑 `go vet`、对这几个包跑 `go test -short -count=1`，退出码都要是 0（根包、间接导入方和慢的测试由每天的巡检整套跑）；最后一行写着跑了几个包、结果如何，抄进合并的提交说明。过了的包它会记下"这份代码上验过了"，合并后推送时钩子见到同一份代码就不再跑；有几个包红了，改好再执行一遍，只跑没过的。工作区里还有没提交的改动时它不跑。想先看会挑哪些包，用 `bun scripts/go-affected.ts <文件>`；如果挑出来的是"整套"，说明你改的东西（`go.mod`、提示词、示例角色卡、示例配置等）会被很多测试读到。
-- **整套**：`go test ./...` 很吃 CPU，手动跑时在 `native/` 里用低优先级跑，退出码原样带出来：
+- **合进 main 之前**：在分支上把改动都提交、先合上最新的 main，然后执行：
 
   ```bash
-  powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/run-low.ps1 go test ./...
+  ./bin/sumika-dev.exe verify
   ```
 
-  整套平时由维护者那边的每日巡检跑；想在推送时让钩子跑整套，设环境变量 `SUMIKA_PUSH_FULL=1`。
+  它挑出改了文件的包和它们的直接导入方（根包除外，只多一层，ADR-362），低优先级对整个模块跑 `go vet`、对这几个包跑 `go test -short -count=1`，退出码都要是 0（根包、间接导入方和慢的测试由每天的巡检整套跑）；最后一行写着跑了几个包、结果如何，抄进合并的提交说明。过了的包它会记下"这份代码上验过了"，合并后推送时钩子见到同一份代码就不再跑；有几个包红了，改好再执行一遍，只跑没过的。工作区里还有没提交的改动时它不跑。想先看会挑哪些包，用 `./bin/sumika-dev.exe affected <文件>`；如果挑出来的是"整套"，说明你改的东西（`go.mod`、提示词、示例角色卡、测试运行器等）会被很多测试读到。
+- **整套**：`go test ./...` 很吃 CPU，手动跑时在 `native/` 里经 `sumika-dev slot` / `run-low` 低优先级跑，退出码原样带出来：
+
+  ```bash
+  ./bin/sumika-dev.exe slot -- go test -short -count=1 ./...
+  ```
+
+  整套平时由 GitHub Actions 的每日整套（`.github/workflows/nightly.yml`）跑；想在推送时让钩子跑整套，设环境变量 `SUMIKA_PUSH_FULL=1`。
 - **文档检查**：改了 `docs/`、配置示例或 ADR 时跑 `native/bin/sumika-dev.exe check docs`（提交时钩子也会跑）。
 
 ## 四、提交
 
-提交和推送前的检查都挂在 git 钩子上（`lefthook.yml`），按改了哪些文件自动挑：
+提交和推送前的检查都挂在原生 git 钩子上（`.githooks/`，由 `sumika-dev hook install` 启用），按改了哪些文件自动挑：
 
 | 时机 | 查什么 |
 |---|---|
-| 提交前 | 隐私扫描（号码、昵称、密钥）、文档检查、漏解决的冲突标记、改了 `.ts` 时的 TypeScript 类型检查、Go 格式、`go vet` |
+| 提交前 | 隐私扫描（号码、昵称、密钥）、文档检查、漏解决的冲突标记、界面技能核对、Go 格式、`go vet` |
 | 写提交说明时 | 标题 40 个字以内、不带分号、不带 ADR 编号 |
-| 推送前 | 这一段提交的隐私扫描，整个模块 `go vet`，改到的 Go 包 `go test -short`（合并前验过的不再跑） |
+| 推送前 | 这一段提交的隐私扫描；推 `main` 时追加整个模块 `go vet` 和改到的 Go 包 `go test -short`（已验过的不再跑） |
 
 红了就改代码或补基线，**不要用 `--no-verify` 绕过**。
 

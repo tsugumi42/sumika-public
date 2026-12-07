@@ -1,14 +1,12 @@
 // Package hook 是 sumika-dev hook：git 钩子的统一入口（规格-检查统一入口 设计第 1、2 节）。
 //
-//	sumika-dev hook pre-commit        按暂存区里的文件挑检查（table.go 的 Items），在一个进程里并行跑
-//	sumika-dev hook commit-msg <文件>  提交说明的标题检查（commitmsg 包）
+//	sumika-dev hook pre-commit                   按暂存区里的文件挑检查（table.go 的 Items），在一个进程里并行跑
+//	sumika-dev hook commit-msg <文件>            提交说明的标题检查（commitmsg 包）
+//	sumika-dev hook pre-push [远端名] [远端地址] 推送前隐私扫描与受影响 Go 包验证
+//	sumika-dev hook install                      配置 git core.hooksPath = .githooks
 //
-// lefthook.yml 的 pre-commit、commit-msg 各只有一项，调的就是这里。以前提交前是 lefthook 并行起十来个进程，其中六项各自“程序不在就现编”，
-// 几项同时现编、抢着换同一个 exe，抢输的报“文件正被占用”（2026-11-19 两次）；现在钩子只起一个进程，最多编一次，撞车没有了。
-// 已迁进 Go 的检查（隐私、文档、冲突标记、gofmt、ui-skill、go vet）直接调函数，不起子进程；还没迁的 bun 项起子进程，每项在 table.go 里注明“迁完删”。
-//
-// 每一项有自己的输出缓冲，跑完按表里的顺序一项一段地打印：并行项不共用输出文件、临时目录或缓冲（规格“禁止的偷懒写法”）。
-// 任何一项红（退出码非零、起不来、崩溃），总退出码就是 1。
+// .githooks/ 下的原生 git 钩子各自直接调这里。所有检查都在同一个 Go 进程内直调或由本进程调度，
+// 每一项有自己的输出缓冲，跑完按表里的顺序一项一段地打印；任何一项红，总退出码就是 1。
 package hook
 
 import (
@@ -29,11 +27,8 @@ import (
 	"sumika-native/internal/devtools/jstext"
 )
 
-// BunProgram、GoProgram 是 bun、go 程序名（internal/ 里 exec.Command 的第一个参数不许是字面量，和 gitrun.Program 一样用变量）。
-var (
-	BunProgram = "bun"
-	GoProgram  = "go"
-)
+// GoProgram 是 go 程序名（internal/ 里 exec.Command 的第一个参数不许是字面量，和 gitrun.Program 一样用变量）。
+var GoProgram = "go"
 
 // goRoot 是编出本程序的那套 Go 的根目录（测试里可替换）。
 var goRoot = runtime.GOROOT
@@ -201,4 +196,6 @@ func preCommit(root string, items []Item, stdout io.Writer) int {
 var Hooks = map[string]func(args []string, root string, stdout, stderr io.Writer) int{
 	"pre-commit": PreCommit,
 	"commit-msg": commitmsg.Run,
+	"pre-push":   PrePush,
+	"install":    Install,
 }

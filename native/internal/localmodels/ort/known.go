@@ -22,7 +22,7 @@ var KnownDLLs = []KnownDLL{
 		GOOS:    "windows",
 		GOARCH:  "amd64",
 		SHA256:  "b95efb2113b603bbbf3f191061c5516a871ed546893c820e4f3b7b6c358dbf2a",
-		Source:  "GitHub 发布页 onnxruntime-win-x64-1.24.4.zip（压缩包 SHA-256 d2319fddfb6ea4db99ccc4b60c85c517bcd855721f5daa6a06d40d7cb2ee2357）里的 lib/onnxruntime.dll，13.5 MB；scripts/fetch-ort.ts 取回，2026-11-02 在本机算的哈希",
+		Source:  "GitHub 发布页 onnxruntime-win-x64-1.24.4.zip（压缩包 SHA-256 d2319fddfb6ea4db99ccc4b60c85c517bcd855721f5daa6a06d40d7cb2ee2357）里的 lib/onnxruntime.dll，13.5 MB；由 sumika-dev fetch ort 取回，2026-11-02 在本机算的哈希",
 	},
 	// 清单里只放官方发布包里的那份。Python wheel 里的 onnxruntime.dll（MaiBot 环境里的就是它）不登记：
 	// 开发和对拍都用官方包（ADR-233），借来的文件不进清单。

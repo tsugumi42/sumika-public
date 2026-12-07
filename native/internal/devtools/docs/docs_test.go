@@ -164,10 +164,9 @@ const adrOK = "# 决策记录\n\n## ADR-001：第一条\n\n日期：2026-01-01\n
 // base 是能全过的最小仓库内容。
 func base() map[string]string {
 	return map[string]string{
-		"docs/决策记录.md":     adrOK,
-		"docs/README.md":   "# 索引\n\n[决策](决策记录.md) [待办](待办.md)\n",
-		"scripts/keep.txt": "x\n",
-		"docs/待办.md":       "# 待办\n\n- [ ] 一件事\n",
+		"docs/决策记录.md":   adrOK,
+		"docs/README.md": "# 索引\n\n[决策](决策记录.md) [待办](待办.md)\n",
+		"docs/待办.md":     "# 待办\n\n- [ ] 一件事\n",
 	}
 }
 
@@ -535,10 +534,10 @@ func TestD8AndUpdate(t *testing.T) {
 		}
 		// --update 写基线，格式固定，之后通过
 		var out, errb bytes.Buffer
-		if code := Run([]string{"--update"}, root, &out, &errb); code != 0 || out.String() != "基线已写到 scripts/docs-baseline.json：旧名 4 处\n" {
+		if code := Run([]string{"--update"}, root, &out, &errb); code != 0 || out.String() != "基线已写到 docs/docs-baseline.json：旧名 4 处\n" {
 			t.Fatalf("code=%d out=%q err=%q", code, out.String(), errb.String())
 		}
-		b, _ := os.ReadFile(filepath.Join(root, "scripts/docs-baseline.json"))
+		b, _ := os.ReadFile(filepath.Join(root, "docs/docs-baseline.json"))
 		wantJSON := "{\n  \"names\": {\n    \"家里\": {\n      \"docs/规格-n.md\": 2\n    },\n    \"数据中心\": {\n      \"docs/规格-n.md\": 1\n    },\n    \"在家\": {\n      \"x.ts\": 1\n    }\n  }\n}\n"
 		_ = wantJSON
 		if !strings.HasPrefix(string(b), "{\n  \"names\": {\n    \"") || !strings.HasSuffix(string(b), "}\n  }\n}\n") {
@@ -573,7 +572,7 @@ func TestBaselineKeyOrderMatchesFirstSeen(t *testing.T) {
 	if code := Run([]string{"--update"}, root, &out, &errb); code != 0 {
 		t.Fatal(errb.String())
 	}
-	b, _ := os.ReadFile(filepath.Join(root, "scripts/docs-baseline.json"))
+	b, _ := os.ReadFile(filepath.Join(root, "docs/docs-baseline.json"))
 	want := "{\n  \"names\": {\n    \"数据中心\": {\n      \"a.md\": 1,\n      \"b.md\": 1\n    },\n    \"家里\": {\n      \"b.md\": 1\n    }\n  }\n}\n"
 	if string(b) != want {
 		t.Fatalf("基线：\n%s\n想要：\n%s", b, want)
@@ -581,7 +580,7 @@ func TestBaselineKeyOrderMatchesFirstSeen(t *testing.T) {
 	// 一个旧名都没有：names 是 {}
 	root2 := mkRepo(t, base())
 	Run([]string{"--update"}, root2, &out, &errb)
-	b, _ = os.ReadFile(filepath.Join(root2, "scripts/docs-baseline.json"))
+	b, _ = os.ReadFile(filepath.Join(root2, "docs/docs-baseline.json"))
 	if string(b) != "{\n  \"names\": {}\n}\n" {
 		t.Fatalf("空基线：%q", b)
 	}

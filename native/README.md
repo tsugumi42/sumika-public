@@ -83,7 +83,7 @@ go build -tags e2e -o <任务目录>/sumika-proto.exe ./cmd/sumika-proto
 go tool mygo build -platform web -o <任务目录>/web-out ./cmd/sumika-proto
 ```
 
-上述编译、测试、vet、量测按项目重活锁逐条用 `scripts/run-low.ps1` 调起。普通程序没有 automation；`e2e` 构建设置 `MYGO_AUTOMATION` 为任务目录内的短 socket 路径可用自动化插件。`MYGO_FRAME_STATS=all` 输出实际帧阶段耗时。浏览器产物从 `web-out/web` 通过独立 HTTP 静态服务打开；本步只演练一个页面内的窗口，不表示原生多窗口能力。
+上述编译、测试、vet、量测按项目重活锁逐条用 `sumika-dev run-low` / `sumika-dev slot` 调起。普通程序没有 automation；`e2e` 构建设置 `MYGO_AUTOMATION` 为任务目录内的短 socket 路径可用自动化插件。`MYGO_FRAME_STATS=all` 输出实际帧阶段耗时。浏览器产物从 `web-out/web` 通过独立 HTTP 静态服务打开；本步只演练一个页面内的窗口，不表示原生多窗口能力。
 
 几何回归直接枚举Tester提交后的整棵树，包括未人工登记的着色、边框及透明布局节点；同时检查父子四边距离、兄弟间距、内缩圆角、标题基线和消息首尾避让。固定v0.7.4的测试内反射只读内部节点，不进入产品代码；升级mygo须复核这层读取。唯一的3条布局例外位于 `geometry_test.go`，均待主人批准，逐对输出仍保留执行的检查与原始距离。
 
@@ -101,7 +101,7 @@ go run ./cmd/ui-tour -app U:/sumika-e2e.exe -socket-dir U:/ -out U:/tour
 subst U: /d
 ```
 
-构建和巡视按项目重活锁、`scripts/run-low.ps1` 逐命令运行。输出目录必须不存在；巡视只启动自己的 `-demo` 子进程，以官方 `act/input/idle/tree/capture` 依次走宽窗 2048×1030 DIP、窄窗 480×720 DIP 的深浅主题，不点击发送、接收和清空。每状态 PNG/JSON，JSON 带客户区、物理像素、无障碍树、检查器 Issues、正常段与检查器段逐帧日志及六类规则结果；`index.html` 排列全部截图，`report.json` 汇总，四份 `.log` 留完整帧日志。
+构建和巡视按项目重活锁、`sumika-dev run-low` 逐命令运行。输出目录必须不存在；巡视只启动自己的 `-demo` 子进程，以官方 `act/input/idle/tree/capture` 依次走宽窗 2048×1030 DIP、窄窗 480×720 DIP 的深浅主题，不点击发送、接收和清空。每状态 PNG/JSON，JSON 带客户区、物理像素、无障碍树、检查器 Issues、正常段与检查器段逐帧日志及六类规则结果；`index.html` 排列全部截图，`report.json` 汇总，四份 `.log` 留完整帧日志。
 
 若页面持续请求帧，`idle` 到 10 秒仍不结束，会把失败写进对应 JSON 的 `idleErrors`，截下当时画面并继续收集其他状态，最后整次巡视退出 1；不会增大超时或把它记成空闲通过。
 
@@ -118,7 +118,7 @@ Windows 125% 时应实际量到约 2560×1288 物理像素；真实截图与客�
 巡视按启动参数选深浅主题。窄窗中设置控件可能已经越界，不能依赖点击它才能采集该主题；越界仍照实报告。手动省略 `SUMIKA_AUTOMATION_THEME` 时沿用演示默认主题，非法值在创建窗口前返回 2。
 
 
-`go tool mygo vet .` 使用 `go.mod` 锁定的 mygo 工具。`scripts/go-verify.ts` 和推送入口在根包非测试 Go 文件或 Go 依赖变动时运行；诊断使检查失败，不写通过记录。本任务保留现有诊断，交回主会话处理。
+`go tool mygo vet .` 使用 `go.mod` 锁定的 mygo 工具。`sumika-dev verify` 和推送入口（`sumika-dev hook pre-push`）在根包非测试 Go 文件或 Go 依赖变动时运行；诊断使检查失败，不写通过记录。本任务保留现有诊断，交回主会话处理。
 
 
 ## 文件
@@ -166,10 +166,10 @@ Windows 125% 时应实际量到约 2560×1288 物理像素；真实截图与客�
 
 软件自带的素材（图标、表情、字体）由 `internal/assets` 统一提供，找法只有一套（`assets.FontDirs`、`assets.Twemoji`）：明说的目录 → 环境变量 → exe 旁边的 `fonts/`、`twemoji/` → 开发时的 `native/fonts/`、`native/twemoji/`（在 worktree 里跑时回主工作区找）。来源和许可证汇总在 [`internal/assets/THIRD_PARTY.md`](internal/assets/THIRD_PARTY.md)。
 
-- **图标**：MingCute 全套（line、fill，1658 个）编进 exe，不用放文件。`internal/assets/icons` 按名字取；表由 `bun scripts/gen-mingcute.ts` 生成，升级版本重跑它。
-- **表情**：社区版 Twemoji（jdecked/twemoji，图形 CC-BY 4.0）4009 个 SVG，放在 `native/twemoji/`（不进 git），用 `bun scripts/update-twemoji.ts --yes` 下载或升级，现在是 v17.0.3（不加 `--yes` 只打印计划）。切表情序列、按序列取图在 `internal/assets/emoji`，界面和推特卡片共用。没找到目录就交字体画并记日志。
+- **图标**：MingCute 图标按引用编进 exe，不用放文件。`internal/assets/icons` 按名字取；表由 `go generate ./internal/assets/icons`（同目录 `gen.go`）生成，升级版本重跑它。
+- **表情**：社区版 Twemoji（jdecked/twemoji，图形 CC-BY 4.0）4009 个 SVG，放在 `native/twemoji/`（不进 git），用 `sumika-dev fetch twemoji --yes` 下载或升级，现在是 v17.0.3（不加 `--yes` 只打印计划）。切表情序列、按序列取图在 `internal/assets/emoji`，界面和推特卡片共用。没找到目录就交字体画并记日志。
 - **字体**：`internal/assets/fonts` 按用途给出一串字体文件，依次是文渊圆体 → Maple Mono NF CN → Windows 自带字体兜底：
-  - 文渊圆体（家族名 `WY Rounded`，可变字重 100 到 900，mygo 用 wght 轴取各档字重）：`WenYuanRoundedSCVF.ttf`（完整版，46.5 MB）或 `WenYuanRoundedSCVF-subset.ttf`（常用字子集，约 15 MB，`scripts/subset-font.py` 从完整版裁出来，命令写在脚本开头；主程序启动时子集优先，推特卡片完整版优先）。环境变量 `SUMIKA_FONT` 可指定文件。许可证 [`fonts/WenYuan-LICENSE.md`](fonts/WenYuan-LICENSE.md)。
+  - 文渊圆体（家族名 `WY Rounded`，可变字重 100 到 900，mygo 用 wght 轴取各档字重）：`WenYuanRoundedSCVF.ttf`（完整版，46.5 MB）或 `WenYuanRoundedSCVF-subset.ttf`（常用字子集，约 15 MB，`native/fonts/subset-font.py` 从完整版裁出来，命令写在脚本开头；主程序启动时子集优先，推特卡片完整版优先）。环境变量 `SUMIKA_FONT` 可指定文件。许可证 [`fonts/WenYuan-LICENSE.md`](fonts/WenYuan-LICENSE.md)。
   - Maple Mono NF CN（OFL-1.1，[`fonts/MapleMono-OFL.txt`](fonts/MapleMono-OFL.txt)）：只认 `fonts/` 里的 `MapleMono-NF-CN-<字重>.ttf`（Thin、ExtraLight、Light、Regular、Medium、SemiBold、Bold、ExtraBold，按字重取），**不再扫系统字体目录和用户另装的字体目录**。开发机从 `%LOCALAPPDATA%\Microsoft\Windows\Fonts` 把这些文件复制（不是移动）到 `native/fonts/`；程序要用的至少是 Regular 和 Bold。
   - Windows 自带字体兜底：只到 `%WINDIR%\Fonts` 里按固定文件名找（微软雅黑 `msyh.ttc`、Yu Gothic `YuGothR.ttc`、Malgun Gothic `malgun.ttf`、Segoe UI Symbol `seguisym.ttf`、Segoe UI `segoeui.ttf`），不扫目录。
 - 字体文件太大，不编进 exe、不进 git（`.gitignore` 忽略 `native/fonts/*.ttf` 和 `native/twemoji/`，许可证文件进 git），和 `onnxruntime.dll`、`sumika-models.exe` 一样放在程序旁边。原型程序（`cmd/sumika-proto`）、截图测试用 `fonts.WenYuanPath()` 取完整字体；没有就跳过要用它的测试。

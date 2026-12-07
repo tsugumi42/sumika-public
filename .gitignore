@@ -35,7 +35,7 @@ sumika.yml.*
 native/*.exe
 # _spike/run.sh 的压测输出（运行时生成，不进 git）
 native/_spike/out/
-# 开发和对拍时放在程序旁边的 onnxruntime.dll（规格-Go本地模型 2.3；官方包由 scripts/fetch-ort.ts 取到 vendor/ort，那里本来就被忽略）
+# 开发和对拍时放在程序旁边的 onnxruntime.dll（规格-Go本地模型 2.3；官方包由 sumika-dev fetch ort 取到 vendor/ort，那里本来就被忽略）
 native/*.dll
 # 文渊圆体字体文件太大（子集 15 MB），放在程序旁的 fonts/ 里，不进 git；许可证文件进 git（native/README.md「界面字体」）
 native/fonts/*.ttf
@@ -43,14 +43,8 @@ native/fonts/*.ttf
 native/twemoji/
 native/*.lnk
 
-# Python 跑起来生成的缓存（scripts/subset-font.py）
+# Python 跑起来生成的缓存（native/fonts/subset-font.py）
 __pycache__/
-
-# bench-t2 题库的初始文件按原样（LF）检出，不被 autocrlf 改成 CRLF：b2-09 的"字节数"、几道题的哈希判分都按 LF 算
-!/scripts/bench-t2/tasks/**/data/
-
-# Bun 后台插件热换时的拷贝（server/src/plugins/host.ts 启动和停止时清空）
-/server/.plugins-hot/
 
 # sumika-dev 编出来的程序（每个 worktree 各一份，启动时自己按源码摘要重编；规格-脚本迁Go）
 /native/bin/

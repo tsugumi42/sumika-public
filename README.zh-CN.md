@@ -35,9 +35,15 @@ Sumika（栖処）是一个常驻本机的 AI 角色之家。一台电脑里住�
 
 ## 开发环境
 
-需要：Windows 10 或 11、[Go](https://go.dev/dl/) 1.27+、[Bun](https://bun.sh/) 1.4+（仓库脚本和 git 钩子用）、一个能用的 Magpie，或者别的 OpenAI 兼容地址（填在 `magpie.baseUrl`）。
+需要：Windows 10 或 11、[Go](https://go.dev/dl/) 1.27+、一个能用的 Magpie，或者别的 OpenAI 兼容地址（填在 `magpie.baseUrl`）。仓库开发工具和 git 钩子已全部纯 Go 化（`sumika-dev` 与 `.githooks/`），无需安装 Bun 或 Node.js。
 
-1. 克隆仓库，在根目录执行 `bun install`：装脚本依赖和 git 钩子。
+1. 克隆仓库，编译开发工具并启用原生 git 钩子、拉取测试工具（rg/fd）：
+   ```bash
+   cd native
+   go build -o bin/sumika-dev.exe ./cmd/sumika-dev
+   ./bin/sumika-dev.exe hook install
+   ./bin/sumika-dev.exe fetch tools
+   ```
 2. 把 `sumika.example.yml` 复制成 `data/config/sumika.yml`：每一项的含义都写在注释里。
 3. 在 `native/` 里编译并启动：
    ```bash
@@ -45,7 +51,7 @@ Sumika（栖処）是一个常驻本机的 AI 角色之家。一台电脑里住�
    ./sumika.exe -root ..
    ```
    默认是只看历史的模式，从托盘开始接收后才能本地聊天。只想看看界面、不碰任何数据，用 `./sumika.exe -demo`。
-4. 跑测试：在 `native/` 里执行 `go vet ./...` 和 `go test -short ./...`。CI 每次推送都在 Windows 和 Linux 上各跑一遍。
+4. 跑测试：在 `native/` 里执行 `go vet ./...` 和 `./bin/sumika-dev.exe slot -- go test -short ./...`。CI 每次推送都在 Windows 和 Linux 上各跑一遍。
 
 字体不随仓库分发，没有时界面用系统字体。所有命令行工具见 [docs/subsystems/go-tools.md](docs/subsystems/go-tools.md)。
 

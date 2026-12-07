@@ -1,7 +1,9 @@
 // Package icons 是软件自带的 MingCute 图标全套（Apache-2.0，npm 包 mingcute_icon，许可证原文见同目录 LICENSE-MingCute）。
-// 表是 scripts/gen-mingcute.ts 生成的（icons_gen.go，别手改），按名字取：名字是 MingCute 官网上的名字去掉 _line、_fill，
+// 表由同目录 gen.go（go generate ./internal/assets/icons）生成到 icons_gen.go（别手改），按名字取：名字是 MingCute 官网上的名字去掉 _line、_fill，
 // 比如 add、arrow_down、chat_3；line 是线性、fill 是实心，24×24，颜色 currentColor，跟着元素的 TextColor 走。
 // 这是底层包，只依赖 mygo 的 SVG，chatui、linkcard、将来的插件接口都从这里取，不各抄一份。
+//
+//go:generate go run gen.go
 package icons
 
 import (
