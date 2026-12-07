@@ -44,13 +44,14 @@ Requirements:
 
 - Windows 10 or 11
 - [Go](https://go.dev/dl/) 1.27 or newer
-- [Bun](https://bun.sh/) 1.4 or newer, for the repository scripts and git hooks
 - A running [Magpie](https://github.com/yetone/magpie) gateway, or another OpenAI-compatible endpoint configured in `magpie.baseUrl`
 
 ```bash
 git clone https://github.com/tsugumi42/sumika-public.git sumika
 cd sumika
-bun install                # repository scripts and git hooks
+(cd native && go build -o bin/sumika-dev.exe ./cmd/sumika-dev)
+native/bin/sumika-dev.exe hook install         # enable .githooks/ git hooks
+native/bin/sumika-dev.exe fetch tools          # download verified rg/fd into vendor/bin/
 mkdir -p data/config
 cp sumika.example.yml data/config/sumika.yml   # every key is documented inline
 ```
@@ -77,15 +78,15 @@ go vet ./...
 go test -short ./...
 ```
 
-CI runs the same suite on Windows and Linux for every push and pull request. Local development uses a merge queue and resource slots described in [CONTRIBUTING.md](CONTRIBUTING.md).
+CI runs the same suite on Windows and Linux for every push and pull request. Local development uses `sumika-dev slot` / `sumika-dev verify` and `.githooks/` described in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Repository layout
 
 ```
-native/        Go backend and desktop UI (the active code base)
-  cmd/         command-line entry points (sumika-go, sumika-ctl, evaluators, ...)
-  internal/    kernel, channels, memory, policy, UI components, ...
-scripts/       Bun/TypeScript scripts: merge queue, checks, git hooks
+native/        Go backend, desktop UI, and pure-Go dev CLI (sumika-dev)
+  cmd/         command-line entry points (sumika-go, sumika-ctl, sumika-dev, evaluators, ...)
+  internal/    kernel, channels, memory, policy, UI components, devtools, ...
+.githooks/     native POSIX sh git hooks invoking sumika-dev
 docs/          specs, decision records (ADRs), roadmap, notes
 prompts/       prompt templates
 characters/    one example character card

@@ -28,17 +28,17 @@ const usage = `sumika-dev：Sumika 的开发工具（仓库脚本和钩子的 Go
   sumika-dev version    打印编译时写进去的源码摘要
   sumika-dev help       打印这段说明
   sumika-dev check docs [--staged] [--update]
-                        文档一致性检查（原 scripts/check-docs.ts）；--staged 读暂存区，--update 写 scripts/docs-baseline.json
+                        文档一致性检查；--staged 读暂存区，--update 写 docs/docs-baseline.json
 
   sumika-dev check private --staged | --range A..B | --allow 编号… | --tree 目录 [--allow-missing]
-                        隐私扫描（原 scripts/scan-private.ts）；--tree 在扫描规则改了以后手动扫一遍当前全部文件
+                        隐私扫描；--tree 在扫描规则改了以后手动扫一遍当前全部文件
 
   sumika-dev check conflicts
-                        暂存区新增的行里有没有没解决的合并冲突标记（原 scripts/check-conflict-markers.ts）
+                        暂存区新增的行里有没有没解决的合并冲突标记
   sumika-dev check gofmt 文件…
-                        暂存的 .go 文件（路径从仓库根算）有没有 gofmt，查暂存区里的内容（原 scripts/check-gofmt.ts）
+                        暂存的 .go 文件（路径从仓库根算）有没有 gofmt，查暂存区里的内容
   sumika-dev check ui-skill
-                        界面技能入口页（.claude/skills/mygo-ui/SKILL.md）点名的包、函数和 mygo 版本要和代码对得上（原 scripts/check-ui-skill.ts）
+                        界面技能入口页（.claude/skills/mygo-ui/SKILL.md）点名的包、函数和 mygo 版本要和代码对得上
 
   sumika-dev hook pre-commit
                         提交前检查的统一入口（.githooks/pre-commit 只调它）：按暂存区文件挑检查，一个进程里并行跑；任何一项红退出码就是 1

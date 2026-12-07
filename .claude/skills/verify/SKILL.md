@@ -1,6 +1,6 @@
 ---
 name: verify
-description: 改完 Sumika 的代码、提交之前用：按改了什么挑验证档位，把改动真跑起来（界面用 ui-tour 走一遍演示窗口，后台用 go-verify 挑包测，必要时真模型冒烟），交回哪一步、截图、日志尾这些证据，并在提交说明里写“验证：”一行。
+description: 改完 Sumika 的代码、提交之前用：按改了什么挑验证档位，把改动真跑起来（界面用 ui-tour 走一遍演示窗口，后台用 sumika-dev verify 挑包测，必要时真模型冒烟），交回哪一步、截图、日志尾这些证据，并在提交说明里写“验证：”一行。
 ---
 
 # 提交前验证
@@ -15,16 +15,16 @@ description: 改完 Sumika 的代码、提交之前用：按改了什么挑验�
 | `native/` 的后台包（回合、渠道、记忆、工具、配置……） | 后台 | 下面“后台” |
 | 根包或 `internal/` 里画界面的包（`winshell`、`chatui`、`loadui`……），或改了界面会显示的数据 | 后台 + 界面 | 下面“后台”和“界面” |
 | 提示词、模型调用、记忆写入或召回、守卫 | 后台 + 真模型 | 下面“后台”，再问主会话要不要跑“真模型”（花钱） |
-| 检查脚本、钩子、合并队列本身 | 后台 + 改坏检查 | 照 AGENTS 第 7 条，另做改坏检查 |
+| 开发工具、钩子（`sumika-dev`、`.githooks/`）本身 | 后台 + 改坏检查 | 照 AGENTS 第 7 条，另做改坏检查 |
 
 ## 后台
 
 在 `native/`：
 
 ```bash
-bun ../scripts/go-affected.ts <改过的文件>      # 先看挑到哪些包
-bun ../scripts/slot.ts go vet ./...
-SUMIKA_TEST_PROC_MEM_GB=4 bun ../scripts/slot.ts go test -short -count=1 <上面挑到的包> ./internal/archcheck
+./bin/sumika-dev.exe affected <改过的文件>      # 先看挑到哪些包
+./bin/sumika-dev.exe slot -- go vet ./...
+SUMIKA_TEST_PROC_MEM_GB=4 ./bin/sumika-dev.exe slot -- go test -short -count=1 <上面挑到的包> ./internal/archcheck
 ```
 
 不许直接敲 `go test`。红了先看是不是自己改坏的；是偶发红就照 AGENTS 第 8 条处理，不重跑碰运气。

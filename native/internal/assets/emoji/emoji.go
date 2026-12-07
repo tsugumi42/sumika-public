@@ -1,5 +1,5 @@
 // Package emoji 是软件自带的表情服务：把文字切成“普通字 / 表情序列”，再按序列取 Twemoji 的 SVG。
-// 图是社区版 Twemoji（jdecked/twemoji，图形 CC-BY 4.0）的 SVG，目录里文件名是码位（1f44d.svg）；目录由 scripts/update-twemoji.ts 下载到
+// 图是社区版 Twemoji（jdecked/twemoji，图形 CC-BY 4.0）的 SVG，目录里文件名是码位（1f44d.svg）；目录由 sumika-dev fetch twemoji 下载到
 // native/twemoji/（不进 git，现在是 v17.0.3），正式程序从程序旁的 twemoji/ 读，找目录的办法在上一层 assets 包。
 // 这是底层包：chatui 的回应表情、linkcard 的推特卡片、将来给插件的接口都从这里取，不各写一份。
 package emoji

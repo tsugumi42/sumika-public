@@ -6,14 +6,9 @@
 *.cmd text eol=crlf
 *.bat text eol=crlf
 
-# bench-t2 题库的文件是判分的一部分，换行不能随检出环境变
-scripts/bench-t2/tasks/** -text
-scripts/bench-t2/ref/** -text
+# 原始报文与链接解析接口快照照抓到的原字节存（有几份是服务端原样返回的 CRLF）
 **/testdata/wire/*.body -text
-# 链接解析的接口快照照抓到的原字节存（有几份是服务端原样返回的 CRLF）
 native/internal/linkreader/testdata/*.json -text
 
-# 测评题库和网页快照是测试数据，不是我们的代码：不算进 GitHub 的语言统计（ADR-389 第 3 条）
-scripts/bench-t2/tasks/** linguist-vendored
-scripts/bench-t2/ref/** linguist-vendored
+# 网页快照是测试数据，不是我们的代码：不算进 GitHub 的语言统计（ADR-389 第 3 条）
 native/internal/linkreader/testdata/** linguist-vendored

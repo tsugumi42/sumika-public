@@ -5,7 +5,7 @@
 - 生成命令（在仓库根目录）：
 
   ```
-  uv run --no-project --with fonttools python -I scripts/subset-font.py \
+  uv run --no-project --with fonttools python -I native/fonts/subset-font.py \
     native/fonts/WenYuanRoundedSCVF.ttf native/testdata/fonts/WenYuanTiny.ttf 你好 --rename SumikaTestRounded
   ```
 

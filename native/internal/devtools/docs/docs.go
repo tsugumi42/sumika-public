@@ -1,5 +1,5 @@
-// Package docs 是文档一致性检查（sumika-dev check docs），照搬自 scripts/check-docs.ts（ADR-065 第 7 条、规格-脚本迁Go 第 2 步）。
-// 对应 2026-10-17 文档体检真出过的问题，不预先造检查。只读（--update 只写 scripts/docs-baseline.json）：不开后台、不碰 data/。
+// Package docs 是文档一致性检查（sumika-dev check docs，ADR-065 第 7 条、规格-脚本迁Go 第 2 步）。
+// 对应 2026-10-17 文档体检真出过的问题，不预先造检查。只读（--update 只写 docs/docs-baseline.json）：不开后台、不碰 data/。
 //
 //	sumika-dev check docs            查一遍，有“错”就退出码 1
 //	sumika-dev check docs --update   把旧名的现状写成基线（只在确认是有意的以后用）
@@ -29,7 +29,7 @@ import (
 	"sumika-native/internal/devtools/gitrun"
 )
 
-const baselinePath = "scripts/docs-baseline.json"
+const baselinePath = "docs/docs-baseline.json"
 
 // Level 是发现的严重程度。
 type Level string
@@ -605,7 +605,7 @@ func (c *checker) d8(files []string) {
 		if err := os.WriteFile(filepath.Join(c.opt.Root, filepath.FromSlash(baselinePath)), nc.json(), 0o644); err != nil {
 			panic(readError{err.Error()})
 		}
-		c.updateMsg = fmt.Sprintf("基线已写到 scripts/docs-baseline.json：旧名 %d 处", nc.total())
+		c.updateMsg = fmt.Sprintf("基线已写到 docs/docs-baseline.json：旧名 %d 处", nc.total())
 		return
 	}
 	for _, w := range oldNames {

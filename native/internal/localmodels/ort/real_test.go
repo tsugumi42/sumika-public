@@ -19,7 +19,7 @@ import (
 
 // 真 dll、真模型的测试，用环境变量门着，没设就 t.Skip 并写明缺什么（go test ./... 不依赖它们）：
 //
-//	SUMIKA_TEST_ORT          官方发布包里的 onnxruntime.dll（scripts/fetch-ort.ts 取回的 vendor/ort/1.24.4/onnxruntime.dll）的绝对路径，哈希必须在 KnownDLLs 里
+//	SUMIKA_TEST_ORT          官方发布包里的 onnxruntime.dll（sumika-dev fetch ort 取回的 vendor/ort/1.24.4/onnxruntime.dll）的绝对路径，哈希必须在 KnownDLLs 里
 //	SUMIKA_TEST_MODELS_ROOT  模型根目录（里面有 _待分类/gte-multilingual-base、_待分类/bge-reranker-v2-m3）
 //
 // 重的几个再各有一个开关，一次只跑一样（同时叠着跑会占满内存，进程可能被系统或用户中断）：

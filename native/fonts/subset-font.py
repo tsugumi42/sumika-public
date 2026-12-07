@@ -1,7 +1,7 @@
 """把文渊圆体可变字体裁成常用字子集，保留 wght 轴。
 
 用法（fonttools 用 uv 临时装，不污染系统 Python）：
-  uv run --no-project --with fonttools python -I scripts/subset-font.py <原字体.ttf> <输出.ttf> [只留这些字] [--rename 新名字]
+  uv run --no-project --with fonttools python -I native/fonts/subset-font.py <原字体.ttf> <输出.ttf> [只留这些字] [--rename 新名字]
 第三个参数给了就只留 ASCII 加这几个字（做测试用的小字体用），不给就按下面的全集裁。
 加 --rename 时把 name 表里的 family、full name、PostScript name、unique ID 改成新名字：
 OFL 要求声明了保留字体名的字体，改动后不能再用原名（测试字体就这样生成）。name ID 0 的版权和出处保留，
