@@ -372,7 +372,7 @@ func TestWorkbenchQQTraySyncedToggles(t *testing.T) {
 	a := shellAppFlat()
 	a.rail, a.demoMode = 4, false
 	a.real = realSettingsOf(t, nil)
-	a.postFn = func(fn func()) { fn() }
+	drain := postQueue(a)
 
 	var loginState atomic.Bool
 	sh := newShell(a, opt, false)
@@ -389,6 +389,7 @@ func TestWorkbenchQQTraySyncedToggles(t *testing.T) {
 	// 在 QQ 与接入页拨开“启动后自动接收 QQ” -> 同步写入 desktop-settings.json 且与 shell.autoRecv 一致
 	clickKey(t, tt, "desktop-auto-receive-switch")
 	remoteWait(t, "自动接收开关落盘同步", func() bool {
+		drain()
 		tt.Frame()
 		return sh.autoRecv.Load()
 	})
@@ -398,6 +399,7 @@ func TestWorkbenchQQTraySyncedToggles(t *testing.T) {
 
 	// 拨开“开机自动启动” -> 同步调用 setOpenAtLogin 且与托盘缓存一致
 	clickKey(t, tt, "desktop-open-at-login-switch")
+	drain()
 	tt.Frame()
 	if !loginState.Load() || !sh.cachedOpenAtLogin() {
 		t.Fatalf("开机自动启动未同步：loginState=%v cached=%v", loginState.Load(), sh.cachedOpenAtLogin())
@@ -408,6 +410,7 @@ func TestWorkbenchQQTraySyncedToggles(t *testing.T) {
 		t.Fatal(err)
 	}
 	sh.toggleOpenAtLogin(false)
+	drain()
 	tt.Frame()
 	if on, _ := a.deskToggles.autoReceive(); on {
 		t.Fatal("托盘关掉自动接收后设置页应同步为关")

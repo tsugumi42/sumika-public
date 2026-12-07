@@ -359,8 +359,8 @@ func TestSideContactLook(t *testing.T) {
 
 // 内容压力：10 条决定、3 个去处、很长的理由和摘要时，标签的元素数和帧耗时（设计自查第 10 条，只记数不判快慢）；
 // 长文字要换行不撑开右栏
+// 注意：本测试断言每帧墙钟耗时上限，不加 t.Parallel()，避免 -race 高并发下因 CPU 争抢误报。
 func TestSideContactStressNumbers(t *testing.T) {
-	t.Parallel()
 	st := contactStatus()
 	long := ""
 	for i := 0; i < 40; i++ {

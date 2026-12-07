@@ -746,8 +746,8 @@ func TestMockFaces(t *testing.T) {
 
 // 第零步 e：小黄脸 PNG 的解码和缩放耗时。真实的尺寸分布没量（不读 data/，第八节第 38 条），
 // 用几种常见边长的合成 PNG；每个尺寸解 200 次取均值（QueryPerformanceCounter 的分辨率下）
+// 注意：本测试断言单张解码墙钟耗时上限，不加 t.Parallel()，避免 -race 高并发下因 CPU 争抢误报。
 func TestDecodeFaceCost(t *testing.T) {
-	t.Parallel()
 	for _, side := range []int{32, 64, 128, 160, 256} {
 		data := facePNG(side, side, red)
 		decodeFace(data) // 预热

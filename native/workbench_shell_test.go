@@ -178,13 +178,14 @@ func TestShellSetPanelMaterialPersists(t *testing.T) {
 	st := desksettings.New(hostFixture(t).DataDir)
 	a := shellApp()
 	a.desktop = st
-	a.postFn = func(f func()) { f() }
+	drain := postQueue(a)
 	a.setPanelMaterial("blur")
 	a.setPanelMaterial("frosted") // 坏值：不接受
 	if a.workbench.shell.material != "blur" {
 		t.Fatalf("界面里的材质 %q", a.workbench.shell.material)
 	}
 	a.deskSaves.wait()
+	drain()
 	if got, err := st.PanelMaterial(); err != nil || got != "blur" {
 		t.Fatalf("没存进设置：%q %v", got, err)
 	}

@@ -93,12 +93,13 @@ func TestShellPanesLateLoadDoesNotOverwriteUserChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := shellAppFlat() // 桌面设置还没读回来：a.desktop 为空
-	a.postFn = func(f func()) { f() }
+	drain := postQueue(a)
 	tt := shellTester(a, 2048, 1030)
 	w := &a.workbench.shell
 	step := func() {
 		tt.Advance(time.Second)
 		tt.Frame()
+		drain()
 	}
 	mine := winshell.Panes{ListRatio: 0.3, SideOpen: true}
 	w.st.Panes = mine
@@ -106,12 +107,14 @@ func TestShellPanesLateLoadDoesNotOverwriteUserChange(t *testing.T) {
 	step()
 
 	(&shell{a: a}).loadMainView(st) // 晚到的读盘
+	drain()
 	if w.st.Panes != mine {
 		t.Fatalf("晚到的读盘盖掉了用户刚改的分栏：%+v", w.st.Panes)
 	}
 	step()
 	step()
 	a.deskSaves.wait()
+	drain()
 	got, err := st.ShellPanes()
 	if err != nil || got.ListRatio != 0.3 || !got.SideOpen {
 		t.Fatalf("用户改的分栏没写下去：%+v %v status=%q dirty=%v saved=%+v cur=%+v", got, err, a.status, w.panesDirty, w.panesSaved, w.st.Panes)
@@ -126,10 +129,12 @@ func TestShellPanesLoadAppliesWhenUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := shellAppFlat()
-	a.postFn = func(f func()) { f() }
+	drain := postQueue(a)
 	tt := shellTester(a, 2048, 1030)
 	(&shell{a: a}).loadMainView(st)
+	drain()
 	tt.Frame()
+	drain()
 	if got := a.workbench.shell.st.Panes; got.ListRatio != 0.4 || !got.SideOpen {
 		t.Fatalf("没动过分栏，读到的值没用上：%+v", got)
 	}

@@ -110,7 +110,7 @@ func TestShellAppearanceControlsWork(t *testing.T) {
 	a.rail = 4
 	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.desktop = st
-	a.postFn = func(f func()) { f() }
+	drain := postQueue(a)
 	a.initLook()
 	tt := shellTester(a, 2048, 1030)
 
@@ -140,6 +140,7 @@ func TestShellAppearanceControlsWork(t *testing.T) {
 			t.Fatalf("外观没写进桌面设置：%+v %v（界面里 %v）", got, err, a.workbench.shell.look.Radius)
 		}
 		time.Sleep(10 * time.Millisecond)
+		drain()
 		tt.Advance(time.Second)
 		tt.Frame()
 	}
@@ -169,6 +170,7 @@ func TestShellAppearanceControlsWork(t *testing.T) {
 	// 写设置按顺序：连着改几次，文件里留下的是最后一次（液态玻璃是默认值，分不出写没写，再改回实色）；等写完再收场，临时目录才删得掉
 	click(t, tt, "实色")
 	a.deskSaves.wait()
+	drain()
 	if got, err := st.PanelMaterial(); err != nil || got != "solid" {
 		t.Fatalf("连改几次，留下的应该是最后一次：%q %v", got, err)
 	}
@@ -353,7 +355,7 @@ func TestShellAppearanceResetDefaults(t *testing.T) {
 	a.rail = 4
 	a.selectWorkbenchSettingsTab(wbCatAppearance)
 	a.desktop = st
-	a.postFn = func(f func()) { f() }
+	drain := postQueue(a)
 	a.look.save = func(ap desksettings.Appearance, _ uint64) { _ = st.SetAppearance(ap) }
 	a.initLook()
 	a.look.settings.Mode = "night"
@@ -403,5 +405,8 @@ func TestShellAppearanceResetDefaults(t *testing.T) {
 			t.Fatalf("恢复默认未完整落盘：app=%+v(%v) look=%+v(%v) mat=%q(%v)", appSaved, e1, lookSaved, e2, matSaved, e3)
 		}
 		time.Sleep(10 * time.Millisecond)
+		drain()
 	}
+	a.deskSaves.wait()
+	drain()
 }
