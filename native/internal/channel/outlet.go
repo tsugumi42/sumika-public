@@ -66,6 +66,8 @@ type PartResult struct {
 	Confirmed bool // 为假就是明确失败
 	// Class 说明失败的原因（taskrun.ClassUnsupported、ClassRejected 或 ClassRetryExhausted）；确认的、回声认领的是空
 	Class string
+	// HasMedia 说这一段（正文或转发节点里）带不带媒体（图片、动图、视频）；供宿主区分媒体段与纯文字段。
+	HasMedia bool
 }
 
 // MaxAttempts：一段最多发几次（第一次加两次重试，10.4）
@@ -111,9 +113,10 @@ type OutletConfig struct {
 	// Errorf 记 ERROR（这一段不发、数据会丢）；nil 时用 Logf
 	Errorf func(format string, args ...any)
 
-	SendTimeout time.Duration // 一次 Send 最多等多久，到了按结果未知办（30 秒；适配器自己有超时，这是兜底）
-	EchoWindow  time.Duration // 回声认领的窗口，从这一段第一次调 Send 起算（5 分钟，10.4）
-	CloseWait   time.Duration // 关闭时等在发的那一段的回执（5 秒，10.6）
+	SendTimeout     time.Duration // 一次 Send 最多等多久，到了按结果未知办（30 秒；适配器自己有超时，这是兜底）
+	EchoWindow      time.Duration // 回声认领的窗口，从这一段第一次调 Send 起算（5 分钟，10.4）
+	UnknownFileHold time.Duration // 计划里存在 PartUnknown 段且关联本地 FileMedia 时，延后多久再删盘释放（默认同 EchoWindow，5 分钟）
+	CloseWait       time.Duration // 关闭时等在发的那一段的回执（5 秒，10.6）
 }
 
 func (c *OutletConfig) defaults() {
@@ -131,6 +134,9 @@ func (c *OutletConfig) defaults() {
 	}
 	if c.EchoWindow == 0 {
 		c.EchoWindow = 5 * time.Minute
+	}
+	if c.UnknownFileHold == 0 {
+		c.UnknownFileHold = c.EchoWindow
 	}
 	if c.CloseWait == 0 {
 		c.CloseWait = 5 * time.Second
@@ -169,11 +175,12 @@ type Outlet struct {
 	gate   sync.RWMutex
 	sealed bool
 
-	ctx       context.Context // 所有 Send、Poke 的父 ctx；放弃等回执时取消
-	cancel    context.CancelFunc
-	closing   chan struct{} // Close 开始时关闭：不收新的，各处的等待立刻醒
-	giveUp    chan struct{} // 等回执的时间到了关闭：还在等回执的发送不再等
-	closeOnce sync.Once
+	ctx        context.Context // 所有 Send、Poke 的父 ctx；放弃等回执时取消
+	cancel     context.CancelFunc
+	closing    chan struct{} // Close 开始时关闭：不收新的，各处的等待立刻醒
+	giveUp     chan struct{} // 等回执的时间到了关闭：还在等回执的发送不再等
+	closeOnce  sync.Once
+	deferredWG sync.WaitGroup // 延迟释放的 PartUnknown 本地文件清理协程，Close 等它们安全释放完再返回
 
 	mu       sync.Mutex
 	resultMu sync.Mutex          // 串行认领与结果通知，避免回包和回声各通知一次
@@ -819,6 +826,7 @@ func (o *Outlet) Close() {
 		for _, pr := range held {
 			o.finishPlan(pr)
 		}
+		o.deferredWG.Wait()
 	})
 }
 

@@ -131,6 +131,25 @@ func (a *App) permitLink(s channel.Stored, parts []types.Part) error {
 	}
 	return a.checkQQSend(s.Character, linkOrigin, s.Inbound.Conv, parts)
 }
+func (a *App) linkCaps(conv types.Conversation) types.Caps {
+	if a.adapter == nil {
+		return types.Caps{}
+	}
+	c := a.adapter.Caps()
+	direct, forward := a.mediaBlocks.narrow(conv.Scene, c.Media(conv.Scene), a.now())
+	narrowed := types.MediaCaps{
+		Image: direct.Image, ImageBase64: direct.ImageBase64, Video: direct.Video, GIF: direct.GIF,
+		ForwardImage: forward.Image, ForwardVideo: forward.Video, ForwardGIF: forward.GIF,
+	}
+	switch conv.Scene {
+	case types.SceneGroup:
+		c.MediaGroup = narrowed
+	case types.ScenePrivate:
+		c.MediaPrivate = narrowed
+	}
+	return c
+}
+
 func (a *App) prepareLink(ctx context.Context, s channel.Stored, snapshot linkplugin.Snapshot, r *linkreader.Result, draft *linkexpand.Draft) (linkexpand.Prepared, error) {
 	frozen := snapshot.Settings.Expand
 	// 媒体能力先取适配器声明的（ADR-310 默认能发），再拿掉这个场合里记下明确失败的组合

@@ -147,22 +147,19 @@ func (m *MediaManager) Video(ctx context.Context, platform string, r *linkreader
 	defer cancel()
 	budget := &linkreader.ByteBudget{Limit: limits.Bytes}
 	playback := linkreader.Playback{}
+	var videoCandidates []linkreader.Media
 	if platform == "bilibili" && src.URL.State != "available" {
 		playback, err = m.fetch.BiliPlayback(ctx, r)
 		if err != nil {
 			return Loaded{}, err
 		}
 	} else {
-		// 候选必须是取数层给出的 MP4；清单不交给外部程序联网。
-		if src.URL.State != "available" {
-			for _, v := range src.Variants.Value {
-				if v.Container == "video/mp4" || v.Container == "mp4" {
-					src.URL, src.Size = v.URL, v.Size
-					break
-				}
-			}
+		// 候选必须是取数层给出的 MP4；按码率降序保留备选，下载超 maxMB 时自动降选次高码率，清单不交给外部程序联网。
+		videoCandidates = mp4Candidates(src)
+		if len(videoCandidates) == 0 {
+			videoCandidates = []linkreader.Media{src}
 		}
-		playback.Video = []linkreader.Media{src}
+		playback.Video = []linkreader.Media{videoCandidates[0]}
 	}
 	dir, e := m.job()
 	if e != nil {
@@ -175,19 +172,53 @@ func (m *MediaManager) Video(ctx context.Context, platform string, r *linkreader
 		}
 	}()
 	var videoPaths, audioPaths []string
-	for group, tracks := range [][]linkreader.Media{playback.Video, playback.Audio} {
-		for i, t := range tracks {
-			p := filepath.Join(dir, fmt.Sprintf("track-%d-%d.mp4", group, i))
-			if e = m.download(ctx, platform, t, p, budget); e != nil {
+	var totalReceived int64
+	if len(videoCandidates) > 1 {
+		// 多码率 MP4 候选（例如 X 推文视频）：从最高码率起依次尝试，仅遇 ErrMediaLimit 时降选下一档。
+		var lastErr error
+		picked := ""
+		for i, cand := range videoCandidates {
+			p := filepath.Join(dir, fmt.Sprintf("track-0-%d.mp4", i))
+			candBudget := &linkreader.ByteBudget{Limit: limits.Bytes}
+			e = m.download(ctx, platform, cand, p, candBudget)
+			totalReceived += candBudget.Received
+			if e != nil {
+				_ = os.Remove(p)
+				if errors.Is(e, linkreader.ErrMediaLimit) {
+					lastErr = e
+					continue
+				}
 				return Loaded{}, e
 			}
 			if e = mp4(p); e != nil {
 				return Loaded{}, e
 			}
-			if group == 0 {
-				videoPaths = append(videoPaths, p)
-			} else {
-				audioPaths = append(audioPaths, p)
+			picked = p
+			break
+		}
+		if picked == "" {
+			if lastErr != nil {
+				return Loaded{}, lastErr
+			}
+			return Loaded{}, ErrPlayback
+		}
+		videoPaths = append(videoPaths, picked)
+		budget.Received = totalReceived
+	} else {
+		for group, tracks := range [][]linkreader.Media{playback.Video, playback.Audio} {
+			for i, t := range tracks {
+				p := filepath.Join(dir, fmt.Sprintf("track-%d-%d.mp4", group, i))
+				if e = m.download(ctx, platform, t, p, budget); e != nil {
+					return Loaded{}, e
+				}
+				if e = mp4(p); e != nil {
+					return Loaded{}, e
+				}
+				if group == 0 {
+					videoPaths = append(videoPaths, p)
+				} else {
+					audioPaths = append(audioPaths, p)
+				}
 			}
 		}
 	}
@@ -215,7 +246,7 @@ func (m *MediaManager) Video(ctx context.Context, platform string, r *linkreader
 			args = append(args, "-map", "0:v:0", "-map", "1:a:0")
 		}
 		output = filepath.Join(dir, "combined.mp4")
-		args = append(args, "-c", "copy", output)
+		args = append(args, "-c", "copy", "-movflags", "+faststart", output)
 		if _, e = m.command(ctx, "ffmpeg", args...); e != nil {
 			return Loaded{}, e
 		}
@@ -266,6 +297,35 @@ func (m *MediaManager) Video(ctx context.Context, platform string, r *linkreader
 	}
 	owned = true
 	return Loaded{Resource: resource, Kind: types.BodyVideo, Received: budget.Received}, nil
+}
+
+// mp4Candidates 把视频源整理成按码率降序的 MP4 下载候选列表（保留单条 URL 既有逻辑，去重不重复下）。
+func mp4Candidates(src linkreader.Media) []linkreader.Media {
+	variants := src.MP4VariantsDesc()
+	out := make([]linkreader.Media, 0, len(variants)+1)
+	seen := map[string]bool{}
+	add := func(urlField linkreader.Field[string], sizeField linkreader.Field[int64]) {
+		if urlField.State != "available" || urlField.Value == "" || seen[urlField.Value] {
+			return
+		}
+		seen[urlField.Value] = true
+		cand := src
+		cand.URL, cand.Size = urlField, sizeField
+		out = append(out, cand)
+	}
+	if len(variants) > 0 {
+		for _, v := range variants {
+			add(v.URL, v.Size)
+		}
+		// 若 src.URL 不在变体列表里（兼容手工构造或特殊来源），优先放在最前
+		if src.URL.State == "available" && src.URL.Value != "" && !seen[src.URL.Value] {
+			first := src
+			out = append([]linkreader.Media{first}, out...)
+		}
+		return out
+	}
+	add(src.URL, src.Size)
+	return out
 }
 func mp4(path string) error {
 	f, e := os.Open(path)

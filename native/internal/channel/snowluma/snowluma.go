@@ -42,7 +42,9 @@ type Adapter struct {
 	pend map[string]chan callResult
 	seq  uint64
 	// late 是等回包超时、已按结果未知交出回执的发送（late.go）：回包晚到时认得出是哪一段，不当“对不上的回包”丢掉
-	late     map[string]lateCall
+	late map[string]lateCall
+	// canceled 是调用方提前取消等待（如回声先到）的发送 echo（短 TTL）：随后到达的正常 OK 回包静默忽略，不再刷 WARN
+	canceled map[string]time.Time
 	lateHook func(types.LateReceipt)
 
 	// 登录号核验。mu 一并保护。session 每次开、关连接加一，旧的核验协程写不回去。
@@ -76,8 +78,10 @@ func (a *Adapter) Caps() types.Caps {
 	// 媒体（ADR-310）默认声明能发：不再靠真机验过才开的静态开关；某种媒体在某个场合明确失败后，
 	// 由宿主记下这种组合（internal/app/media_block.go）、之后退成文字，不在这里挡。
 	// 图片走 base64（call.go encodeBody，有端到端测试）；视频走本机 file URI。
+	// SnowLuma 的合并转发节点不支持指向同转发内另一节点的 reply 段（call.go forwardAction），显式声明 ForwardQuoteReply: false，
+	// 避免链接插件每 6 小时白撞一次 forward_reply_unsupported。
 	media := types.MediaCaps{Image: true, ImageBase64: true, Video: true, GIF: true, ForwardImage: true, ForwardVideo: true, ForwardGIF: true}
-	return types.Caps{History: true, Poke: true, QuoteGroup: true, QuotePrivate: true, ForwardGroup: true, ForwardPrivate: true, ReactGroup: true, MediaGroup: media, MediaPrivate: media}
+	return types.Caps{History: true, Poke: true, QuoteGroup: true, QuotePrivate: true, ForwardGroup: true, ForwardPrivate: true, ForwardQuoteReply: false, ReactGroup: true, MediaGroup: media, MediaPrivate: media}
 }
 func (a *Adapter) Started() <-chan struct{} { return a.started }
 

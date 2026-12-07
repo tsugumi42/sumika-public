@@ -74,13 +74,15 @@ func newExpandHostSend(t *testing.T, mode string, fetcher linkreader.ContentFetc
 		// 假取数大多给纯文字推文、断言文字版正文；纯文字卡片（ADR-399）由专门的用例打开
 		extra = "    tweetCard: {textOnly: false}\n" + extra
 	}
+	if !strings.Contains(extra, "startEmoji:") {
+		extra = "    startEmoji: \"76\"\n" + extra
+	}
 	e.extraConfig = fmt.Sprintf(`linkReader:
   context: {enabled: false}
   expand:
     enabled: true
     mode: whitelist
     conversations: ["qq:group:%s", "qq:private:%s:%s"]
-    startEmoji: "76"
 %sreply:
   deny: {"qq:70011": bot}
 `, testGroup, testAccount, testOwner, extra)

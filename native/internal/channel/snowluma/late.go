@@ -1,6 +1,7 @@
 package snowluma
 
 import (
+	"encoding/json"
 	"time"
 
 	"sumika-native/internal/channel/types"
@@ -15,13 +16,20 @@ import (
 //
 // 现在超时的发送不直接忘掉：echo 连同段号、段类型、开始时刻再记 lateReplyWindow，回包到了照正常回包分类，
 // 写一行日志（几毫秒、什么结果），交给登记的回调（出口）；过了窗口、或根本不是超时留下的，仍按对不上丢掉。
-// 只管“写出以后等回包超时”这一种：取消、断线、没写出去的都不记（断线后旧连接上不会再有回包）。
+// 只管“写出以后等回包超时”这一种：取消、断线、没写出去的都不记进迟到表（断线后旧连接上不会再有回包）。
+//
+// 另有一类噪声（2026-11-24～12-07 日志 13/24 次“对不上的 action 回包丢掉了”）：回声先于回包到达时，
+// 出口提前返回 callWoken 并取消 Send ctx（context.Canceled），几十毫秒后协议端正常的 OK 回包到达。
+// 这类 echo 单独记进短 TTL 的已取消静默表（canceledReplyWindow），仅静默忽略随后到达的正常 OK 回包，不进 lateHook、不刷 WARN。
 
 const (
 	// lateReplyWindow 是超时的发送还认回包的时长。出口的回声窗口是 5 分钟，回包再晚也不会晚过回声太多；
 	// 2 分钟足够覆盖日志里见过的最晚一次（超时后 4 秒左右），又不会让表无限长
 	lateReplyWindow = 2 * time.Minute
 	lateBookMax     = 64
+	// canceledReplyWindow 是发送被取消后静默忽略正常 OK 回包的时长。
+	canceledReplyWindow = 30 * time.Second
+	canceledBookMax     = 64
 )
 
 // lateCall 是一次等回包超时的发送
@@ -70,6 +78,47 @@ func (a *Adapter) takeLateLocked(echo string, now time.Time) (lateCall, bool) {
 	}
 	delete(a.late, echo)
 	return lc, now.Before(lc.until)
+}
+
+// keepCanceledLocked 把一次因 context.Canceled 提前结束等待的已写出发送 echo 记进短 TTL 静默表（调用方持有 a.mu）。
+func (a *Adapter) keepCanceledLocked(echo string, now time.Time) {
+	if a.canceled == nil {
+		a.canceled = map[string]time.Time{}
+	}
+	for k, until := range a.canceled {
+		if !now.Before(until) {
+			delete(a.canceled, k)
+		}
+	}
+	if len(a.canceled) >= canceledBookMax {
+		var oldest string
+		for k, until := range a.canceled {
+			if oldest == "" || until.Before(a.canceled[oldest]) {
+				oldest = k
+			}
+		}
+		delete(a.canceled, oldest)
+	}
+	a.canceled[echo] = now.Add(canceledReplyWindow)
+}
+
+// takeCanceledLocked 取走 echo 对应的已取消记录（调用方持有 a.mu）；只消费一次，过了窗口返回 false。
+func (a *Adapter) takeCanceledLocked(echo string, now time.Time) bool {
+	until, ok := a.canceled[echo]
+	if !ok {
+		return false
+	}
+	delete(a.canceled, echo)
+	return now.Before(until)
+}
+
+// isOKReply 说一帧 action 回包是不是正常的成功回包（非 failed 且 retcode 为 0）。
+func isOKReply(frame []byte) bool {
+	var o object
+	if json.Unmarshal(frame, &o) != nil || o == nil {
+		return false
+	}
+	return str(o, "status") != "failed" && string(o["retcode"]) == "0"
 }
 
 // lateReply 处理一个认出来的迟到回包：分类、记日志、交回调（不持锁调用）

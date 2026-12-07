@@ -82,6 +82,50 @@ type Media struct {
 	Referer   string                `json:"referer,omitempty"`
 	Fallback  *MediaFallback        `json:"fallback,omitempty"`
 }
+
+// MP4VariantsDesc 返回去重后按码率降序排列的可下载 MP4 变体（保留原 Variants 字段顺序不动）；
+// 有码率的排在缺码率之前，同码率保持原顺序，供视频下载超 maxMB 时按次高码率逐档降级。
+func (m Media) MP4VariantsDesc() []MediaVariant {
+	if m.Variants.State != "available" || len(m.Variants.Value) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	out := make([]MediaVariant, 0, len(m.Variants.Value))
+	for _, v := range m.Variants.Value {
+		if (v.Container != "mp4" && v.Container != "video/mp4") || v.URL.State != "available" || v.URL.Value == "" {
+			continue
+		}
+		if seen[v.URL.Value] {
+			continue
+		}
+		seen[v.URL.Value] = true
+		out = append(out, v)
+	}
+	// 稳定降序：有码率 > 无码率，码率大 > 码率小
+	for i := 1; i < len(out); i++ {
+		cur := out[i]
+		j := i - 1
+		for j >= 0 && variantBetterBitrate(cur, out[j]) {
+			out[j+1] = out[j]
+			j--
+		}
+		out[j+1] = cur
+	}
+	return out
+}
+
+func variantBetterBitrate(a, b MediaVariant) bool {
+	aHas := a.Bitrate.State == "available"
+	bHas := b.Bitrate.State == "available"
+	if aHas != bHas {
+		return aHas
+	}
+	if aHas && a.Bitrate.Value != b.Bitrate.Value {
+		return a.Bitrate.Value > b.Bitrate.Value
+	}
+	return false
+}
+
 type Block struct {
 	Type          string         `json:"type"`
 	Text          string         `json:"text,omitempty"`

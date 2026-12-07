@@ -15,6 +15,9 @@ func TestMediaCapsDeclaredByDefault(t *testing.T) {
 			t.Fatalf("%s 的媒体能力缺项：%+v", scene, m)
 		}
 	}
+	if caps.ForwardQuoteReply {
+		t.Fatal("SnowLuma 不支持合并转发节点内引用，Caps.ForwardQuoteReply 应为 false")
+	}
 }
 
 // 没有可用资源的媒体段不能声称能发：base64 模式下也要拦在出口前，不让 encodeBody 去读空资源

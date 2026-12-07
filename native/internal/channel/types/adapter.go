@@ -117,17 +117,18 @@ func (r Receipt) Validate() error {
 
 // Caps 是适配器启动时声明一次的能力，之后不变。引用和转发分别声明群、私聊；回应仅有群能力。
 type Caps struct {
-	History        bool // 能按会话查询历史页；私聊是否能向前翻由协议端实际能力决定
-	MediaGroup     MediaCaps
-	MediaPrivate   MediaCaps
-	Poke           bool // 能戳人：戳回去
-	Echo           bool // 自己发的消息会被协议端报回来（SnowLuma 的 reportSelfMessage）；否则只能靠补录发现
-	MaxText        int  // 一段文字最多多少字（rune），拆条用；0 表示不限
-	QuoteGroup     bool
-	QuotePrivate   bool
-	ForwardGroup   bool
-	ForwardPrivate bool
-	ReactGroup     bool
+	History           bool // 能按会话查询历史页；私聊是否能向前翻由协议端实际能力决定
+	MediaGroup        MediaCaps
+	MediaPrivate      MediaCaps
+	Poke              bool // 能戳人：戳回去
+	Echo              bool // 自己发的消息会被协议端报回来（SnowLuma 的 reportSelfMessage）；否则只能靠补录发现
+	MaxText           int  // 一段文字最多多少字（rune），拆条用；0 表示不限
+	QuoteGroup        bool
+	QuotePrivate      bool
+	ForwardGroup      bool
+	ForwardPrivate    bool
+	ForwardQuoteReply bool // 合并转发节点里是否支持用 reply 指向同转发内另一节点（SnowLuma 不支持，声明 false）
+	ReactGroup        bool
 }
 
 // MediaCaps 分开声明普通消息和转发内的媒体能力。

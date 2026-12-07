@@ -15,6 +15,11 @@ const (
 	uploadFree int64 = 256 << 10
 	// MaxUploadAllowance 是放宽量的上限：再大的包等两分钟也该有结论（撤回的门槛 RecallWithin 也是两分钟）
 	MaxUploadAllowance = 2 * time.Minute
+	// VideoCallFloor 是独立视频消息在适配器里的调用时限下限：覆盖 SnowLuma 自身 15 秒包超时并留余量，
+	// 避免 10 秒旧上限在协议端还在上传/等包时提前掐断并记成无回包。
+	VideoCallFloor = 20 * time.Second
+	// MaxVideoCallTimeout 是独立视频消息在适配器里的调用时限上限（含下限与按文件大小算出的上传放宽量）。
+	MaxVideoCallTimeout = 2 * time.Minute
 	// BigMediaBytes 是“大图”的线：段里的媒体加起来到了它，等回声的时间按 EchoAllowance 放得更宽，
 	// 回声迟到时要靠 linkplugin 的去重撤回保证群里只剩一份
 	BigMediaBytes int64 = 2 << 20
@@ -47,21 +52,78 @@ func EchoAllowance(n int64) time.Duration {
 	return min(time.Duration(n-uploadFree)*bigEchoPerMiB/(1<<20), MaxEchoAllowance)
 }
 
-// PartMediaBytes 是一段里跟着帧一起传的媒体（图片、动图，正文和转发节点里的）的字节数；没有备份的按它登记的大小算。
-// 视频不算：它以本机文件地址交给协议端（snowluma/call.go），不在帧里，上传多久由协议端自己的流程管，
-// 放宽它的时限会拖慢“视频没送到、单独补发”那套退路（规格-链接发送改版 A6）。
+// PartMediaBytes 是一段里用于放宽等待的媒体字节数：正文与转发节点里的图片/动图，以及独立消息段（PartMessage）里的视频。
+// 合并转发节点（PartForward）里的视频不计入：转发内视频在探测或不支持时仍需快速触发 ADR-360/A6 退回单独一条，不被大视频时限拖慢。
 func PartMediaBytes(p Part) int64 {
 	var n int64
-	add := func(body []BodySegment) {
+	add := func(body []BodySegment, includeVideo bool) {
 		for _, s := range body {
-			if s.Media != nil && s.Kind != BodyVideo {
+			if s.Media == nil {
+				continue
+			}
+			if s.Kind != BodyVideo || includeVideo {
 				n += s.Media.Size
 			}
 		}
 	}
-	add(p.Body)
+	add(p.Body, p.Kind == PartMessage)
 	for _, node := range p.Nodes {
-		add(node.Body)
+		add(node.Body, false)
 	}
 	return n
+}
+
+// PartUploadAllowance 是出口发这一段时在 SendTimeout 基础上要多等的上传放宽量：
+// 图片和动图按 3/2 计入 base64/JSON 膨胀；独立消息段里的视频走 file:// 不膨胀，按真实文件字节计入。
+// 合并转发节点里的视频不放大，保持 ADR-360/A6 退回路径响应快。
+func PartUploadAllowance(p Part) time.Duration {
+	var frameMedia, videoBytes int64
+	add := func(body []BodySegment, includeVideo bool) {
+		for _, s := range body {
+			if s.Media == nil {
+				continue
+			}
+			if s.Kind == BodyVideo {
+				if includeVideo {
+					videoBytes += s.Media.Size
+				}
+				continue
+			}
+			frameMedia += s.Media.Size
+		}
+	}
+	add(p.Body, p.Kind == PartMessage)
+	for _, node := range p.Nodes {
+		add(node.Body, false)
+	}
+	return UploadAllowance(frameMedia*3/2 + videoBytes)
+}
+
+// PartFileMediaBytes 是一段里经 file://（非帧内 base64）交给协议端的真实文件字节数，
+// 以及是否包含独立消息段视频（用于覆盖 SnowLuma 15s 包超时的下限）。
+// 合并转发节点里的视频不计入，避免拖慢转发内视频探测/不支持时的退回。
+func PartFileMediaBytes(p Part, imageBase64 bool) (bytes int64, standaloneVideo bool) {
+	add := func(body []BodySegment, includeVideo bool) {
+		for _, s := range body {
+			if s.Media == nil {
+				continue
+			}
+			switch s.Kind {
+			case BodyVideo:
+				if includeVideo {
+					bytes += s.Media.Size
+					standaloneVideo = true
+				}
+			case BodyImage, BodyGIF:
+				if !imageBase64 {
+					bytes += s.Media.Size
+				}
+			}
+		}
+	}
+	add(p.Body, p.Kind == PartMessage)
+	for _, node := range p.Nodes {
+		add(node.Body, false)
+	}
+	return bytes, standaloneVideo
 }

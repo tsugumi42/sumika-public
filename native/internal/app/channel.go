@@ -79,7 +79,7 @@ func (a *App) openLinks() error {
 			mode := a.modeOf(s.Inbound.Conv)
 			return s.Observed && a.roster.CanTrigger(s.Inbound.Conv.Channel, s.Actor.ID) && (mode == channel.ModeSpeak || mode == channel.ModeDryRun)
 		},
-		Expand: &linkplugin.ExpandOptions{Outlet: bound, Admit: a.admitLink, Permit: a.permitLink, Prepare: a.prepareLink, Outcomes: a.linkOutcomes, Block: a.recordLinkMediaFailure,
+		Expand: &linkplugin.ExpandOptions{Outlet: bound, Admit: a.admitLink, Permit: a.permitLink, Prepare: a.prepareLink, Outcomes: a.linkOutcomes, Block: a.recordLinkMediaFailure, Caps: a.linkCaps,
 			After: a.linkAfter, Translate: a.translateLink, Artists: a.artistBook(), Account: a.account, EchoWait: a.opt.LinkEchoWait, VerifyTimeout: a.opt.LinkVerifyTimeout, Recall: a.recallLink, RecallDup: a.recallLinkDup},
 	})
 	if err != nil {

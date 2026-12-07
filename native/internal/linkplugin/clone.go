@@ -13,7 +13,7 @@ import (
 )
 
 // 出口发完一个计划就释放计划里的媒体，所以换形式重发要用事先留好的备份：静态图、动图的字节拷一份留在内存里
-// （图片有上限，见 linkexpand.imageLimit）；视频是文件、可能上百 MB，不备份，被拒后只能退文字。
+// （图片有上限，见 linkexpand.imageLimit）；视频是文件、可能上百 MB，严禁拷进内存，改由 videoKeep 留本地硬链接备份（video_keep.go）。
 
 // cloneLimit 是备份单个媒体的上限；比它大的不备份（那一段被拒后只能退文字，写明原因）
 const cloneLimit = 32 << 20
@@ -36,7 +36,7 @@ func cloneMedia(m *types.MediaResource) *types.MediaResource {
 	return types.MemoryMedia(rand.Text(), m.MIME, m.Width, m.Height, raw)
 }
 
-// backupBody 拷一份正文：图和动图的媒体拷成独立的内存资源，视频不拷（Media 置空，表示没有备份）
+// backupBody 拷一份正文：图和动图的媒体拷成独立的内存资源，视频不拷进内存（保留原指针键以在 videoKeep 中索引本地硬链接）
 func backupBody(body []types.BodySegment) []types.BodySegment {
 	if body == nil {
 		return nil
@@ -49,7 +49,7 @@ func backupBody(body []types.BodySegment) []types.BodySegment {
 			out[i].Media = cloneMedia(s.Media)
 		case types.BodyText:
 		case types.BodyVideo:
-			// 视频不备份：留着原资源只为认出是哪一个（合并转发放不了视频时按它找留下的硬链接），发完就释放了
+			// 视频不拷进内存：留着原资源指针作键，退路或转发退回时按它从 videoKeep 取本地硬链接
 		default:
 			out[i].Media = nil
 		}
@@ -161,21 +161,25 @@ func partKey(p types.Part) string {
 type form int
 
 const (
-	formDirect  form = iota // 正常发：消息里直接带图
-	formForward             // 原本就是合并转发的段，原样发（阶梯里只作为这类段的第一级）
-	formTurned              // 合并转发，里面的静态图转 180°
-	formRotated             // 直接发，静态图转 180°
+	formDirect       form = iota // 正常发：消息里直接带图
+	formForward                  // 原本就是合并转发的段，原样发（阶梯里只作为这类段的第一级）
+	formTurned                   // 合并转发，里面的静态图转 180°
+	formRotated                  // 直接发，静态图转 180°
+	formVideoRehash              // 视频：无损换哈希直接重发（方案 A 第 1 级）
+	formVideoForward             // 视频：包进单节点合并转发试一次（方案 A 第 2 级）
 	formCount
 )
 
 func (f form) String() string {
 	switch f {
-	case formForward:
+	case formForward, formVideoForward:
 		return "合并转发"
 	case formTurned:
 		return "转 180° 的合并转发"
 	case formRotated:
 		return "转 180° 直接发"
+	case formVideoRehash:
+		return "换哈希直接重发"
 	}
 	return "直接发"
 }

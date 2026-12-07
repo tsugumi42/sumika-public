@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type biliVideo struct {
@@ -173,8 +174,24 @@ func (f *Fetcher) fetchBili(ctx context.Context, l Link) (Result, error) {
 	r.Flags["ai_generated"] = missing[jsonValue]("interface_omitted")
 	r.Flags["creation_statement"] = missing[jsonValue]("interface_omitted")
 	r.Flags["possibly_sensitive"] = missing[jsonValue]("interface_omitted")
-	r.Tags = f.biliTags(ctx, l)
-	r.Comments = f.biliComments(ctx, string(v.AID), 1)
+	// 并发抓取 tags 与 comments，避免串行叠加两次 RTT；
+	// 预先按 optionalKeep+1 检查预算（为并发的 tags 预留 1 次），确保评论不会挤占标签或后续主请求的限额。
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		r.Tags = f.biliTags(ctx, l)
+	}()
+	if f.rate.spare("bilibili", optionalKeep+1) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r.Comments = f.biliComments(ctx, string(v.AID), 1)
+		}()
+	} else {
+		r.Comments = Field[[]Comment]{State: "not_returned", Reason: "budget_saved"}
+	}
+	wg.Wait()
 	return r, nil
 }
 func (f *Fetcher) biliTags(ctx context.Context, l Link) Field[[]string] {

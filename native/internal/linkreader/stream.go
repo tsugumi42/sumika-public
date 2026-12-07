@@ -93,14 +93,13 @@ func mediaURL(platform, raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// mediaBudgetKey 是媒体下载记在哪份限速预算上。X 的图床（pbs、video.twimg.com）单独一份：
-// 推特卡片一张就要下头像和最多八张图，和取数接口共用每分钟那几次会把后面链接的取数挤掉；图床的 429 也只冷却图床。
-// 其他平台的媒体照旧和取数共用。
+// mediaBudgetKey 是媒体流下载记在哪份限速预算上：全平台拆成 <platform>_media 独立预算桶，
+// 与站点 API 限速（如 B 站 10 次/分的防 IP 风控预算）隔离，同时保留 CDN 自身每分钟上限与 429 冷却。
 func mediaBudgetKey(platform string) string {
-	if platform == "x" {
-		return "x_media"
+	if platform == "" {
+		return "media"
 	}
-	return platform
+	return platform + "_media"
 }
 
 // Stream 使用元信息客户端相同的安全 Transport、连接池、平台限速和逐跳检查。
@@ -112,19 +111,22 @@ func (f *Fetcher) Stream(ctx context.Context, platform, raw string, dst io.Write
 	key := mediaBudgetKey(platform)
 	current := raw
 	for range 6 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		u, err := mediaURL(platform, current)
 		if err != nil {
 			return err
 		}
 		if f.interval > 0 {
-			if err = f.rate.allow(key, false); err != nil {
+			if err = f.rate.waitAllow(ctx, key, u.Hostname(), false); err != nil {
 				return err
 			}
 			if err = f.waitRequest(ctx, u.Hostname()); err != nil {
 				return err
 			}
 		}
-		if err = f.rate.allow(key, true); err != nil {
+		if err = f.rate.waitAllow(ctx, key, u.Hostname(), true); err != nil {
 			return err
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)

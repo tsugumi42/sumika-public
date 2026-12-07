@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"sumika-native/internal/channel/types"
 	"sumika-native/internal/config"
@@ -201,8 +202,8 @@ func (p *Plugin) deliver(run *expansionRun, rt retryInput, parts []types.Part, r
 		d.mode = rt.snapshot.Settings.Expand.ImageModeOf(rt.result.Platform)
 		d.site, d.url = rt.result.Platform, rt.result.CleanURL
 	}
-	if !d.send.ForwardQuoteReply || p.quirks.on(quirkKey(d.conv, "reply"), p.opt.Now()) {
-		stripReplies(parts) // 实验关着、或这个会话 6 小时内退回过：按旧排法发
+	if !d.forwardQuoteReplyOn() {
+		stripReplies(parts) // 实验关着、协议端 Caps 声明不支持或这个会话 6 小时内退回过：从源头按无引用排法发
 	}
 	dropForwardQuotes(parts)
 	d.videos = keepVideos(parts)
@@ -333,9 +334,9 @@ func (d *delivery) sendGroup(group []sendItem, depth int, first bool) error {
 			sendable, sendParts, res = append(sendable, it), append(sendParts, it.part), append(res, it.res...)
 			continue
 		}
-		cp, r, err := clonePart(it.backup)
+		cp, r, err := d.cloneSendPart(it.backup)
 		if err != nil {
-			// 没有备份的段（视频等）补发不了：并进文字版，写明原因；从计划里拿掉，回执下标按留下的段算
+			// 没有备份的段（超大、未留文件等）补发不了：并进文字版，写明原因；从计划里拿掉，回执下标按留下的段算
 			d.items = append(d.items, textItem{part: it.backup, category: catAborted})
 			continue
 		}
@@ -480,6 +481,113 @@ func hasLost(p types.Part) bool {
 	return false
 }
 
+// partLost 说这一段是不是缺备份：静态图/动图看内存备份，视频看本次展开留存的本地硬链接。
+func (d *delivery) partLost(p types.Part) bool {
+	for _, s := range mediaSegs(p) {
+		if s.Kind == types.BodyVideo {
+			if !d.videos.has(s.Media) {
+				return true
+			}
+			continue
+		}
+		if s.Media == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// cloneSendPart 从备份造一份能发的段：静态图/动图拷内存，视频从 d.videos 另建独立硬链接（绝不把视频读进内存）。
+func (d *delivery) cloneSendPart(p types.Part) (types.Part, []*types.MediaResource, error) {
+	if !hasVideo(p) {
+		return clonePart(p)
+	}
+	var res []*types.MediaResource
+	release := func() {
+		for _, r := range res {
+			_ = r.Release()
+		}
+	}
+	var failed bool
+	body := func(in []types.BodySegment) []types.BodySegment {
+		if in == nil {
+			return nil
+		}
+		out := make([]types.BodySegment, len(in))
+		for i, s := range in {
+			out[i] = s
+			if s.Kind == types.BodyText {
+				continue
+			}
+			if s.Kind == types.BodyVideo {
+				c, ok := d.videos.reopenMedia(s.Media)
+				if !ok {
+					failed = true
+					continue
+				}
+				out[i].Media = c
+				res = append(res, c)
+				continue
+			}
+			c := cloneMedia(s.Media)
+			if c == nil {
+				failed = true
+				continue
+			}
+			out[i].Media = c
+			res = append(res, c)
+		}
+		return out
+	}
+	cp := p
+	cp.Body = body(p.Body)
+	if p.Nodes != nil {
+		cp.Nodes = make([]types.ForwardNode, len(p.Nodes))
+		for i, n := range p.Nodes {
+			n.Body = body(n.Body)
+			cp.Nodes[i] = n
+		}
+	}
+	if failed {
+		release()
+		return types.Part{}, nil, errNoBackup
+	}
+	return cp, res, nil
+}
+
+// forwardQuoteReplyOn 说这次展开要不要在合并转发节点里写引用（ReplyTo）：
+// 需同时满足配置开启、6 小时内未退回、以及协议端 Caps 声明支持 ForwardQuoteReply。
+func (d *delivery) forwardQuoteReplyOn() bool {
+	if !d.send.ForwardQuoteReply || d.p.quirks.on(quirkKey(d.conv, "reply"), d.p.opt.Now()) {
+		return false
+	}
+	if d.p.opt.Expand != nil && d.p.opt.Expand.Caps != nil {
+		return d.p.opt.Expand.Caps(d.conv).ForwardQuoteReply
+	}
+	return true
+}
+
+// canForwardVideo 说当前会话是否允许把视频包进合并转发试一次（方案 A 第 2 级）：
+// 需未触发 6 小时转发视频 quirk，且协议端 Caps（已叠加宿主 mediaBlocks）允许该场合合并转发视频。
+func (d *delivery) canForwardVideo() bool {
+	if !d.p.forwardVideoOn(true, d.conv) {
+		return false
+	}
+	if d.p.opt.Expand != nil && d.p.opt.Expand.Caps != nil {
+		c := d.p.opt.Expand.Caps(d.conv)
+		fwdOK := (d.conv.Scene == types.SceneGroup && c.ForwardGroup) || (d.conv.Scene == types.ScenePrivate && c.ForwardPrivate)
+		return fwdOK && c.Media(d.conv.Scene).ForwardVideo
+	}
+	return true
+}
+
+func (d *delivery) imageMaxBytes() int64 {
+	if mb := d.snap.Settings.Expand.ImageMaxMB; mb > 0 {
+		return int64(mb) * 1_000_000
+	}
+	return 0
+}
+
 // ---- 一段没发出去 ----
 
 // failedPart 处理没发出去的一段：纯文字的没有可换的形式；媒体段按类别决定：本地原因（没连上）直接并进文字版，
@@ -559,13 +667,18 @@ func (d *delivery) startForm(p types.Part) form {
 // attempt 把一段（备份里的，发之前再拷一份资源）作为只有一段的计划发出去，读这一段的终态（没确认送达的等回声）。
 // 返回 err 就是没法继续（没入队、被取消）：调用方停下，已经置 broken
 func (d *delivery) attempt(part types.Part, label string) (PartOutcome, error) {
-	cp, res, err := clonePart(part)
+	cp, res, err := d.cloneSendPart(part)
 	if err != nil {
 		d.warnf("要发的段没有备份（%s）", reason(err))
 		d.failWhy("要发的段没有备份（%s）", reason(err))
 		d.hardFail = true
 		return PartOutcome{}, err
 	}
+	return d.attemptBuilt(cp, res, part, label)
+}
+
+// attemptBuilt 把已经备好独立资源的一段直接提交出口（视频退路走此路径，绝不经 clonePart 读进内存）。
+func (d *delivery) attemptBuilt(cp types.Part, res []*types.MediaResource, confirmPart types.Part, label string) (PartOutcome, error) {
 	planID, err := d.submit([]types.Part{cp}, res)
 	if err != nil {
 		d.errorf("换形式的发送未入队（%s）", reason(err))
@@ -584,7 +697,7 @@ func (d *delivery) attempt(part types.Part, label string) (PartOutcome, error) {
 		d.broken = true
 		return o, errAborted
 	}
-	o = d.confirm(planID, o, part, label)
+	o = d.confirm(planID, o, confirmPart, label)
 	d.noteRescue(planID, o)
 	if o.State == OutcomeConfirmed {
 		d.exclude(o)
@@ -605,13 +718,26 @@ func (d *delivery) exclude(o PartOutcome) {
 // rungs 列出这一段要试的形式（第 1 级原样发不在里面，它已经发过，或按发图方式跳过了）：
 //   - 转图帮得上（协议端拒绝或没回声、全是静态图、开关开着）：消息段转 180° 直接发，转发段转 180° 的合并转发；
 //   - plain（能力缺失、或 rotateOnReject 关着）：消息段不转的合并转发，转发段没有可换的；
-//   - 动图、视频被拒：没有可换的，直接文字版。
+//   - 独立视频（留有本地硬链接备份时，方案 A 两级退路）：没确认送达或被拒时先无损换哈希直接重发，仍不成再包进单节点合并转发（前提 Caps 允许转发视频且未触 quirk）；
+//   - 动图、无备份视频被拒：没有可换的，直接文字版。
 //
 // minRank 2（imageMode forward）时消息段也包成转 180° 的合并转发。这张图以前发成过的形式排最前，以前被拒过的形式跳过。
 func (d *delivery) rungs(part types.Part, key string, category string, minRank int, fresh bool) []form {
 	var base []form
 	rotateOff := !fresh && !d.snap.Settings.Expand.RotateOnReject
 	switch {
+	case part.Kind == types.PartMessage && hasVideo(part):
+		// 独立视频方案 A 两级退路：仅在留有本地硬链接备份时启用（无备份的内存假视频仍直退文字版）；
+		// 没确认送达或被拒时先无损换哈希直接重发，仍不成再包进单节点合并转发（前提允许转发视频）；
+		// 若直接发视频本身能力缺失，跳过换哈希直接试合并转发。
+		if !d.partLost(part) {
+			if category == CategoryNoEcho || category == CategoryRejected {
+				base = append(base, formVideoRehash)
+			}
+			if (category == CategoryNoEcho || category == CategoryRejected || category == CategoryUnsupported) && d.canForwardVideo() {
+				base = append(base, formVideoForward)
+			}
+		}
 	case category == CategoryUnsupported || (rotateOff && canTurn(part)):
 		if part.Kind != types.PartForward && !hasVideo(part) {
 			base = []form{formForward}
@@ -634,15 +760,16 @@ func (d *delivery) rungs(part types.Part, key string, category string, minRank i
 	return out
 }
 
-// build 造这一级要发的段
+// build 造这一级要发的段（纯静态图/转发形式；视频退路走 buildWithRes，直接交独立本地文件资源）
 func (d *delivery) build(part types.Part, f form) (types.Part, error) {
+	maxBytes := d.imageMaxBytes()
 	switch f {
 	case formDirect:
 		return part, nil
 	case formForward:
 		return d.asForward(part), nil
 	case formRotated:
-		body, err := rotateBody(part.Body)
+		body, err := rotateBodyWithLimit(part.Body, maxBytes)
 		if err != nil {
 			return types.Part{}, err
 		}
@@ -652,32 +779,147 @@ func (d *delivery) build(part types.Part, f form) (types.Part, error) {
 	}
 	fwd := d.asForward(part)
 	nodes := make([]types.ForwardNode, len(fwd.Nodes))
+	var ptrs []*types.BodySegment
 	for i, n := range fwd.Nodes {
-		body, err := rotateBody(n.Body)
-		if err != nil {
-			return types.Part{}, err
-		}
-		n.Body = body
+		n.Body = slices.Clone(n.Body)
 		nodes[i] = n
+	}
+	for i := range nodes {
+		for j := range nodes[i].Body {
+			if nodes[i].Body[j].Kind == types.BodyImage {
+				ptrs = append(ptrs, &nodes[i].Body[j])
+			}
+		}
+	}
+	if err := rotateSegments(ptrs, maxBytes); err != nil {
+		return types.Part{}, err
 	}
 	fwd.Nodes = nodes
 	return fwd, nil
 }
 
-// rotateBody 把正文里的静态图转 180°（文字原样）
-func rotateBody(in []types.BodySegment) ([]types.BodySegment, error) {
-	body := make([]types.BodySegment, len(in))
-	for j, s := range in {
-		body[j] = s
-		if s.Kind == types.BodyImage {
-			turned, err := linkexpand.Rotate180(s.Media)
-			if err != nil {
-				return nil, err
-			}
-			body[j].Media = turned
+// buildWithRes 造这一级要发的段、独立持有的媒体资源，以及供 confirm/probeOf 读取的未释放对照段（视频不走 probeOf，直接复用 sendPart）。
+func (d *delivery) buildWithRes(part types.Part, f form) (sendPart types.Part, res []*types.MediaResource, confirmPart types.Part, err error) {
+	switch f {
+	case formVideoRehash:
+		cp, r, e := d.buildVideoRehash(part)
+		return cp, r, cp, e
+	case formVideoForward:
+		cp, r, e := d.cloneSendPart(part)
+		if e != nil {
+			return types.Part{}, nil, types.Part{}, e
+		}
+		fwd := d.asForward(cp)
+		return fwd, r, fwd, nil
+	}
+	built, e := d.build(part, f)
+	if e != nil {
+		return types.Part{}, nil, types.Part{}, e
+	}
+	cp, r, e := clonePart(built)
+	if e != nil {
+		return types.Part{}, nil, types.Part{}, e
+	}
+	return cp, r, built, nil
+}
+
+// buildVideoRehash 给独立视频段生成无损换哈希后的副本段（方案 A 第 1 级，绝不把视频读进内存）。
+func (d *delivery) buildVideoRehash(part types.Part) (types.Part, []*types.MediaResource, error) {
+	var res []*types.MediaResource
+	release := func() {
+		for _, r := range res {
+			_ = r.Release()
 		}
 	}
+	out := part
+	out.Body = make([]types.BodySegment, len(part.Body))
+	for i, s := range part.Body {
+		out.Body[i] = s
+		switch s.Kind {
+		case types.BodyText:
+		case types.BodyVideo:
+			rehashed, err := d.videos.rehashMedia(d.run.ctx, s.Media)
+			if err != nil {
+				release()
+				return types.Part{}, nil, err
+			}
+			out.Body[i].Media = rehashed
+			res = append(res, rehashed)
+		default:
+			c := cloneMedia(s.Media)
+			if c == nil {
+				release()
+				return types.Part{}, nil, errNoBackup
+			}
+			out.Body[i].Media = c
+			res = append(res, c)
+		}
+	}
+	return out, res, nil
+}
+
+const maxRotateConcurrency = 4
+
+// rotateBody 把正文里的静态图并发转 180° 并严格保持原顺序（文字原样）
+func rotateBody(in []types.BodySegment) ([]types.BodySegment, error) {
+	return rotateBodyWithLimit(in, 0)
+}
+
+func rotateBodyWithLimit(in []types.BodySegment, maxBytes int64) ([]types.BodySegment, error) {
+	body := slices.Clone(in)
+	var ptrs []*types.BodySegment
+	for i := range body {
+		if body[i].Kind == types.BodyImage {
+			ptrs = append(ptrs, &body[i])
+		}
+	}
+	if err := rotateSegments(ptrs, maxBytes); err != nil {
+		return nil, err
+	}
 	return body, nil
+}
+
+// rotateSegments 并发旋转多个静态图段并严格按原下标回填；任一张失败时释放已成功旋转的临时资源并返回首错。
+func rotateSegments(ptrs []*types.BodySegment, maxBytes int64) error {
+	if len(ptrs) == 0 {
+		return nil
+	}
+	if len(ptrs) == 1 {
+		turned, err := linkexpand.Rotate180WithLimit(ptrs[0].Media, maxBytes)
+		if err != nil {
+			return err
+		}
+		ptrs[0].Media = turned
+		return nil
+	}
+	results := make([]*types.MediaResource, len(ptrs))
+	errs := make([]error, len(ptrs))
+	sem := make(chan struct{}, min(len(ptrs), maxRotateConcurrency))
+	var wg sync.WaitGroup
+	for i, seg := range ptrs {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int, media *types.MediaResource) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			results[idx], errs[idx] = linkexpand.Rotate180WithLimit(media, maxBytes)
+		}(i, seg.Media)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			for _, r := range results {
+				if r != nil {
+					_ = r.Release()
+				}
+			}
+			return err
+		}
+	}
+	for i, turned := range results {
+		ptrs[i].Media = turned
+	}
+	return nil
 }
 
 // asForward 把消息段的内容包成一个合并转发；本来就是转发段的原样返回。
@@ -729,7 +971,7 @@ func (d *delivery) ladder(part types.Part, category string, idx, minRank int, fr
 	item := textItem{part: part, category: category, guard: d.guard, unconfirmed: category == CategoryNoEcho && !fresh}
 	outer := d.guard
 	defer func() { d.guard = outer; d.rescues = nil }() // 下面可能接过某一级自己开的看守，出去时还原；没补救上的原段不报
-	if hasLost(part) {
+	if d.partLost(part) {
 		d.logf("%s的媒体没有备份（视频或超大），不换形式，并进文字版", label)
 		d.items = append(d.items, item)
 		return
@@ -759,14 +1001,14 @@ func (d *delivery) ladder(part types.Part, category string, idx, minRank int, fr
 			d.known = append(d.known, part)
 			return
 		}
-		built, err := d.build(part, f)
+		built, res, confirmPart, err := d.buildWithRes(part, f)
 		if err != nil {
-			d.warnf("%s：「%s」没准备成（%s），退文字", label, f, reason(err))
+			d.warnf("%s：「%s」没准备成（%s），继续下一级或退文字", label, f, reason(err))
 			d.step(f, "没准备成", taskrun.OutcomeFailed, err)
 			continue
 		}
 		d.hint = &guardHint{key: key, form: f} // 这一级自己没回声时开的看守，按图的结论用阶梯的键和这一级的形式
-		o, err := d.attempt(built, label)
+		o, err := d.attemptBuilt(built, res, confirmPart, label)
 		d.hint = nil
 		if err != nil {
 			return
@@ -805,6 +1047,9 @@ func (d *delivery) ladder(part types.Part, category string, idx, minRank int, fr
 			}
 			if o.Category == CategoryUnsupported {
 				unsupported = append(unsupported, built)
+			}
+			if f == formVideoForward && (o.Category == CategoryUnsupported || o.Category == CategoryRejected) {
+				d.p.quirks.mark(quirkKey(d.conv, "video"), d.p.opt.Now())
 			}
 			switch o.Category {
 			case CategoryRejected:

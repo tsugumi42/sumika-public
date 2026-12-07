@@ -468,8 +468,14 @@ func mapXMedia(m xMedia) Media {
 					}
 				}
 			}
-			if v.Container == "mp4" && v.URL != nil && *v.URL != "" && v.Bitrate != nil && *v.Bitrate > best {
-				item.URL, item.Size, best = available(*v.URL), int64Field(v.Size), *v.Bitrate
+			if (v.Container == "mp4" || v.Container == "video/mp4") && v.URL != nil && *v.URL != "" {
+				br := int64(0)
+				if v.Bitrate != nil {
+					br = *v.Bitrate
+				}
+				if br > best {
+					item.URL, item.Size, best = available(*v.URL), int64Field(v.Size), br
+				}
 			}
 		}
 		item.Variants = available(variants)

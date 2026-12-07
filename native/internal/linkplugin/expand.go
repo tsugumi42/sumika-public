@@ -37,6 +37,8 @@ type ExpandOptions struct {
 	// Outcomes 读一个计划里每段的终态（宿主用出口的 Plan 读）；Block 记下这一段的媒体组合在这个场合明确失败过（ADR-310）
 	Outcomes func(types.Conversation, string) ([]PartOutcome, error)
 	Block    func(types.Conversation, types.Part, string)
+	// Caps 返回这个会话当前生效的渠道能力（已叠加宿主 mediaBlocks）；nil 时沿用旧测试默认行为。
+	Caps func(types.Conversation) types.Caps
 	// After 取这个会话里 anchor（源消息的平台消息号）之后的消息，核实“没拿到回执”的那一条有没有进群；nil 或 Account 为空就不核实（ADR-333）
 	After         func(ctx context.Context, conv types.Conversation, anchor string) (types.AfterPage, error)
 	Account       string        // 发送用的号：核实时认“自己发的”
