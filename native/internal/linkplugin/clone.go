@@ -13,7 +13,7 @@ import (
 )
 
 // 出口发完一个计划就释放计划里的媒体，所以换形式重发要用事先留好的备份：静态图、动图的字节拷一份留在内存里
-// （图片有上限，见 linkexpand.imageLimit）；视频是文件、可能上百 MB，不备份，被拒后只能退文字。
+// （图片有上限，见 linkexpand.imageLimit）；视频是文件、可能上百 MB，严禁拷进内存，改由 videoKeep 留本地硬链接备份（video_keep.go）。
 
 // cloneLimit 是备份单个媒体的上限；比它大的不备份（那一段被拒后只能退文字，写明原因）
 const cloneLimit = 32 << 20
@@ -24,6 +24,9 @@ var errNoBackup = errors.New("媒体没有备份")
 func cloneMedia(m *types.MediaResource) *types.MediaResource {
 	if m == nil || !m.Available() || m.Size > cloneLimit {
 		return nil
+	}
+	if shared := m.Share(rand.Text()); shared != nil {
+		return shared
 	}
 	var raw []byte
 	if err := m.Read(func(r io.Reader) error {
@@ -36,7 +39,7 @@ func cloneMedia(m *types.MediaResource) *types.MediaResource {
 	return types.MemoryMedia(rand.Text(), m.MIME, m.Width, m.Height, raw)
 }
 
-// backupBody 拷一份正文：图和动图的媒体拷成独立的内存资源，视频不拷（Media 置空，表示没有备份）
+// backupBody 拷一份正文：图和动图的媒体拷成独立的内存资源，视频不拷进内存（保留原指针键以在 videoKeep 中索引本地硬链接）
 func backupBody(body []types.BodySegment) []types.BodySegment {
 	if body == nil {
 		return nil
@@ -49,7 +52,7 @@ func backupBody(body []types.BodySegment) []types.BodySegment {
 			out[i].Media = cloneMedia(s.Media)
 		case types.BodyText:
 		case types.BodyVideo:
-			// 视频不备份：留着原资源只为认出是哪一个（合并转发放不了视频时按它找留下的硬链接），发完就释放了
+			// 视频不拷进内存：留着原资源指针作键，退路或转发退回时按它从 videoKeep 取本地硬链接
 		default:
 			out[i].Media = nil
 		}
@@ -161,21 +164,25 @@ func partKey(p types.Part) string {
 type form int
 
 const (
-	formDirect  form = iota // 正常发：消息里直接带图
-	formForward             // 原本就是合并转发的段，原样发（阶梯里只作为这类段的第一级）
-	formTurned              // 合并转发，里面的静态图转 180°
-	formRotated             // 直接发，静态图转 180°
+	formDirect       form = iota // 正常发：消息里直接带图
+	formForward                  // 原本就是合并转发的段，原样发（阶梯里只作为这类段的第一级）
+	formTurned                   // 合并转发，里面的静态图转 180°
+	formRotated                  // 直接发，静态图转 180°
+	formVideoRehash              // 视频：无损换哈希直接重发（方案 A 第 1 级）
+	formVideoForward             // 视频：包进单节点合并转发试一次（方案 A 第 2 级）
 	formCount
 )
 
 func (f form) String() string {
 	switch f {
-	case formForward:
+	case formForward, formVideoForward:
 		return "合并转发"
 	case formTurned:
 		return "转 180° 的合并转发"
 	case formRotated:
 		return "转 180° 直接发"
+	case formVideoRehash:
+		return "换哈希直接重发"
 	}
 	return "直接发"
 }
@@ -199,6 +206,10 @@ const (
 // verdictBook 记“这张图在这个场合哪种形式被协议端明确拒收过、哪种发成过”。只在内存里，到期自动忘；
 // 键是场合加图片内容的哈希：一张图被拒，只影响这张图，不影响整个群的图片（能力缺失才按场合降级，见 app/media_block.go）。
 // 用途：同一张图再来时跳过已知被拒的形式、先试发成过的那种，少往 QQ 提交注定被拒的内容。
+//
+// 另记一档“没等到确认”（quiet）：发出去了，没回包确认、也等不到回声，多半是 QQ 把这张图吞了，但协议端没拒过。
+// 它只决定起步（原样发没等到确认过的，下次直接从换形式起步，省一次多半白发、还要干等的提交），不让阶梯跳过任何一级：
+// 混成“被拒”时，原样和转 180° 两级都没等到确认，同一张图第二次就一级都不试、直接退文字版（2026-12-03 23:58 日志）。
 type verdictBook struct {
 	mu sync.Mutex
 	m  map[string]*verdict
@@ -206,7 +217,8 @@ type verdictBook struct {
 
 type verdict struct {
 	bad   [formCount]bool
-	good  int // -1 没有
+	quiet [formCount]bool // 没等到确认（不是被拒）：只影响起步，不跳级
+	good  int             // -1 没有
 	until time.Time
 }
 
@@ -216,22 +228,46 @@ func (b *verdictBook) empty() bool {
 	return len(b.m) == 0
 }
 
-func (b *verdictBook) get(key string, now time.Time) (bad [formCount]bool, good int) {
+func (b *verdictBook) get(key string, now time.Time) (bad, quiet [formCount]bool, good int) {
 	if key == "" {
-		return bad, -1
+		return bad, quiet, -1
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	v, ok := b.m[key]
 	if !ok || !now.Before(v.until) {
 		delete(b.m, key)
-		return bad, -1
+		return bad, quiet, -1
 	}
-	return v.bad, v.good
+	return v.bad, v.quiet, v.good
 }
 
 // mark 记一次结论：ok 为真是这种形式发成了，否则是被明确拒收
 func (b *verdictBook) mark(key string, f form, ok bool, now time.Time) {
+	b.record(key, f, now, func(v *verdict) {
+		if ok {
+			v.good = int(f)
+			v.bad[f], v.quiet[f] = false, false
+			return
+		}
+		v.bad[f] = true
+		if v.good == int(f) {
+			v.good = -1
+		}
+	})
+}
+
+// markQuiet 记“这种形式发出去了却没等到确认”：不算被拒（见 verdictBook 的说明）
+func (b *verdictBook) markQuiet(key string, f form, now time.Time) {
+	b.record(key, f, now, func(v *verdict) {
+		v.quiet[f] = true
+		if v.good == int(f) {
+			v.good = -1
+		}
+	})
+}
+
+func (b *verdictBook) record(key string, f form, now time.Time, set func(*verdict)) {
 	if key == "" {
 		return
 	}
@@ -255,13 +291,5 @@ func (b *verdictBook) mark(key string, f form, ok bool, now time.Time) {
 		b.m[key] = v
 	}
 	v.until = now.Add(verdictTTL)
-	if ok {
-		v.good = int(f)
-		v.bad[f] = false
-	} else {
-		v.bad[f] = true
-		if v.good == int(f) {
-			v.good = -1
-		}
-	}
+	set(v)
 }

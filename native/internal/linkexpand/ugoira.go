@@ -25,12 +25,6 @@ import (
 
 // ugoira 不调用全帧 EncodeAll；标准库单帧编码后接本地色表，内存只留当前帧。
 func (m *MediaManager) Ugoira(ctx context.Context, p *linkreader.UgoiraInfo) (loaded Loaded, err error) {
-	if e := m.acquire(ctx); e != nil {
-		return Loaded{}, e
-	}
-	defer m.done()
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
 	if p != nil && (p.ZIP.State != "available" || p.Frames.State != "available") {
 		// 取数阶段就没拿到 ZIP 或帧表（匿名被拒、不存在……）：把原因说出来，不当成容器坏了
 		if reason := sourceReason(p.ZIP.Reason, p.Frames.Reason); reason != "" {
@@ -40,6 +34,36 @@ func (m *MediaManager) Ugoira(ctx context.Context, p *linkreader.UgoiraInfo) (lo
 	if p == nil || p.ZIP.State != "available" || p.Frames.State != "available" || len(p.Frames.Value) == 0 || len(p.Frames.Value) > 300 {
 		return Loaded{}, ErrContainer
 	}
+	if m.cacheOff {
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		return m.fetchUgoiraDirect(ctx, p)
+	}
+	key := ugoiraCacheKey(p)
+	budget := &linkreader.ByteBudget{Limit: imageLimit}
+	return m.doCached(ctx, key, 60*time.Second, imageLimit, budget, func(flightCtx context.Context) (*cachedMedia, error) {
+		loaded, err := m.fetchUgoiraDirect(flightCtx, p)
+		if err != nil {
+			return nil, err
+		}
+		return &cachedMedia{
+			kind:     loaded.Kind,
+			mime:     loaded.Resource.MIME,
+			width:    loaded.Resource.Width,
+			height:   loaded.Resource.Height,
+			size:     loaded.Resource.Size,
+			note:     loaded.Note,
+			received: loaded.Received,
+			mem:      loaded.Resource,
+		}, nil
+	})
+}
+
+func (m *MediaManager) fetchUgoiraDirect(ctx context.Context, p *linkreader.UgoiraInfo) (loaded Loaded, err error) {
+	if e := m.acquireVideo(ctx); e != nil {
+		return Loaded{}, e
+	}
+	defer m.doneVideo()
 	dir, e := m.job()
 	if e != nil {
 		return Loaded{}, e
@@ -194,7 +218,7 @@ func (m *MediaManager) Ugoira(ctx context.Context, p *linkreader.UgoiraInfo) (lo
 	if _, e = out.Write([]byte{0x3b}); e != nil {
 		return Loaded{}, e
 	}
-	return Loaded{Resource: types.MemoryMedia(rand.Text(), "image/gif", width, height, out.Bytes()), Kind: types.BodyGIF, Received: budget.Received}, nil
+	return Loaded{Resource: types.MemoryMedia(rand.Text(), "image/gif", width, height, out.Bytes()), Kind: types.BodyGIF, Received: budget.Received()}, nil
 }
 
 type limitedGIF struct {

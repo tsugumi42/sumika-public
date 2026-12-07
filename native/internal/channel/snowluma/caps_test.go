@@ -11,9 +11,12 @@ func TestMediaCapsDeclaredByDefault(t *testing.T) {
 	caps := New(nil).Caps()
 	for _, scene := range []string{types.SceneGroup, types.ScenePrivate} {
 		m := caps.Media(scene)
-		if !m.Image || !m.ImageBase64 || !m.Video || !m.GIF || !m.ForwardImage || !m.ForwardVideo || !m.ForwardGIF {
+		if !m.Image || !m.ImageBase64 || !m.ImageFile || !m.Video || !m.GIF || !m.ForwardImage || !m.ForwardVideo || !m.ForwardGIF {
 			t.Fatalf("%s 的媒体能力缺项：%+v", scene, m)
 		}
+	}
+	if caps.ForwardQuoteReply {
+		t.Fatal("SnowLuma 不支持合并转发节点内引用，Caps.ForwardQuoteReply 应为 false")
 	}
 }
 

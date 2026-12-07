@@ -22,19 +22,19 @@ import (
 
 type shapeMedia struct {
 	png, gif []byte
-	images   int
+	images   atomic.Int32
 }
 
 func (m *shapeMedia) Image(context.Context, string, linkreader.Media) (linkexpand.Loaded, error) {
-	m.images++
-	return linkexpand.Loaded{Kind: types.BodyImage, Resource: types.MemoryMedia(fmt.Sprint("shape-", m.images), "image/png", 2, 2, m.png)}, nil
+	n := m.images.Add(1)
+	return linkexpand.Loaded{Kind: types.BodyImage, Resource: types.MemoryMedia(fmt.Sprint("shape-", n), "image/png", 2, 2, m.png)}, nil
 }
 func (m *shapeMedia) Video(context.Context, string, *linkreader.Result, linkreader.Media, linkexpand.VideoLimits, bool) (linkexpand.Loaded, error) {
 	return linkexpand.Loaded{}, linkexpand.ErrVideoDisabled
 }
 func (m *shapeMedia) Ugoira(context.Context, *linkreader.UgoiraInfo) (linkexpand.Loaded, error) {
-	m.images++
-	return linkexpand.Loaded{Kind: types.BodyGIF, Resource: types.MemoryMedia(fmt.Sprint("moving-", m.images), "image/gif", 2, 2, m.gif)}, nil
+	n := m.images.Add(1)
+	return linkexpand.Loaded{Kind: types.BodyGIF, Resource: types.MemoryMedia(fmt.Sprint("moving-", n), "image/gif", 2, 2, m.gif)}, nil
 }
 func shapeField[T any](v T) linkreader.Field[T] {
 	return linkreader.Field[T]{State: "available", Value: v}
@@ -177,8 +177,8 @@ func TestExpandMessageShapes(t *testing.T) {
 						}
 					}
 				}
-				if tc.name == "pixiv-11" && (media.images != 10 || !strings.Contains(joined.String(), "另有1张")) {
-					t.Fatal("十一页未限制前十页", media.images, joined.String())
+				if tc.name == "pixiv-11" && (media.images.Load() != 10 || !strings.Contains(joined.String(), "另有1张")) {
+					t.Fatal("十一页未限制前十页", media.images.Load(), joined.String())
 				}
 			})
 		}
@@ -211,8 +211,8 @@ func TestExpandMessageShapes(t *testing.T) {
 				e.waitPlan(id, store.PlanDone)
 				wire := string(e.peer.waitActions(t, 1)[0].Raw)
 				// 用户 2026-11-08 要求去掉敏感内容限制：分级是什么都照常带图和文字，只由会话名单决定展开与否
-				if media.images != 1 || !strings.Contains(wire, `"type":"image"`) {
-					t.Fatal("分级不该再拦媒体", media.images, wire)
+				if media.images.Load() != 1 || !strings.Contains(wire, `"type":"image"`) {
+					t.Fatal("分级不该再拦媒体", media.images.Load(), wire)
 				}
 				if platform == "pixiv" && !strings.Contains(wire, "纸船试航") {
 					t.Fatal("pixiv 的主体被替换了", wire)

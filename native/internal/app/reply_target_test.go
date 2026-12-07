@@ -100,9 +100,10 @@ func (f textQuoteFetcher) Fetch(ctx context.Context, l linkreader.Link) (linkrea
 	return r, err
 }
 
-// 纯文字推文引用纯文字推文（默认 forwardQuoteReply 开、SnowLuma 本地拒转发节点里的引用）：
-// 转发里没有媒体也要去掉引用重发一次，只发一帧不带回复段的合并转发，贴完成表情，入库连上源消息。
-// bug：failedPart 先判“纯文字没有可换的形式”，到不了去引用重发，一帧都没发出去，最后贴失败表情
+// 纯文字推文引用纯文字推文（默认 forwardQuoteReply 开、SnowLuma 在 Caps 中声明 ForwardQuoteReply: false）：
+// linkplugin 从源头直接走无引用合并转发，只发一帧不带回复段的合并转发，不再每 6 小时白撞一次 forward_reply_unsupported 报错，
+// 贴完成表情，入库仍连上源消息。
+// 注：协议端声明支持但运行时拒收纯文字转发引用的回退路径，由 linkplugin/TestForwardReplyFallsBackWithoutMedia 覆盖。
 func TestTextQuoteTweetForwardDropsReply(t *testing.T) {
 	t.Parallel()
 	e, a, wire, _ := newExpandHost(t, "off", textQuoteFetcher{pics()}, "    doneEmoji: \"124\"\n    failEmoji: \"9\"\n")
@@ -127,12 +128,15 @@ func TestTextQuoteTweetForwardDropsReply(t *testing.T) {
 	if len(sent) != 1 || !strings.Contains(sent[0], `"action":"send_group_forward_msg"`) || strings.Contains(sent[0], `"type":"reply"`) {
 		t.Fatalf("只发一帧不带回复段的合并转发：%v", sent)
 	}
-	logged := false
 	for _, l := range e.logSnapshot() {
-		logged = logged || strings.Contains(l, "合并转发里的引用被拒，去掉引用重发")
+		if strings.Contains(l, "合并转发里的引用被拒，去掉引用重发") {
+			t.Fatalf("SnowLuma 已在 Caps 声明不支持转发内引用，不应再撞 forward_reply_unsupported：%v", e.logSnapshot())
+		}
 	}
-	if !logged {
-		t.Fatalf("日志里要记去掉引用重发：%v", e.logSnapshot())
+	for _, line := range linkTraceLines(t, e.data) {
+		if strings.Contains(line, `"forward_reply_unsupported"`) {
+			t.Fatalf("不应产生 forward_reply_unsupported 报错事件：%s", line)
+		}
 	}
 	conv := "qq:group:" + testGroup
 	st, err := a.set.For("qq")

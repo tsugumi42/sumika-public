@@ -262,12 +262,9 @@ func (f *Fetcher) fetchFX(ctx context.Context, l Link) (Result, error) {
 	if envelope.Status == nil || envelope.Status.ID != l.ID {
 		return Result{}, failure("identity_mismatch", "fx_v2")
 	}
-	r, err := mapX(l, envelope.Status, 0, map[string]bool{})
-	if err == nil {
-		f.fillArticleTweets(ctx, &r)
-		f.fillQuoteDepth(ctx, &r)
-	}
-	return r, err
+	// 只返回主响应映射结果参与 fx_v2/vx 竞速；补全文章嵌入推文与引用深度移至 fetchX 胜出后执行，
+	// 防止完整的 fx_v2 因串行补查反输给缺少 AuthorProfile/Variants 的 vx。
+	return mapX(l, envelope.Status, 0, map[string]bool{})
 }
 
 // fillQuoteDepth 补“引用里还有引用”：fx 的 status 只带一层引用，被引的那条自己有没有再引用别人，
@@ -468,8 +465,14 @@ func mapXMedia(m xMedia) Media {
 					}
 				}
 			}
-			if v.Container == "mp4" && v.URL != nil && *v.URL != "" && v.Bitrate != nil && *v.Bitrate > best {
-				item.URL, item.Size, best = available(*v.URL), int64Field(v.Size), *v.Bitrate
+			if (v.Container == "mp4" || v.Container == "video/mp4") && v.URL != nil && *v.URL != "" {
+				br := int64(0)
+				if v.Bitrate != nil {
+					br = *v.Bitrate
+				}
+				if br > best {
+					item.URL, item.Size, best = available(*v.URL), int64Field(v.Size), br
+				}
 			}
 		}
 		item.Variants = available(variants)

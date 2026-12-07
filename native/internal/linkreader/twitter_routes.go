@@ -207,6 +207,10 @@ func (f *Fetcher) fetchX(ctx context.Context, l Link) (Result, error) {
 		}
 	}
 	if won != nil {
+		if won.route == RouteFX {
+			f.fillArticleTweets(ctx, &won.r)
+			f.fillQuoteDepth(ctx, &won.r)
+		}
 		won.r.Attempts = attempts
 		return won.r, nil
 	}

@@ -188,9 +188,9 @@ func TestBiliReplay(t *testing.T) {
 		part, duration             int
 	}{{"single", "https://www.bilibili.com/video/BV1xx411c7mD", "编造的示例视频甲", "900000000000090007", "900000000000090004", 1, 213}, {"multi", "https://www.bilibili.com/video/av900000000000090002?p=2", "编造的示例视频乙", "900000000000090008", "900000000000090005", 2, 205}} {
 		t.Run(c.name, func(t *testing.T) {
-			calls := 0
+			var calls atomic.Int32
 			f := testFetcher(t, func(req *http.Request) (*http.Response, error) {
-				calls++
+				calls.Add(1)
 				if req.URL.Path == "/x/tag/archive/tags" {
 					return response(200, `{"code":0,"data":[{"tag_name":"音乐"}]}`), nil
 				}
@@ -203,8 +203,8 @@ func TestBiliReplay(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			if r.Title.Value != c.title || r.Author.ID.Value != c.uid || r.SelectedPart.Value.CID != c.cid || r.SelectedPart.Value.Number != c.part || r.SelectedPart.Value.Duration.Value != c.duration || r.Tags.Value[0] != "音乐" || r.Stats["view"].State != "available" || r.Flags["argue_info"].State != "available" || r.Flags["ai_generated"].State != "not_returned" || r.Comments.Reason != "no_comments" || calls != 3 {
-				t.Fatalf("wrong video result: %+v calls=%d", r, calls)
+			if r.Title.Value != c.title || r.Author.ID.Value != c.uid || r.SelectedPart.Value.CID != c.cid || r.SelectedPart.Value.Number != c.part || r.SelectedPart.Value.Duration.Value != c.duration || r.Tags.Value[0] != "音乐" || r.Stats["view"].State != "available" || r.Flags["argue_info"].State != "available" || r.Flags["ai_generated"].State != "not_returned" || r.Comments.Reason != "no_comments" || calls.Load() != 3 {
+				t.Fatalf("wrong video result: %+v calls=%d", r, calls.Load())
 			}
 		})
 	}

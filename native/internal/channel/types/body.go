@@ -17,7 +17,7 @@ type MediaResource struct {
 	Width  int    `json:"width,omitempty"`
 	Height int    `json:"height,omitempty"`
 	Size   int64  `json:"size"`
-	// MD5 是静态图、动图内容的 md5（小写十六进制），出口入队时算好随计划存下：回声里图的标识要和它比（媒体发完会释放，事后算不了）
+	// MD5 是静态图、动图和视频（≤256 MiB）内容的 md5（小写十六进制），出口入队时算好随计划存下：回声里媒体标识要和它比（媒体发完会释放，事后算不了）
 	MD5      string `json:"md5,omitempty"`
 	mu       sync.RWMutex
 	data     []byte
@@ -28,6 +28,28 @@ type MediaResource struct {
 
 func MemoryMedia(id, mime string, width, height int, data []byte) *MediaResource {
 	return &MediaResource{ID: id, MIME: mime, Width: width, Height: height, Size: int64(len(data)), data: data}
+}
+
+// Share 返回共享同一份底层不可变内存字节的新只读视图（零拷贝），拥有独立的 Release 生命周期，互不干扰。
+// 仅适用于尚未释放的内存媒体（非 FileMedia）；不满足条件返回 nil。
+func (m *MediaResource) Share(id string) *MediaResource {
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.released || m.file != nil || len(m.data) == 0 {
+		return nil
+	}
+	return &MediaResource{
+		ID:     id,
+		MIME:   m.MIME,
+		Width:  m.Width,
+		Height: m.Height,
+		Size:   m.Size,
+		MD5:    m.MD5,
+		data:   m.data,
+	}
 }
 
 // FileMedia 只接已经由宿主打开的文件，不接来自正文的路径或 URL。

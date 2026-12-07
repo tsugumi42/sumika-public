@@ -208,9 +208,16 @@ func (o *Outlet) sendPart(pr *planRun, i int) outcome {
 			return o.lost(pr, i)
 		case types.ReceiptUnknown:
 			// 不重试：协议端可能已经发了，重试就是发两遍。5 分钟内她号上对得上的回声会把它认领成确认
-			if o.end(pr, i, store.PartUnknown, store.PartEnd{Err: res.errText}) {
-				o.logf("会话 %s 的计划 %s 第 %d 段结果未知（%s），不重发", pr.conv.String(), pr.id, i, res.errText)
+			// 转结果未知、计数、登记待补救放在认领锁里一起做：回声认领也拿这把锁，不会在转完、登记前插进来认领，漏划一次补救
+			o.resultMu.Lock()
+			ended := o.end(pr, i, store.PartUnknown, store.PartEnd{Err: res.errText})
+			if ended {
 				o.cfg.Selfcheck.Add(selfcheck.OutletReceiptUnknown)
+				o.noteUnknown(partID(pr.id, i), pr.origin) // 后来回声认领或来源换形式补上了，自检就不算它（outlet_rescue.go）
+			}
+			o.resultMu.Unlock()
+			if ended {
+				o.logf("会话 %s 的计划 %s 第 %d 段结果未知（%s），不重发", pr.conv.String(), pr.id, i, res.errText)
 				o.degrade(began, attempt, taskrun.OutcomeFailed, taskrun.ClassReceiptUnknown, res.errText)
 				return outUnknown
 			}
@@ -265,12 +272,29 @@ func (o *Outlet) partResultLocked(pr *planRun, i int, confirmed bool, class stri
 	if o.cfg.OnPart == nil {
 		return
 	}
+	hasMedia := i >= 0 && i < len(pr.parts) && partHasMedia(pr.parts[i])
 	if _, err := safe(func() struct{} {
-		o.cfg.OnPart(PartResult{Conv: pr.conv, Character: pr.character, Origin: pr.origin, PlanID: pr.id, Index: i, Confirmed: confirmed, Class: class})
+		o.cfg.OnPart(PartResult{Conv: pr.conv, Character: pr.character, Origin: pr.origin, PlanID: pr.id, Index: i, Confirmed: confirmed, Class: class, HasMedia: hasMedia})
 		return struct{}{}
 	}); err != nil {
 		o.logf("会话 %s 的计划 %s 第 %d 段的 OnPart%v", pr.conv.String(), pr.id, i, err)
 	}
+}
+
+func partHasMedia(p types.Part) bool {
+	for _, s := range p.Body {
+		if s.Kind != types.BodyText {
+			return true
+		}
+	}
+	for _, n := range p.Nodes {
+		for _, s := range n.Body {
+			if s.Kind != types.BodyText {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // end 把这一段从发送中转成 to；转成了返回 true。封库以后什么也不写（返回 false）
@@ -355,8 +379,8 @@ func (o *Outlet) call(pr *planRun, i int, fl *flight) (verdict, callEnd) {
 		}
 		ch <- res
 	}()
-	// 大图上传慢：兜底时限按段里的媒体字节数放宽（乘 3/2 是 base64 和 JSON 的膨胀，和适配器按帧长算的量对得上），小图不受影响
-	t := o.clock.NewTimer(o.cfg.SendTimeout + types.UploadAllowance(types.PartMediaBytes(p)*3/2))
+	// 大图/大视频上传慢：兜底时限按段里的媒体字节数放宽（图片/动图乘 3/2 计 base64 与 JSON 膨胀，独立视频按真实文件字节计），小图与转发探测不受影响
+	t := o.clock.NewTimer(o.cfg.SendTimeout + types.PartUploadAllowance(p))
 	defer t.Stop()
 	for {
 		select {

@@ -11,15 +11,15 @@ package channel
 //   - 键是（发送用的号、会话、段类型）：文字段还比文字（去掉首尾空白、统一换行），转发段不比占位或节点正文；每个回声只认一段，每段只认一次；
 //     对得上的有几段时按 echoBook.rank 挑：图 md5 强对上的、正有人等的、没人等过的、等过已放弃的依次往后，同分先发的先认；
 //   - 带图的段（规格-链接发送改版 A1）：回声的图数等于段的图数是正常认领；回声的图比段少（0 张或一部分）也认，记成吞图（MediaMissing）；
-//     回声的图比段多不认。回声里图的 file / 地址读得出 32 位十六进制标识的，必须等于段里某张图入队时算好的 md5，读得出却对不上的不认；
-//     视频按段类型认（回声的视频数要和段一样），不比内容；带表情的回声不认（我们不发表情段）；
+//     回声的图比段多不认。回声里图或视频的 file / 地址读得出 32 位十六进制标识的，必须等于段里对应媒体入队时算好的 md5，读得出却对不上的不认；
+//     视频按段类型和数量认，读得出 32 位十六进制标识时同样比对 md5（全对上且唯一时算强匹配）；带表情的回声不认（我们不发表情段）；
 //   - 能认领的段：发送中（回包还没到）、明确失败等重试、结果未知——且是在这一段第一次调 Send 以后的 5 分钟内。
 //     认领成功，重试作废，迟到的回包不再改它；已中止、已确认的段不认（已确认的回执本来就带着号，映射早写了）；
 //   - 键里有账号：同一个群里两个号各发一段同样的字，各认各的，不串（清单⑤）；
 //   - 这个平台消息号已经认识了（channel_msgs 里有）就不认领：同一个回声到第二次（同群双号各交一份、重连重推、补录和实时重叠），
 //     或者是回包已确认的那一段的回声，都不是另一段同文字的段的回声；这样的消息交给入库一站按键去重，只补"看到了"。
 //
-// 认领分强弱（EchoNote.Strong）：只有消息段、图的 md5 都对上且唯一的才是强匹配，链接插件撤回补发份只认它。
+// 认领分强弱（EchoNote.Strong）：只有消息段、图或视频的 md5 都对上且唯一的才是强匹配，链接插件撤回补发份只认它。
 //
 // 认领到的回声在窗口内记在内存里（echoBook）：链接插件靠 AwaitPart 等某一段的回声代替翻历史（规格-链接发送改版 A1），
 // 迟到的回声（有人等过、到点放弃了才来）交给按来源登记的回调。
@@ -61,14 +61,14 @@ func (o *Outlet) ClaimEcho(in types.Inbound) (bool, error) {
 	o.resultMu.Lock()
 	defer o.resultMu.Unlock()
 	sh := echoShapeOf(in.Segs)
-	if sh.emoji || sh.forwards > 1 || (sh.forwards == 1 && (len(sh.images) > 0 || sh.videos > 0)) {
+	if sh.emoji || sh.forwards > 1 || (sh.forwards == 1 && (len(sh.images) > 0 || len(sh.videos) > 0)) {
 		return false, nil
 	}
 	kind := types.PartMessage
 	if sh.forwards == 1 {
 		kind = types.PartForward
 	}
-	if (kind == types.PartMessage && sh.text == "" && len(sh.images) == 0 && sh.videos == 0) || !store.HasPlatformID(in.PlatformID) {
+	if (kind == types.PartMessage && sh.text == "" && len(sh.images) == 0 && len(sh.videos) == 0) || !store.HasPlatformID(in.PlatformID) {
 		return false, nil // 回声什么都没有，或没有号，认领不了
 	}
 	db, err := o.cfg.Stores.For(in.Conv.Channel)
@@ -126,6 +126,7 @@ func (o *Outlet) ClaimEcho(in types.Inbound) (bool, error) {
 	}
 	o.partResultLocked(&planRun{id: planID, character: plan.CharacterID, conv: in.Conv}, idx, true, "")
 	o.wakeFlight(partID(planID, idx)) // 还在等回包、等重试的 goroutine 醒来，看到已经确认
+	o.rescue(partID(planID, idx), "") // 结果未知以后回声才到：它发出去了，自检不算它（没按结果未知计过数的什么也不做）
 	note := EchoNote{PlatformID: in.PlatformID, Account: in.From.ID, MediaMissing: gone[partID(planID, idx)], Strong: strongClaim(kind, partID(planID, idx), gone, strongs)}
 	if idx >= 0 && idx < len(plan.Parts) && plan.Parts[idx].SentAt > 0 {
 		note.LatencyMS = max(0, o.nowMS()-plan.Parts[idx].SentAt)
@@ -140,7 +141,7 @@ func (o *Outlet) ClaimEcho(in types.Inbound) (bool, error) {
 type echoShape struct {
 	text     string      // 规范化后的文字
 	images   []types.Seg // 图片段（动图回来也是图片段）
-	videos   int
+	videos   []types.Seg // 视频段（读得出 32 位十六进制标识时也比对 md5）
 	forwards int
 	emoji    bool
 }
@@ -152,7 +153,7 @@ func echoShapeOf(segs []types.Seg) echoShape {
 		case types.SegImage:
 			sh.images = append(sh.images, s)
 		case types.SegVideo:
-			sh.videos++
+			sh.videos = append(sh.videos, s)
 		case types.SegEmoji:
 			sh.emoji = true
 		case types.SegForward:
@@ -163,37 +164,58 @@ func echoShapeOf(segs []types.Seg) echoShape {
 	return sh
 }
 
-// matches 比一个消息段（库里存的正文）和这个回声：文字一样、视频数一样、回声的图不比段多、读得出的图标识都对得上段里的 md5。
-// gone 为真是段有图而回声的图少了（吞图）；strong 为真是回声里有图、每张都读得出标识且对上了段里的 md5
+// matches 比一个消息段（库里存的正文）和这个回声：文字一样、视频数一样、回声的图不比段多、读得出的图/视频标识都对得上段里的 md5。
+// gone 为真是段有图而回声的图少了（吞图）；strong 为真是回声里的图/视频每项都读得出标识且对上了段里的 md5
 func (sh echoShape) matches(body []types.BodySegment) (ok, gone, strong bool) {
-	var digests []string
-	images, videos, unknown := 0, 0, false
+	var imgDigests, vidDigests []string
+	images, videos, imgUnknown, vidUnknown := 0, 0, false, false
 	for _, s := range body {
 		switch s.Kind {
 		case types.BodyImage, types.BodyGIF:
 			images++
 			if s.Media != nil && s.Media.MD5 != "" {
-				digests = append(digests, s.Media.MD5)
+				imgDigests = append(imgDigests, s.Media.MD5)
 			} else {
-				unknown = true
+				imgUnknown = true
 			}
 		case types.BodyVideo:
 			videos++
+			if s.Media != nil && s.Media.MD5 != "" {
+				vidDigests = append(vidDigests, s.Media.MD5)
+			} else {
+				vidUnknown = true
+			}
 		}
 	}
-	if claimText(types.BodyTextOf(body)) != sh.text || videos != sh.videos || len(sh.images) > images {
+	if claimText(types.BodyTextOf(body)) != sh.text || videos != len(sh.videos) || len(sh.images) > images {
 		return false, false, false
 	}
 	if images == 0 && videos == 0 && sh.text == "" {
 		return false, false, false
 	}
-	if !unknown {
+	imgStrong, vidStrong := false, false
+	if images > 0 && !imgUnknown {
 		// 段里每张图都有入队时算的 md5：回声里读得出标识的图必须是其中之一（旧计划没存 md5 的只凭形状）
-		ok, s := MatchImageIDs(sh.images, digests)
+		ok, s := MatchImageIDs(sh.images, imgDigests)
 		if !ok {
 			return false, false, false
 		}
-		strong = s && len(sh.images) > 0
+		imgStrong = s && len(sh.images) > 0
+	}
+	if videos > 0 && !vidUnknown {
+		ok, s := MatchImageIDs(sh.videos, vidDigests)
+		if !ok {
+			return false, false, false
+		}
+		vidStrong = s && len(sh.videos) > 0
+	}
+	switch {
+	case images > 0 && videos > 0:
+		strong = imgStrong && vidStrong
+	case images > 0:
+		strong = imgStrong
+	case videos > 0:
+		strong = vidStrong
 	}
 	return true, len(sh.images) < images, strong
 }
@@ -240,11 +262,17 @@ func PlainTextNoMedia(segs []types.Seg) string {
 	return b.String()
 }
 
-// digestImages 给要发的段里的静态图、动图算 md5，存在资源上（随计划写进库）；视频不算（没有可比的标识，文件也可能很大）
+// digestImages 给要发的段里的静态图、动图和视频流式算 md5，存在资源上（随计划写进库）：
+// 回声里图/视频的文件名或地址读得出 32 位十六进制标识时可做强匹配和去重撤回。
+const videoDigestMaxBytes int64 = 256 << 20
+
 func digestImages(parts []types.Part) {
 	one := func(body []types.BodySegment) {
 		for _, s := range body {
-			if (s.Kind != types.BodyImage && s.Kind != types.BodyGIF) || s.Media == nil || s.Media.MD5 != "" {
+			if (s.Kind != types.BodyImage && s.Kind != types.BodyGIF && s.Kind != types.BodyVideo) || s.Media == nil || s.Media.MD5 != "" {
+				continue
+			}
+			if s.Kind == types.BodyVideo && s.Media.Size > videoDigestMaxBytes {
 				continue
 			}
 			h := md5.New()
@@ -274,6 +302,9 @@ type EchoNote struct {
 	// 只有强匹配的认领才能触发链接插件撤回补发的那份（规格-链接发送改版 B15，复核问题 1）：转发段不比内容、读不出图标识的只比形状，
 	// 同会话同发送号的别的回声（主人手动转发、别的链接的转发）可能被认到这一段上，据此撤回会把群里的内容撤光
 	Strong bool
+	// FromReply 说这不是回声，是发送的回包超时以后才到的确认（Outlet.LateReceipt）：证明这一段发出去了，
+	// 但不知道图在不在（MediaMissing 恒为假只是没看）、也不是强匹配；随后真正的回声还会再认领一次
+	FromReply bool
 }
 
 // strongClaim 算认领到的这一段（id）的认领是不是强匹配：见 EchoNote.Strong。strongs 是每个对得上的消息段候选的“图 md5 强对上”

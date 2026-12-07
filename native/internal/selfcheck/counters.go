@@ -30,6 +30,8 @@ const (
 	IntakeStored
 	// 出口：等回声等不到，按"结果未知"收场
 	OutletReceiptUnknown
+	// 出口：上面计过数的段后来补救上了（原段回声晚到被认领，或来源换形式重发确认了）；每段最多一次。S3 数两者之差
+	OutletReceiptRescued
 	// 适配器：协议端连接断开事件（一次断线里的多次退避只算一次）
 	Reconnects
 	numCounters
@@ -39,7 +41,7 @@ var counterNames = [numCounters]string{
 	FrameReceived: "received", FrameDecodeFailed: "decodeFailed", FrameNonMessage: "nonMessage", FrameToIntake: "toIntake", FrameSinkDropped: "sinkDropped",
 	IntakeSubmitted: "submitted", IntakeLive: "live", IntakeRejected: "rejected", IntakeClosed: "closedDropped", IntakeCancelled: "cancelled",
 	IntakeAdmitDropped: "admitDropped", IntakePanicked: "panicked", IntakeStoreFailed: "storeFailed", IntakeDuplicate: "duplicate", IntakeStored: "stored",
-	OutletReceiptUnknown: "receiptUnknown", Reconnects: "reconnects",
+	OutletReceiptUnknown: "receiptUnknown", OutletReceiptRescued: "receiptRescued", Reconnects: "reconnects",
 }
 
 // Name 是计数项写进 JSON 的键

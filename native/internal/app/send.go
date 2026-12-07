@@ -177,10 +177,10 @@ func (a *App) onQQResume(ch string) {
 func (a *App) onQQPart(p channel.PartResult) {
 	a.sendResultMu.Lock()
 	defer a.sendResultMu.Unlock()
-	if !p.Confirmed && p.Origin == linkOrigin && p.Class == taskrun.ClassRejected {
-		// 链接展开按形式一级级试图（直接发、合并转发、转 180°），每一级被拒都是内容的事，不是通道坏了；
-		// 不数进通道门的连续失败（否则一张图三级都被拒就暂停整个 QQ，文字版也发不出去），也不弹“发不出去”的提醒。
-		// 整个阶梯都不成时，链接插件自己写文字版并上报（ADR-333）；核实没进群的也归这一类
+	if !p.Confirmed && p.Origin == linkOrigin && p.HasMedia {
+		// 链接展开的媒体段（图片、动图、视频、含媒体的合并转发）发送失败属于媒体内容或上传异常，不是整个 QQ 通道故障；
+		// 不数进全局通道门的连续失败（避免媒体阶梯或非标准媒体报错把整个 QQ 渠道熔断暂停，连文字版和正常对话都发不出去），也不弹渠道提醒。
+		// 纯文字段（HasMedia == false，含文字版退路、纯文字推文、纯文字转发）失败必须继续计入通道门保底，守住风控熔断红线。
 		return
 	}
 	a.gate.PartEnded(p.Conv.Channel, p.Confirmed, !p.Confirmed)

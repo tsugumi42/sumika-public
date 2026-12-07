@@ -3,6 +3,7 @@ package linkreader
 import (
 	"context"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 )
@@ -164,15 +165,19 @@ func TestBiliVisitorExplicitCookieWins(t *testing.T) {
 func TestVideoFetchWithVisitorCookieFitsDefaultBudget(t *testing.T) {
 	visitorOn(t)
 	now := time.Now()
+	var mu sync.Mutex
 	cookies := map[string][]string{}
 	spi := 0
 	f, err := NewFetcher(FetchOptions{Rate: RateOptions{Now: func() time.Time { return now }}, Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		mu.Lock()
 		if req.URL.Path != "/x/frontend/finger/spi" {
 			cookies[req.URL.Path] = append(cookies[req.URL.Path], req.Header.Get("Cookie"))
+		} else {
+			spi++
 		}
+		mu.Unlock()
 		switch req.URL.Path {
 		case "/x/frontend/finger/spi":
-			spi++
 			return response(200, spiOK), nil
 		case "/x/web-interface/view":
 			return response(200, fixture(t, "bili-single")), nil

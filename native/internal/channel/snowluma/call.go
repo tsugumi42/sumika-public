@@ -80,6 +80,7 @@ func (a *Adapter) detach(l *live) {
 	a.mu.Lock()
 	if a.live == l {
 		a.live = nil
+		a.canceled = nil
 		for echo, ch := range a.pend {
 			delete(a.pend, echo)
 			select {
@@ -100,11 +101,32 @@ func (a *Adapter) call(ctx context.Context, l *live, action string, params any) 
 	if a.cfg.CallTimeout > 0 {
 		limit = a.cfg.CallTimeout
 	}
-	return a.callFor(ctx, l, action, params, limit)
+	return a.callFor(ctx, l, action, params, limit, nil)
+}
+
+// sendCall 同 call，给发送一段用：写出以后等回包超时的，记下段号和段类型，回包晚到时还认得出（late.go）；
+// 对 file:// 传输的媒体按真实文件字节 uploadBytes 算 UploadAllowance，独立视频消息覆盖 SnowLuma 15 秒包超时下限并封顶在 MaxVideoCallTimeout。
+func (a *Adapter) sendCall(ctx context.Context, partID, kind, action string, params any, uploadBytes int64, standaloneVideo bool) (frame []byte, wrote bool, err error) {
+	limit := callTimeout
+	if a.cfg.CallTimeout > 0 {
+		limit = a.cfg.CallTimeout
+	} else if standaloneVideo && limit < types.VideoCallFloor {
+		limit = types.VideoCallFloor
+	}
+	var capLimit time.Duration
+	if standaloneVideo && a.cfg.CallTimeout == 0 {
+		capLimit = types.MaxVideoCallTimeout
+	}
+	return a.callForWithUpload(ctx, nil, action, params, limit, uploadBytes, capLimit, &lateCall{partID: partID, kind: kind, start: a.now()})
 }
 
 // callFor 同 call，只是超时可以换：发送一律用 callTimeout，查询（query.go）一次动作在协议端可能有好几次往返，单独给更长的时限，不去改发送的。
-func (a *Adapter) callFor(ctx context.Context, l *live, action string, params any, limit time.Duration) (frame []byte, wrote bool, err error) {
+// late 非空（发送一段）时，写出以后等回包超时的那次调用记进迟到表，回包晚到还认得出（late.go）
+func (a *Adapter) callFor(ctx context.Context, l *live, action string, params any, limit time.Duration, late *lateCall) (frame []byte, wrote bool, err error) {
+	return a.callForWithUpload(ctx, l, action, params, limit, 0, 0, late)
+}
+
+func (a *Adapter) callForWithUpload(ctx context.Context, l *live, action string, params any, limit time.Duration, uploadBytes int64, capLimit time.Duration, late *lateCall) (frame []byte, wrote bool, err error) {
 	// 计时器可以换一次：取得许可和编好帧之前按 limit 计，知道帧有多大以后换成 limit 加放宽量（大图上传慢，types.UploadAllowance），
 	// 从写入开始重新计。换的时候同步造好新的、停掉旧的，goroutine 看到被换了就接着等新的
 	var tmu sync.Mutex
@@ -195,15 +217,21 @@ func (a *Adapter) callFor(ctx context.Context, l *live, action string, params an
 		return nil, false, errNotConnected
 	default:
 	}
-	if extra := types.UploadAllowance(int64(len(body))); extra > 0 {
-		// 大帧（十几 MB 的图）写到协议端、等它传到 QQ 要比 10 秒久：写入不能被 10 秒的计时器掐断（coder/websocket 写入被取消会关掉整条连接）
-		extend(limit + extra)
+	if extra := types.UploadAllowance(int64(len(body)) + uploadBytes); extra > 0 {
+		// 大帧（十几 MB 的图）或 file:// 大视频写到协议端、等它传到 QQ 要比 10 秒久：写入不能被 10 秒的计时器掐断（coder/websocket 写入被取消会关掉整条连接）
+		target := limit + extra
+		if capLimit > 0 && target > capLimit {
+			target = capLimit
+		}
+		if target > limit {
+			extend(target)
+		}
 	}
 	if err := l.c.Write(ctx, body); err != nil {
 		if ctx.Err() != nil {
 			err = context.Cause(ctx)
 		}
-		return a.complete(echo, ch, true, err)
+		return a.complete(echo, ch, true, err, nil)
 	}
 	select {
 	case res := <-ch:
@@ -212,14 +240,15 @@ func (a *Adapter) callFor(ctx context.Context, l *live, action string, params an
 		}
 		return res.frame, true, nil
 	case <-ctx.Done():
-		return a.complete(echo, ch, true, context.Cause(ctx))
+		return a.complete(echo, ch, true, context.Cause(ctx), late)
 	case <-l.dead:
-		return a.complete(echo, ch, true, errConnLost)
+		return a.complete(echo, ch, true, errConnLost, nil)
 	}
 }
 
 // complete 和 takeReply 共用完成点：退出先删等待项，已匹配的回包则已经投递，优先认它。
-func (a *Adapter) complete(echo string, ch chan callResult, wrote bool, fallback error) ([]byte, bool, error) {
+// late 非空、而且是等回包超时（不是取消、断线）的：同一把锁里把 echo 移进迟到表，回包这时才到也不会落在两者之间被丢掉
+func (a *Adapter) complete(echo string, ch chan callResult, wrote bool, fallback error, late *lateCall) ([]byte, bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	delete(a.pend, echo)
@@ -230,6 +259,14 @@ func (a *Adapter) complete(echo string, ch chan callResult, wrote bool, fallback
 		}
 		return res.frame, wrote, nil
 	default:
+		if late != nil && wrote {
+			switch {
+			case errors.Is(fallback, errCallTimeout):
+				a.keepLateLocked(echo, *late, a.now())
+			case errors.Is(fallback, context.Canceled):
+				a.keepCanceledLocked(echo, a.now())
+			}
+		}
 		return nil, wrote, fallback
 	}
 }
@@ -258,7 +295,20 @@ func (a *Adapter) takeReply(frame []byte) bool {
 	a.mu.Lock()
 	ch := a.pend[echo]
 	if ch == nil {
+		now := a.now()
+		lc, late := a.takeLateLocked(echo, now)
+		canceled := !late && a.takeCanceledLocked(echo, now)
+		hook := a.lateHook
 		a.mu.Unlock()
+		if late {
+			// 等回包超时、已经交了结果未知的那次发送，回包这才到（late.go）
+			a.lateReply(lc, frame, hook)
+			return true
+		}
+		if canceled && isOKReply(frame) {
+			// 调用方提前取消了等待（如回声先到），随后到达的正常 OK 回包静默忽略，不再刷 WARN。
+			return true
+		}
 		// 不含令牌、不含原文：对不上的回包整帧不进日志，也不交接收端翻译。
 		a.warnf("对不上的 action 回包丢掉了")
 		return true
@@ -296,14 +346,15 @@ func (a *Adapter) Send(ctx context.Context, account string, p types.Part) (types
 	var action, reason string
 	var params any
 	var ok bool
+	imageBase64 := a.Caps().Media(p.Conv.Scene).ImageBase64
 	switch p.Kind {
 	case types.PartMessage:
-		action, params, reason, ok = messageAction(p, a.Caps().Media(p.Conv.Scene).ImageBase64)
+		action, params, reason, ok = messageAction(p, imageBase64)
 	case types.PartForward:
 		a.mu.Lock()
 		self := a.loginName
 		a.mu.Unlock()
-		action, params, reason, ok = forwardAction(p, a.cfg.Account, self, a.Caps().Media(p.Conv.Scene).ImageBase64)
+		action, params, reason, ok = forwardAction(p, a.cfg.Account, self, imageBase64)
 	case types.PartReact:
 		action, params, reason, ok = reactAction(p)
 	}
@@ -313,7 +364,8 @@ func (a *Adapter) Send(ctx context.Context, account string, p types.Part) (types
 	if reason, ok := a.accountOK(account); !ok {
 		return unknownReceipt(p.ID, reason, a.now()), nil
 	}
-	frame, wrote, err := a.call(ctx, nil, action, params)
+	uploadBytes, standaloneVideo := types.PartFileMediaBytes(p, imageBase64)
+	frame, wrote, err := a.sendCall(ctx, p.ID, p.Kind, action, params, uploadBytes, standaloneVideo)
 	return a.finish(p.ID, p.Kind, frame, wrote, err), nil
 }
 
@@ -443,7 +495,7 @@ func encodeBody(body []types.BodySegment, imageBase64 bool) ([]any, error) {
 			continue
 		}
 		kind, file := "image", ""
-		if s.Kind == types.BodyVideo || !imageBase64 {
+		if s.Kind == types.BodyVideo || !imageBase64 || s.Media.FileAvailable() {
 			name, err := s.Media.FileName()
 			if err != nil {
 				return nil, err
@@ -590,14 +642,24 @@ func classifyReply(partID, kind string, frame []byte, at time.Time) types.Receip
 	return confirmedReceipt(partID, id, at)
 }
 
-// capabilityWords 是 SnowLuma 说“这个场合发不了这种段”时的报错文字（源码里的 UNSENDABLE_TYPE 一类）。
+// capabilityWords 是 SnowLuma 说“这个场合发不了这种段”时的报错文字（源码里的 UNSENDABLE_TYPE 一类，含 video 单段约束、私聊不支持回应、转发文件不支持等）。
+// 注意不匹配裸的 "not supported"，免得把单图格式报错（如 "image format not supported by decoder"）误判成整个场合能力缺失。
 // 其余 failed（内容审核、单张太大、链接过期……）协议端没给可分辨的文字，一律当作“这一条被拒”，分辨不了不往能力缺失上猜。
-var capabilityWords = []string{"cannot be sent", "unsendable", "only accepts text", "is not supported in", "only valid inside", "no executable send semantics", "不支持"}
+var capabilityWords = []string{
+	"cannot be sent", "can only be sent", "unsendable", "only accepts text",
+	"is not supported in", "segment is not supported", "are not supported on",
+	"only valid inside", "no executable send semantics",
+	"must be the only segment", "may appear only once", "不支持",
+}
 
 // unconfirmedWords 是 SnowLuma 说“请求发出去了，但没拿到送达回执”时的报错文字：群消息 result=0 却没有 sequence
 // （“group message delivery was not confirmed: QQ returned no message receipt; check the conversation before retrying”）、
-// 以及等不到协议端回包（“send ... failed: no response”）。这两种消息可能已经到了，按结果未知办。
-var unconfirmedWords = []string{"delivery was not confirmed", "not confirmed", "no message receipt", "before retrying", "failed: no response", "timed out", "timeout"}
+// 以及等不到协议端回包（“send ... failed: no response” / “send reply ... timed out after 15000 ms”）。这两种消息可能已经到了，按结果未知办。
+var unconfirmedWords = []string{
+	"delivery was not confirmed", "delivery unconfirmed", "not confirmed",
+	"no message receipt", "no delivery result", "before retrying",
+	"failed: no response", "timed out", "timeout",
+}
 
 // unconfirmedReply 说一个 failed 回包其实是“结果不明”：先于能力缺失、拒绝判断。
 func unconfirmedReply(o object) bool {
@@ -612,7 +674,11 @@ func unconfirmedReply(o object) bool {
 
 // rejectionWords 是协议端说“这份内容被拒了”的措辞（审核、风控、格式、体积一类）。failed 回包里没有这些词，也没有能力缺失的词，
 // 就不是可确认的内容拒绝（可能是 NT 忙、限流、临时 send failed）：不带“协议端拒绝”前缀，出口照旧重试，链接插件不换形式、不记按图的被拒结论。
-var rejectionWords = []string{"reject", "block", "risk", "censor", "audit", "illegal", "forbidden", "sensitive", "violat", "too large", "too big", "size limit", "exceed", "invalid image", "image format", "decode", "审核", "拒绝", "违规", "风控", "敏感", "过大", "不支持"}
+var rejectionWords = []string{
+	"reject", "block", "risk", "censor", "audit", "illegal", "forbidden", "sensitive", "violat",
+	"too large", "too big", "size limit", "exceed", "invalid image", "invalid video", "invalid media",
+	"image format", "decode", "审核", "拒绝", "违规", "风控", "敏感", "过大", "不支持",
+}
 
 // transientErr 是 failed 回包里没有可识别的拒绝措辞时的原因：和“协议端拒绝”区分开，让出口照旧重试
 const transientErr = "协议端报发送失败"

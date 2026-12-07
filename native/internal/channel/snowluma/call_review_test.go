@@ -150,7 +150,7 @@ func TestMatchedReplyDeliveryExcludesCancellation(t *testing.T) {
 		runtime.Gosched()
 	}
 	exited := make(chan struct{})
-	go func() { a.complete("s1", ch, true, context.Canceled); close(exited) }()
+	go func() { a.complete("s1", ch, true, context.Canceled, nil); close(exited) }()
 	select {
 	case <-exited:
 		t.Error("回包匹配后、投递前，取消提前完成")

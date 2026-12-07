@@ -3,6 +3,7 @@ package linkreader
 import (
 	"context"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 )
@@ -14,12 +15,16 @@ const riskVideo = "https://www.bilibili.com/video/BV1xx411c7mD"
 // riskFetcher 返回一个可以切换风控的 B 站假服务器，时间由 now 指针控制。
 func riskFetcher(t *testing.T, now *time.Time, risk *bool, calls *int) *Fetcher {
 	t.Helper()
+	var mu sync.Mutex
 	f, err := NewFetcher(FetchOptions{
 		Rate: RateOptions{Now: func() time.Time { return *now }},
 		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			mu.Lock()
 			*calls++
+			isRisk := *risk
+			mu.Unlock()
 			if r.URL.Path == "/x/web-interface/view" {
-				if *risk {
+				if isRisk {
 					return response(200, `{"code":-352,"message":"风控校验失败"}`), nil
 				}
 				return response(200, fixture(t, "bili-single")), nil

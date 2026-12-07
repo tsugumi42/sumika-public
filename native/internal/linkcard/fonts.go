@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 
 	"golang.org/x/image/font/sfnt"
@@ -62,8 +63,44 @@ type fontSet struct {
 // measurer 是量字用的：字族和表情图跟画的时候同一套
 func (fs *fontSet) measurer() measurer { return measurer{family: fs.family, emoji: fs.emoji} }
 
+type fontCacheKey struct {
+	family  string
+	path    string
+	size    int64
+	modNano int64
+}
+
+// 进程级只读字体缓存：48 MB 文渊圆体与 Maple 字表和 mygo 注册在同进程内全局共享，
+// 避免多 Renderer 或后台预热重复读盘与堆内存暴涨；每个 fontFace 各自持有独立 sfnt.Buffer 保证并发安全。
+var (
+	sharedFontMu sync.Mutex
+	sharedFonts  = map[fontCacheKey]*sfnt.Font{}
+)
+
 // loadFace 读一个字体文件，注册成 family，并解析字表；sibling 是同族的其他字重文件（Maple 的粗体），找得到就一起注册
-func loadFace(path, family string, register func([]byte, string) error, siblings ...string) (*fontFace, error) {
+func loadFace(path, family string, register func([]byte, string) error, useCache bool, siblings ...string) (*fontFace, error) {
+	if useCache {
+		st, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		key := fontCacheKey{family: family, path: filepath.Clean(path), size: st.Size(), modNano: st.ModTime().UnixNano()}
+		sharedFontMu.Lock()
+		defer sharedFontMu.Unlock()
+		if cached, ok := sharedFonts[key]; ok {
+			return &fontFace{path: path, font: cached}, nil
+		}
+		face, err := loadFaceUncached(path, family, register, siblings...)
+		if err != nil {
+			return nil, err
+		}
+		sharedFonts[key] = face.font
+		return face, nil
+	}
+	return loadFaceUncached(path, family, register, siblings...)
+}
+
+func loadFaceUncached(path, family string, register func([]byte, string) error, siblings ...string) (*fontFace, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -102,10 +139,14 @@ func fallbackCandidates(o Options) []string {
 }
 
 func loadFonts(o Options, register func([]byte, string) error, themeFont string) *fontSet {
+	return loadFontsWithCache(o, register, false, themeFont)
+}
+
+func loadFontsWithCache(o Options, register func([]byte, string) error, useCache bool, themeFont string) *fontSet {
 	fs := &fontSet{}
 	var tried []string
 	for _, p := range primaryCandidates(o) {
-		face, err := loadFace(p, familyPrimary, register)
+		face, err := loadFace(p, familyPrimary, register, useCache)
 		if err == nil {
 			fs.primary = face
 			break
@@ -118,7 +159,7 @@ func loadFonts(o Options, register func([]byte, string) error, themeFont string)
 	tried = tried[:0]
 	for _, p := range fallbackCandidates(o) {
 		bold := strings.Replace(p, "-Regular.", "-Bold.", 1) // 同目录的粗体
-		face, err := loadFace(p, familyFallback, register, bold)
+		face, err := loadFace(p, familyFallback, register, useCache, bold)
 		if err == nil {
 			fs.fallback = face
 			break

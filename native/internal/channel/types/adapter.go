@@ -117,23 +117,24 @@ func (r Receipt) Validate() error {
 
 // Caps 是适配器启动时声明一次的能力，之后不变。引用和转发分别声明群、私聊；回应仅有群能力。
 type Caps struct {
-	History        bool // 能按会话查询历史页；私聊是否能向前翻由协议端实际能力决定
-	MediaGroup     MediaCaps
-	MediaPrivate   MediaCaps
-	Poke           bool // 能戳人：戳回去
-	Echo           bool // 自己发的消息会被协议端报回来（SnowLuma 的 reportSelfMessage）；否则只能靠补录发现
-	MaxText        int  // 一段文字最多多少字（rune），拆条用；0 表示不限
-	QuoteGroup     bool
-	QuotePrivate   bool
-	ForwardGroup   bool
-	ForwardPrivate bool
-	ReactGroup     bool
+	History           bool // 能按会话查询历史页；私聊是否能向前翻由协议端实际能力决定
+	MediaGroup        MediaCaps
+	MediaPrivate      MediaCaps
+	Poke              bool // 能戳人：戳回去
+	Echo              bool // 自己发的消息会被协议端报回来（SnowLuma 的 reportSelfMessage）；否则只能靠补录发现
+	MaxText           int  // 一段文字最多多少字（rune），拆条用；0 表示不限
+	QuoteGroup        bool
+	QuotePrivate      bool
+	ForwardGroup      bool
+	ForwardPrivate    bool
+	ForwardQuoteReply bool // 合并转发节点里是否支持用 reply 指向同转发内另一节点（SnowLuma 不支持，声明 false）
+	ReactGroup        bool
 }
 
 // MediaCaps 分开声明普通消息和转发内的媒体能力。
 type MediaCaps struct {
-	Image, ImageBase64, Video, GIF         bool
-	ForwardImage, ForwardVideo, ForwardGIF bool
+	Image, ImageBase64, ImageFile, Video, GIF bool
+	ForwardImage, ForwardVideo, ForwardGIF    bool
 }
 
 func (c Caps) Media(scene string) MediaCaps {
@@ -223,6 +224,20 @@ type Adapter interface {
 	Send(ctx context.Context, account string, p Part) (Receipt, error)
 	// Poke 在 c 里戳 target。只有 Caps.Poke 为真才会被调用，否则返回 ErrUnsupported；规矩同 Send
 	Poke(ctx context.Context, account string, c Conversation, target string) (Receipt, error)
+}
+
+// LateReceipt 是一段发送在适配器放弃等回包（写出以后没有回包，回执已按结果未知交出去）之后才到的回包，
+// 按正常回包同样分类（确认、明确失败、仍不能确认）；After 是从这次调用开始到回包到达的时长。
+// 2026-11-30～12-04 日志：12 次“对不上的 action 回包”几乎都紧跟在“写出以后没有回包”后面 3～4 秒，是带图的发送上传慢、回包晚到。
+type LateReceipt struct {
+	Receipt Receipt
+	After   time.Duration
+}
+
+// LateReceiptSource 是适配器的可选能力：登记迟到回包的回调（再登记一次换掉旧的，nil 撤掉）。
+// 回调在适配器的收帧协程里调，要快、不能再发东西。不属于 Adapter
+type LateReceiptSource interface {
+	OnLateReceipt(fn func(LateReceipt))
 }
 
 // MessageReader 是适配器的可选能力：按平台消息号向协议端取回已经收过的一条消息，翻成统一的 Inbound。

@@ -117,7 +117,7 @@ func TestRotate180TurnsWholeCard(t *testing.T) {
 	}
 }
 
-// JPEG 保持 JPEG；动图、WebP、坏数据不转，返回错误（调用方据此跳过这一形式并写明原因）
+// JPEG 保持 JPEG；动图、坏数据不转，返回错误（调用方据此跳过这一形式并写明原因）；WebP 支持见 p0_rotate_video_test.go
 func TestRotate180FormatsAndFailures(t *testing.T) {
 	img := image.NewNRGBA(image.Rect(0, 0, 4, 2))
 	img.Set(0, 0, color.NRGBA{R: 255, A: 255})

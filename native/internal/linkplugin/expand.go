@@ -37,6 +37,8 @@ type ExpandOptions struct {
 	// Outcomes 读一个计划里每段的终态（宿主用出口的 Plan 读）；Block 记下这一段的媒体组合在这个场合明确失败过（ADR-310）
 	Outcomes func(types.Conversation, string) ([]PartOutcome, error)
 	Block    func(types.Conversation, types.Part, string)
+	// Caps 返回这个会话当前生效的渠道能力（已叠加宿主 mediaBlocks）；nil 时沿用旧测试默认行为。
+	Caps func(types.Conversation) types.Caps
 	// After 取这个会话里 anchor（源消息的平台消息号）之后的消息，核实“没拿到回执”的那一条有没有进群；nil 或 Account 为空就不核实（ADR-333）
 	After         func(ctx context.Context, conv types.Conversation, anchor string) (types.AfterPage, error)
 	Account       string        // 发送用的号：核实时认“自己发的”
@@ -59,13 +61,20 @@ type ExpandOptions struct {
 }
 type ActiveJob struct{ JobID, Conversation, Version, Stage string }
 type expansionRun struct {
-	source  channel.Stored
-	state   ActiveJob
-	ctx     context.Context
-	cancel  context.CancelFunc
-	plans   []string
-	mu      sync.Mutex
-	reacted string // 已经确认贴上的开始表情；完成时要先撤掉它
+	source    channel.Stored
+	state     ActiveJob
+	ctx       context.Context
+	cancel    context.CancelFunc
+	plans     []string
+	mu        sync.Mutex
+	reacted   string        // 已经确认贴上的开始表情；完成时要先撤掉它（写于 startDone 关闭前，读于 startDone 关闭后）
+	startDone chan struct{} // 并发 start(j) 完成后关闭；nil 表示未并发启动
+}
+
+func waitStart(run *expansionRun) {
+	if run != nil && run.startDone != nil {
+		<-run.startDone
+	}
 }
 
 func (p *Plugin) snapshot() Snapshot { return p.opt.Settings() }
@@ -206,8 +215,11 @@ func (p *Plugin) start(j job) {
 }
 
 // conclude 在这条消息的链接都处理完后收尾（只在群里）：撤掉开始表情，换上完成或失败表情。
+// 必须先等待 start() 完成再读 run.reacted（零数据竞争）；有撤有贴时合并为单次 2-part 计划，
+// 撤表情失败导致第 2 段被出口中止时单独补贴结果表情，保持“撤不掉也照样换结果表情”的语义。
 // delivered 为真表示至少一个链接的内容发出去了；failed 为真表示有链接没成。表情失败只记日志，不影响内容。
 func (p *Plugin) conclude(run *expansionRun, e config.LinkExpand, delivered, failed bool) {
+	waitStart(run)
 	s := run.source
 	if s.Inbound.Conv.Scene != types.SceneGroup {
 		return
@@ -217,11 +229,9 @@ func (p *Plugin) conclude(run *expansionRun, e config.LinkExpand, delivered, fai
 		p.opt.Logf("展开已取消（%s），不撤开始表情", reason(err))
 		return
 	}
+	var parts []types.Part
 	if run.reacted != "" {
-		unset := types.Part{Kind: types.PartReact, Ref: s.Inbound.PlatformID, EmojiID: run.reacted, Unset: true}
-		if _, err := p.send(run, []types.Part{unset}, nil); err != nil {
-			p.opt.Logf("撤开始表情未入队（%s），照样换上结果表情", reason(err))
-		}
+		parts = append(parts, types.Part{Kind: types.PartReact, Ref: s.Inbound.PlatformID, EmojiID: run.reacted, Unset: true})
 	}
 	final := ""
 	switch {
@@ -230,25 +240,70 @@ func (p *Plugin) conclude(run *expansionRun, e config.LinkExpand, delivered, fai
 	case failed:
 		final = e.FailEmoji
 	}
-	if final == "" {
+	if final != "" {
+		parts = append(parts, types.Part{Kind: types.PartReact, Ref: s.Inbound.PlatformID, EmojiID: final})
+	}
+	if len(parts) == 0 {
 		return
 	}
-	if _, err := p.send(run, []types.Part{{Kind: types.PartReact, Ref: s.Inbound.PlatformID, EmojiID: final}}, nil); err != nil {
-		p.warnf("结果表情未入队（%s）", reason(err))
+	planID, err := p.send(run, parts, nil)
+	if err != nil {
+		if len(parts) == 2 {
+			p.warnf("收尾表情未入队（%s）", reason(err))
+		} else if parts[0].Unset {
+			p.opt.Logf("撤开始表情未入队（%s）", reason(err))
+		} else {
+			p.warnf("结果表情未入队（%s）", reason(err))
+		}
+		return
+	}
+	if len(parts) == 2 && run.ctx.Err() == nil {
+		if outs, oe := p.opt.Expand.Outcomes(s.Inbound.Conv, planID); oe == nil && len(outs) >= 2 && outs[0].State == OutcomeFailed && outs[1].State == OutcomeAborted {
+			p.opt.Logf("撤开始表情未成功，照样换上结果表情")
+			if _, err := p.send(run, []types.Part{parts[1]}, nil); err != nil {
+				p.warnf("结果表情未入队（%s）", reason(err))
+			}
+		}
 	}
 }
 func (p *Plugin) run(j job) {
 	f := &linkFlow{p: p, j: j}
 	if j.run != nil {
-		defer func() { p.mu.Lock(); delete(p.active, j.run.state.JobID); p.mu.Unlock(); j.run.cancel() }()
-		p.start(j)
-		// 收尾统一在这里（后注册先跑，在撤任务之前）：中途从哪里 return（关闭、许可撤了、记关联失败）都撤开始表情、换结果表情。
-		// 以前几处提前 return 跳过了收尾，开始表情一直挂着
+		// 并发启动 start（贴开始表情/私聊状态）与 f.run（抓链接），避免首包白等一次 WS RTT。
+		j.run.startDone = make(chan struct{})
+		p.concludeWG.Add(1)
+		go func() {
+			defer p.concludeWG.Done()
+			defer close(j.run.startDone)
+			p.start(j)
+		}()
+		// 收尾统一在这里：中途从哪里 return（关闭、许可撤了、记关联失败）都撤开始表情、换结果表情。
+		// 群聊收尾在独立协程异步执行以立刻归还 worker；active 清理与 run.cancel 延后至收尾结束后执行，
+		// 并由 Close 的 concludeWG.Wait 排空，避免残留协程或访问已关闭资源。
 		defer func() {
 			if f.unknown && !f.delivered && !f.failed {
 				p.opt.Logf("结果不明、没有一段确认送到：不贴完成也不贴失败表情，只撤开始表情")
 			}
-			p.conclude(j.run, j.snapshot.Settings.Expand, f.delivered, f.failed)
+			run := j.run
+			ex := j.snapshot.Settings.Expand
+			delivered, failed := f.delivered, f.failed
+			cleanup := func() {
+				p.mu.Lock()
+				delete(p.active, run.state.JobID)
+				p.mu.Unlock()
+				run.cancel()
+			}
+			if run.source.Inbound.Conv.Scene == types.SceneGroup && run.ctx.Err() == nil {
+				p.concludeWG.Add(1)
+				go func() {
+					defer p.concludeWG.Done()
+					defer cleanup()
+					p.conclude(run, ex, delivered, failed)
+				}()
+				return
+			}
+			p.conclude(run, ex, delivered, failed)
+			cleanup()
 		}()
 		p.stage(j.run, "metadata")
 	}
@@ -406,6 +461,7 @@ func (p *Plugin) noteFailure(run *expansionRun) {
 	if s.Inbound.Conv.Scene != types.ScenePrivate {
 		return
 	}
+	waitStart(run)
 	part := types.Part{Kind: types.PartMessage, Quote: s.Inbound.PlatformID, Body: types.TextBody(parseFailedText)}
 	if _, err := p.send(run, []types.Part{part}, nil); err != nil {
 		p.errorf("失败说明未入队（%s）", reason(err))
@@ -418,6 +474,7 @@ func (p *Plugin) explainOff(run *expansionRun) {
 	if s.Inbound.Conv.Scene != types.ScenePrivate {
 		return
 	}
+	waitStart(run)
 	part := types.Part{Kind: types.PartMessage, Quote: s.Inbound.PlatformID, Body: types.TextBody("这类页面在设置里关了，没有展开")}
 	if _, err := p.send(run, []types.Part{part}, nil); err != nil {
 		p.errorf("已关页面的说明未入队（%s）", reason(err))

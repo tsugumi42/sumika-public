@@ -20,10 +20,13 @@ package channel
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -66,6 +69,8 @@ type PartResult struct {
 	Confirmed bool // 为假就是明确失败
 	// Class 说明失败的原因（taskrun.ClassUnsupported、ClassRejected 或 ClassRetryExhausted）；确认的、回声认领的是空
 	Class string
+	// HasMedia 说这一段（正文或转发节点里）带不带媒体（图片、动图、视频）；供宿主区分媒体段与纯文字段。
+	HasMedia bool
 }
 
 // MaxAttempts：一段最多发几次（第一次加两次重试，10.4）
@@ -111,9 +116,11 @@ type OutletConfig struct {
 	// Errorf 记 ERROR（这一段不发、数据会丢）；nil 时用 Logf
 	Errorf func(format string, args ...any)
 
-	SendTimeout time.Duration // 一次 Send 最多等多久，到了按结果未知办（30 秒；适配器自己有超时，这是兜底）
-	EchoWindow  time.Duration // 回声认领的窗口，从这一段第一次调 Send 起算（5 分钟，10.4）
-	CloseWait   time.Duration // 关闭时等在发的那一段的回执（5 秒，10.6）
+	SendTimeout     time.Duration // 一次 Send 最多等多久，到了按结果未知办（30 秒；适配器自己有超时，这是兜底）
+	EchoWindow      time.Duration // 回声认领的窗口，从这一段第一次调 Send 起算（5 分钟，10.4）
+	UnknownFileHold time.Duration // 计划里存在 PartUnknown 段且关联本地 FileMedia 时，延后多久再删盘释放（默认同 EchoWindow，5 分钟）
+	CloseWait       time.Duration // 关闭时等在发的那一段的回执（5 秒，10.6）
+	MediaTempDir    string        // 大图/大转发切换 file:/// 时出口托管的临时根目录；为空时回退系统临时目录（每个任务独立目录并随释放清理）
 }
 
 func (c *OutletConfig) defaults() {
@@ -131,6 +138,9 @@ func (c *OutletConfig) defaults() {
 	}
 	if c.EchoWindow == 0 {
 		c.EchoWindow = 5 * time.Minute
+	}
+	if c.UnknownFileHold == 0 {
+		c.UnknownFileHold = c.EchoWindow
 	}
 	if c.CloseWait == 0 {
 		c.CloseWait = 5 * time.Second
@@ -169,19 +179,24 @@ type Outlet struct {
 	gate   sync.RWMutex
 	sealed bool
 
-	ctx       context.Context // 所有 Send、Poke 的父 ctx；放弃等回执时取消
-	cancel    context.CancelFunc
-	closing   chan struct{} // Close 开始时关闭：不收新的，各处的等待立刻醒
-	giveUp    chan struct{} // 等回执的时间到了关闭：还在等回执的发送不再等
-	closeOnce sync.Once
+	ctx          context.Context // 所有 Send、Poke 的父 ctx；放弃等回执时取消
+	cancel       context.CancelFunc
+	closing      chan struct{} // Close 开始时关闭：不收新的，各处的等待立刻醒
+	giveUp       chan struct{} // 等回执的时间到了关闭：还在等回执的发送不再等
+	closeOnce    sync.Once
+	deferredWG   sync.WaitGroup // 延迟释放的 PartUnknown 本地文件清理协程，Close 等它们安全释放完再返回
+	tempInstance string         // 本实例在 MediaTempDir 下的隔离目录名
 
-	mu       sync.Mutex
-	resultMu sync.Mutex          // 串行认领与结果通知，避免回包和回声各通知一次
-	flights  map[string]*flight  // 正在发的段（段号 → 通知口），回声认领成功时叫醒它
-	plans    map[string]*planRun // 包括未 Start 的 Held，关闭时也要交还资源。
-	origins  map[string]*originPermit
-	echoes   echoBook    // 认领到的回声（段号 → 回声的样子）、等某一段回声的人、按来源登记的认领回调
-	sources  planSources // 计划号 → 它是为哪条源消息发的（只在内存里，撤回补发的宿主门槛用，outlet_source.go）
+	mu          sync.Mutex
+	releasing   int                 // 正在执行 finishPlan 资源释放的协程数（mu 保护）
+	releaseDone chan struct{}       // releasing 归零时关闭，供 Close 等待（mu 保护）
+	resultMu    sync.Mutex          // 串行认领与结果通知，避免回包和回声各通知一次
+	flights     map[string]*flight  // 正在发的段（段号 → 通知口），回声认领成功时叫醒它
+	plans       map[string]*planRun // 包括未 Start 的 Held，关闭时也要交还资源。
+	origins     map[string]*originPermit
+	echoes      echoBook               // 认领到的回声（段号 → 回声的样子）、等某一段回声的人、按来源登记的认领回调
+	sources     planSources            // 计划号 → 它是为哪条源消息发的（只在内存里，撤回补发的宿主门槛用，outlet_source.go）
+	unknowns    map[string]unknownPart // 按结果未知计过数、还没补救上的段（mu 保护，outlet_rescue.go）
 }
 
 var _ types.Outbox = (*Outlet)(nil)
@@ -198,7 +213,7 @@ func NewOutlet(cfg OutletConfig) (*Outlet, error) {
 	o := &Outlet{
 		cfg: cfg, clock: cfg.Clock, adapters: map[string]types.Adapter{}, caps: map[string]types.Caps{},
 		q: newLanes(), closing: make(chan struct{}), giveUp: make(chan struct{}), flights: map[string]*flight{}, plans: map[string]*planRun{},
-		origins: map[string]*originPermit{},
+		origins: map[string]*originPermit{}, tempInstance: rand.Text(),
 	}
 	for _, a := range cfg.Adapters {
 		if a == nil {
@@ -420,9 +435,13 @@ type partJSON struct {
 	Unset   bool                `json:"unset,omitempty"`
 }
 
-// pauseFor：第二段起的文字段，发之前停 min(上限, 字数 × 每字多久)（qq.ts:762）；第一段、别的种类不停（戳回去不占停顿，10.5）
-func (o *Outlet) pauseFor(i int, p types.Part) time.Duration {
-	if i == 0 || p.Kind != types.PartMessage {
+// originLinkReader 是链接自动展开插件的注册来源名；其拆条发消息属于自动化信息推送，豁免模拟人工打字停顿。
+const originLinkReader = types.OriginAutomationPrefix + "link-reader"
+
+// pauseFor：第二段起的文字段，发之前停 min(上限, 字数 × 每字多久)（qq.ts:762）；
+// 第一段、别的种类（戳回去等，10.5）以及自动化链接展开（automation:link-reader）不停顿，保持真人/AI 对话回复拆条的自然停顿。
+func (o *Outlet) pauseFor(origin string, i int, p types.Part) time.Duration {
+	if i == 0 || p.Kind != types.PartMessage || origin == originLinkReader {
 		return 0
 	}
 	d := time.Duration(utf8.RuneCountInString(types.BodyTextOf(p.Body))) * o.cfg.Pace.PerChar
@@ -595,6 +614,13 @@ func (o *Outlet) sendHeld(ctx context.Context, characterID, origin string, conv 
 			return Held{}, err
 		}
 	}
+	if kind == store.PlanKindSend {
+		var spoolErr error
+		resources, spoolErr = o.spoolLargeImages(ctx, rt.caps.Media(conv.Scene), parts, resources)
+		if spoolErr != nil {
+			return Held{}, fmt.Errorf("准备大图本地文件失败：%w", spoolErr)
+		}
+	}
 
 	now := o.clock.Now()
 	pr := &planRun{id: store.NewID(now), identity: kernel.InvocationFromContext(ctx), character: characterID, origin: origin, conv: conv, rt: rt, db: db, done: make(chan struct{})}
@@ -613,7 +639,7 @@ func (o *Outlet) sendHeld(ctx context.Context, characterID, origin string, conv 
 	for i, p := range parts {
 		p.ID, p.Conv = partID(pr.id, i), conv // 段号和会话由出口填
 		pr.parts = append(pr.parts, p)
-		pause := o.pauseFor(i, p).Truncate(time.Millisecond)
+		pause := o.pauseFor(origin, i, p).Truncate(time.Millisecond)
 		pr.pauses = append(pr.pauses, pause)
 		text, ref := "", p.Ref
 		switch p.Kind {
@@ -817,6 +843,12 @@ func (o *Outlet) Close() {
 		o.mu.Unlock()
 		for _, pr := range held {
 			o.finishPlan(pr)
+			<-pr.done
+		}
+		o.waitReleases(leakGrace)
+		o.deferredWG.Wait()
+		if o.cfg.MediaTempDir != "" && o.tempInstance != "" {
+			_ = os.Remove(filepath.Join(o.cfg.MediaTempDir, o.tempInstance))
 		}
 	})
 }

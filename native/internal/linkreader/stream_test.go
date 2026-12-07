@@ -32,8 +32,8 @@ func TestStreamMediaBoundaries(t *testing.T) {
 				if !overflow && (e != nil || dst.Len() != n) {
 					t.Fatalf("边界内 declared=%d actual=%d wrote=%d err=%v", declared, n, dst.Len(), e)
 				}
-				if dst.Len() > 32 || budget.Received > 33 {
-					t.Fatal("超限仍写入", dst.Len(), budget.Received)
+				if dst.Len() > 32 || budget.Received() > 33 {
+					t.Fatal("超限仍写入", dst.Len(), budget.Received())
 				}
 			})
 		}
@@ -69,10 +69,10 @@ func TestStreamMediaBoundaries(t *testing.T) {
 	if e = f.Stream(context.Background(), "bilibili", "https://cdn.bilivideo.com/video", io.Discard, shared); e != nil {
 		t.Fatal(e)
 	}
-	if e = f.Stream(context.Background(), "bilibili", "https://cdn.bilivideo.com/audio", io.Discard, shared); !errors.Is(e, ErrMediaLimit) || shared.Received != 33 {
+	if e = f.Stream(context.Background(), "bilibili", "https://cdn.bilivideo.com/audio", io.Discard, shared); !errors.Is(e, ErrMediaLimit) || shared.Received() != 33 {
 		t.Fatalf("DASH两轨重置了预算：%+v %v", shared, e)
 	}
-	t.Logf("共享音画预算：实际读取=%d，上限=%d；私网重定向请求=1；取消=%v", shared.Received, shared.Limit, time.Since(started))
+	t.Logf("共享音画预算：实际读取=%d，上限=%d；私网重定向请求=1；取消=%v", shared.Received(), shared.Limit, time.Since(started))
 }
 
 // 自动展开接入的新站要能下载自己的图床，且只放行取数端会给出的主机，不放行整个域或别家的主机。

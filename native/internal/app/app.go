@@ -590,11 +590,12 @@ func (a *App) Run(ctx context.Context) error {
 		go func(u *channelUnit) { adapterDone <- u.adapter.Run(adapterCtx, u.sink) }(u)
 	}
 
-	a.runLoops()     // 定期任务的调度器随后台起，关机时最先停（stopAuto）
-	a.runProactive() // 主动联系的导演同样随后台起、最先停
-	a.runReminders() // 提醒的调度器同样随后台起、最先停
-	a.runSelfcheck() // 运行自检：关机时随 closeSet 收尾
-	a.runBackup()    // 每天自动备份的调度：关机时随 closeSet 收尾（先于关库）
+	a.runLoops()        // 定期任务的调度器随后台起，关机时最先停（stopAuto）
+	a.runProactive()    // 主动联系的导演同样随后台起、最先停
+	a.runReminders()    // 提醒的调度器同样随后台起、最先停
+	a.runSelfcheck()    // 运行自检：关机时随 closeSet 收尾
+	a.runBackup()       // 每天自动备份的调度：关机时随 closeSet 收尾（先于关库）
+	a.warmupLinkCards() // 后台预热推特卡片字体，消除首张卡片加载卡顿
 	start := time.Now()
 	var (
 		cause       error

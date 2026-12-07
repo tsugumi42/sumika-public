@@ -3,8 +3,10 @@ package linkreader
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type xArticleMedia struct {
@@ -180,13 +182,27 @@ func articleImage(m xArticleMedia) Media {
 	return image
 }
 
+const maxInlineTweetConcurrency = 4
+
 // 只补文章明确引用的 status ID，不把正文链接或未知实体当成联网目标。
+// 多条去重后的嵌入推文以有界并发（最多 4）抓取，最后严格按块原顺序回填。
 func (f *Fetcher) fillArticleTweets(ctx context.Context, r *Result) {
-	results := map[string]*Result{}
 	roots := []*Result{r}
 	if r.Quote.Value != nil {
 		roots = append(roots, r.Quote.Value)
 	}
+	type blockRef struct {
+		root  *Result
+		index int
+		id    string
+	}
+	type fetchItem struct {
+		id       string
+		cleanURL string
+	}
+	var refs []blockRef
+	var unique []fetchItem
+	seenIdx := map[string]int{}
 	for _, root := range roots {
 		for i := range root.Blocks {
 			b := &root.Blocks[i]
@@ -200,40 +216,84 @@ func (f *Fetcher) fillArticleTweets(ctx context.Context, r *Result) {
 				root.Article.Truncated = true
 				continue
 			}
-			if previous := results[id]; previous != nil {
-				b.Quote = previous
-				b.State, b.Reason = "available", ""
-				continue
-			}
-			var envelope struct {
-				Code   *int   `json:"code"`
-				Status *xPost `json:"status"`
-			}
-			err := f.getJSON(ctx, "https://api.fxtwitter.com/2/status/"+id, "fx_v2", &envelope)
-			if err == nil {
-				switch {
-				case envelope.Code == nil:
-					err = failure("invalid_response", "fx_v2")
-				case *envelope.Code != 200:
-					err = xBusiness(*envelope.Code, "fx_v2")
-				case envelope.Status == nil || envelope.Status.ID != id:
-					err = failure("identity_mismatch", "fx_v2")
-				default:
-					q, mapErr := mapX(Link{Platform: "x", Kind: "post", ID: id, Clean: b.Quote.CleanURL}, envelope.Status, 1, map[string]bool{})
-					err = mapErr
-					if err == nil {
-						*b.Quote = q
-						results[id] = b.Quote
-						b.State, b.Reason = "available", ""
-					}
-				}
-			}
-			if err != nil {
-				e := err.(*FetchError)
-				b.State, b.Reason = "not_returned", e.Kind
-				b.Quote.Text = missing[string]("inline_tweet_" + e.Kind)
-				root.Article.Truncated = true
+			refs = append(refs, blockRef{root: root, index: i, id: id})
+			if _, ok := seenIdx[id]; !ok {
+				seenIdx[id] = len(unique)
+				unique = append(unique, fetchItem{id: id, cleanURL: b.Quote.CleanURL})
 			}
 		}
+	}
+	if len(unique) == 0 {
+		return
+	}
+	type fetchOut struct {
+		q   Result
+		err error
+	}
+	outs := make([]fetchOut, len(unique))
+	fetchOne := func(item fetchItem) fetchOut {
+		var envelope struct {
+			Code   *int   `json:"code"`
+			Status *xPost `json:"status"`
+		}
+		err := f.getJSON(ctx, "https://api.fxtwitter.com/2/status/"+item.id, "fx_v2", &envelope)
+		if err != nil {
+			return fetchOut{err: err}
+		}
+		switch {
+		case envelope.Code == nil:
+			return fetchOut{err: failure("invalid_response", "fx_v2")}
+		case *envelope.Code != 200:
+			return fetchOut{err: xBusiness(*envelope.Code, "fx_v2")}
+		case envelope.Status == nil || envelope.Status.ID != item.id:
+			return fetchOut{err: failure("identity_mismatch", "fx_v2")}
+		}
+		q, mapErr := mapX(Link{Platform: "x", Kind: "post", ID: item.id, Clean: item.cleanURL}, envelope.Status, 1, map[string]bool{})
+		return fetchOut{q: q, err: mapErr}
+	}
+	if len(unique) == 1 {
+		outs[0] = fetchOne(unique[0])
+	} else {
+		sem := make(chan struct{}, min(maxInlineTweetConcurrency, len(unique)))
+		var wg sync.WaitGroup
+		for i, item := range unique {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				select {
+				case sem <- struct{}{}:
+				case <-ctx.Done():
+					outs[i] = fetchOut{err: ctx.Err()}
+					return
+				}
+				defer func() { <-sem }()
+				outs[i] = fetchOne(item)
+			}()
+		}
+		wg.Wait()
+	}
+	filled := map[string]*Result{}
+	for _, ref := range refs {
+		b := &ref.root.Blocks[ref.index]
+		if previous := filled[ref.id]; previous != nil {
+			b.Quote = previous
+			b.State, b.Reason = "available", ""
+			continue
+		}
+		out := outs[seenIdx[ref.id]]
+		if out.err == nil {
+			*b.Quote = out.q
+			filled[ref.id] = b.Quote
+			b.State, b.Reason = "available", ""
+			continue
+		}
+		kind := outcomeKind(out.err)
+		var fe *FetchError
+		if errors.As(out.err, &fe) {
+			kind = fe.Kind
+		}
+		b.State, b.Reason = "not_returned", kind
+		b.Quote.Text = missing[string]("inline_tweet_" + kind)
+		ref.root.Article.Truncated = true
 	}
 }
