@@ -27,11 +27,12 @@ func (a *App) openSelfcheck() {
 		return
 	}
 	var trace selfcheck.Querier
+	var traceDB *sql.DB
 	if db, err := store.OpenReadOnlyFile(a.paths.GoTraceDB()); err != nil {
 		a.warnFor(applog.Selfcheck)("打不开运行记录库的只读连接，依赖它的检查会标无法判定：%v", err)
 	} else {
 		a.selfcheck.dbs = append(a.selfcheck.dbs, db)
-		trace = db
+		trace, traceDB = db, db
 	}
 	// S8：每个平台聊天库一个只读连接
 	events := map[string]selfcheck.Querier{}
@@ -60,6 +61,7 @@ func (a *App) openSelfcheck() {
 			}
 			return a.hub.StrayEndFailures()
 		},
+		MCP:   a.mcpSelfcheck(traceDB),
 		Embed: a.embedSelfcheck,
 		// S14：平台库打不开、已经整个停掉的平台（规格第 8 条）
 		StoreUnavailable: a.storeUnavailableSelfcheck,

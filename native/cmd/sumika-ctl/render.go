@@ -124,6 +124,8 @@ func render(stdout, stderr io.Writer, req ctlproto.Request, r ctlproto.Reply) {
 		renderBackup(stdout, stderr, req, r)
 	case ctlproto.CmdKernel:
 		renderKernel(stdout, stderr, req, r)
+	case ctlproto.CmdMCP:
+		renderMCP(stdout, stderr, req, r)
 	case ctlproto.CmdDB:
 		renderDB(stdout, stderr, r)
 	case ctlproto.CmdSecrets:

@@ -29,7 +29,7 @@ func TestSelfcheckEveryCheckHasItsSource(t *testing.T) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"intake.unaccounted", "intake.store_failed", "outlet.receipt_unknown", "turn.stuck", "channel.reconnect_storm", "memory.compact_failed", "model.stage_failing", "events.seq_gap", "backup.daily_stale", "kernel.faulted", "backup.drill_stale", "embed.unavailable", "store.unavailable"}
+	want := []string{"intake.unaccounted", "intake.store_failed", "outlet.receipt_unknown", "turn.stuck", "channel.reconnect_storm", "memory.compact_failed", "model.stage_failing", "events.seq_gap", "backup.daily_stale", "kernel.faulted", "mcp.quarantined", "backup.drill_stale", "embed.unavailable", "store.unavailable"}
 	if len(f.Checks) != len(want) {
 		t.Fatalf("应有 %d 条检查：%+v", len(want), f.Checks)
 	}

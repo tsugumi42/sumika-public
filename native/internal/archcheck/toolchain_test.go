@@ -22,9 +22,11 @@ import (
 type execException struct{ File, Reason string }
 
 var (
-	execLookPathExceptions       = []execException{}
+	execLookPathExceptions = []execException{
+		{File: "mcpclient/process.go", Reason: "MCP 命令是用户在配置里写的名字，按 PATH 找是用户的本意，不是登记表里的固定程序"},
+	}
 	execCommandLiteralExceptions = []execException{}
-	execExceptionMax             = 0
+	execExceptionMax             = 1
 )
 
 type execHit struct {

@@ -376,6 +376,9 @@ func (s *Server) route(req ctlproto.Request) (ctlproto.Reply, func()) {
 	if req.Backup != nil && req.Cmd != ctlproto.CmdBackup {
 		return invalid("--media、--to 只用于 backup")
 	}
+	if req.MCP != nil && req.Cmd != ctlproto.CmdMCP {
+		return invalid("--reason、--accept-unknown-risk 只用于 mcp release")
+	}
 	if req.Artist != nil && req.Cmd != ctlproto.CmdArtist {
 		return invalid("--platform、--status、--undo 只用于 artist")
 	}
@@ -423,6 +426,8 @@ func (s *Server) route(req ctlproto.Request) (ctlproto.Reply, func()) {
 		return s.backup(req)
 	case ctlproto.CmdKernel:
 		return s.kernel(req)
+	case ctlproto.CmdMCP:
+		return s.mcp(req)
 	case ctlproto.CmdDB:
 		return s.db(req)
 	case ctlproto.CmdSecrets:
@@ -585,6 +590,8 @@ func readOnly(req ctlproto.Request) bool {
 		return len(req.Args) == 1 && req.Args[0] == "list" // backup now 会写备份目录
 	case ctlproto.CmdKernel:
 		return len(req.Args) == 1 && req.Args[0] == "faults" // kernel retry 会改库
+	case ctlproto.CmdMCP:
+		return len(req.Args) == 1 && req.Args[0] == "status" // mcp release 会改隔离记录
 	case ctlproto.CmdDB:
 		return len(req.Args) == 1 && req.Args[0] == ctlproto.DBStatusCmd // db status 只读
 	case ctlproto.CmdSecrets:
@@ -609,7 +616,7 @@ func readOnly(req ctlproto.Request) bool {
 func describe(req ctlproto.Request) string {
 	switch req.Cmd {
 	case ctlproto.CmdStatus, ctlproto.CmdDoctor, ctlproto.CmdReceive, ctlproto.CmdWindow, ctlproto.CmdLogs, ctlproto.CmdGate,
-		ctlproto.CmdAutoReceive, ctlproto.CmdAutostart, ctlproto.CmdQuit, ctlproto.CmdBackfill, ctlproto.CmdChat, ctlproto.CmdWhisper, ctlproto.CmdStats, ctlproto.CmdGoal, ctlproto.CmdLoop, ctlproto.CmdLink, ctlproto.CmdProactive, ctlproto.CmdArtist, ctlproto.CmdBackup, ctlproto.CmdDB, ctlproto.CmdKernel, ctlproto.CmdSecrets:
+		ctlproto.CmdAutoReceive, ctlproto.CmdAutostart, ctlproto.CmdQuit, ctlproto.CmdBackfill, ctlproto.CmdChat, ctlproto.CmdWhisper, ctlproto.CmdStats, ctlproto.CmdGoal, ctlproto.CmdLoop, ctlproto.CmdLink, ctlproto.CmdProactive, ctlproto.CmdArtist, ctlproto.CmdBackup, ctlproto.CmdMCP, ctlproto.CmdDB, ctlproto.CmdKernel, ctlproto.CmdSecrets:
 	default:
 		return "收到不认识的命令"
 	}

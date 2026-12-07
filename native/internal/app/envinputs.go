@@ -3,10 +3,13 @@ package app
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"sync"
 
 	"sumika-native/internal/envcheck"
+	"sumika-native/internal/mcpclient"
 	"sumika-native/internal/selfcheck"
+	"sumika-native/internal/store"
 	"sumika-native/internal/turn"
 )
 
@@ -41,15 +44,19 @@ func (a *App) EnvInputs(ctx context.Context) envcheck.Inputs {
 
 	env := a.selfcheckEnvInputs(ctx)
 	res := selfcheck.EvalNow(ctx, env, a.selfcheckThresholds(),
-		"embed.unavailable", "kernel.faulted", "backup.daily_stale", "backup.drill_stale")
+		"embed.unavailable", "kernel.faulted", "mcp.quarantined", "backup.daily_stale", "backup.drill_stale")
 	byID := make(map[string]envcheck.CheckResult, len(res))
 	for id, r := range res {
 		byID[id] = checkResultOf(r)
 	}
 	in.Embed = checkInputFor(byID, "embed.unavailable")
 	in.Kernel = checkInputFor(byID, "kernel.faulted")
+	in.MCP = envcheck.MCPInput{CheckInput: checkInputFor(byID, "mcp.quarantined")}
 	in.Backup = envcheck.BackupInput{Available: true,
 		Daily: byID["backup.daily_stale"], Drill: byID["backup.drill_stale"]}
+	if a.mcpClient != nil {
+		in.MCP.NeverConnected = neverConnected(a.mcpClient.Health(), byID["mcp.quarantined"].Example["servers"])
+	}
 	return in
 }
 
@@ -71,6 +78,25 @@ func failedPlugins(statuses []turn.PluginStatus) []envcheck.PluginFailure {
 	return out
 }
 
+// neverConnected 补 S11 没覆盖的口径（坑 11）：健康状态里 Connected=false、又不是被隔离或重连用完的服务。
+// already 是 S11 例子里已经列出的服务（逗号分隔），避免同一个服务写两遍。
+func neverConnected(health []mcpclient.Health, already string) []envcheck.NeverConnectedService {
+	known := map[string]bool{}
+	for _, name := range strings.Split(already, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			known[name] = true
+		}
+	}
+	var out []envcheck.NeverConnectedService
+	for _, h := range health {
+		if h.Connected || h.Reconnect == "exhausted" || known[h.ID] {
+			continue
+		}
+		out = append(out, envcheck.NeverConnectedService{Name: h.ID, Cause: h.Note})
+	}
+	return out
+}
+
 func (a *App) selfcheckEnvInputs(context.Context) *selfcheck.Env {
 	return &selfcheck.Env{
 		Now:    a.now(),
@@ -83,8 +109,24 @@ func (a *App) selfcheckEnvInputs(context.Context) *selfcheck.Env {
 			}
 			return a.hub.StrayEndFailures()
 		},
+		MCP:   a.mcpSelfcheck(a.envTraceReader()),
 		Embed: a.embedSelfcheck,
 	}
+}
+
+// envTraceReader 是环境自检读 MCP 隔离行的只读连接；第一次用到才开，失败下次再试。
+func (a *App) envTraceReader() *sql.DB {
+	a.envInputs.mu.Lock()
+	defer a.envInputs.mu.Unlock()
+	if a.envInputs.trace != nil {
+		return a.envInputs.trace
+	}
+	db, err := store.OpenReadOnlyFile(a.paths.GoTraceDB())
+	if err != nil {
+		return nil
+	}
+	a.envInputs.trace = db
+	return db
 }
 
 func (a *App) notifyEnvChanged() {

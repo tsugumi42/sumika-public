@@ -70,6 +70,8 @@ type Request struct {
 	Artist *ArtistArgs `json:"artist,omitempty"`
 	// 只用于 backup now（见 backup.go）：媒体档；子命令放在 Args[0]，等多久用 wait
 	Backup *BackupArgs `json:"backup,omitempty"`
+	// 只用于 mcp release（见 mcp.go）：解除原因、是否明确接受“旧调用结果未知”的风险；子命令放在 Args[0]，服务 id 放在 Args[1]
+	MCP *MCPArgs `json:"mcp,omitempty"`
 	// 只用于 loop add|edit（见 slash.go）：日程、聊天方式、通知档
 	Loop *LoopArgs `json:"loop,omitempty"`
 	// 只用于 whisper create（见 whisper.go）：自检悄悄话的来源文字、说的话；角色用 character（逗号隔开），时限用 wait

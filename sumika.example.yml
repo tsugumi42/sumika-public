@@ -473,3 +473,4 @@ web:
     url: ""                  # 自己的 SearXNG 实例地址（实例要启用 json 格式）；不填就不用 searxng
   timezone: Asia/Shanghai
   # dailySearch、dailyFetch、monthlyMicroCredits：本地额度，可选；不写就不限（搜索服务能查到余额时按服务商的真实余额），写了照办，0 表示禁止
+# MCP 另读 config/mcp.json：可以直接贴 Claude Desktop、Claude Code 的 mcpServers 片段（总开关、服务开关、include 不写就是开、全部工具；写了 false 或名单照旧生效）。

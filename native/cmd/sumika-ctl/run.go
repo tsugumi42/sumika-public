@@ -116,8 +116,14 @@ const usage = `用法：sumika-ctl [--json] [--demo] <命令>
   secrets set-passphrase      设或改主密码：新主密码从标准输入读两次，不一致就不改；成功后显示一次恢复码，抄下来
   secrets unlock [--recovery] 本机副本解不开时用主密码（--recovery 用恢复码）解开；解开后本机副本重新包好。
                               要让 QQ 用上新令牌，重新开始接收：sumika-ctl receive start
+  mcp status                  各个 MCP 服务现在的状态：连没连上、本机服务自动重连到哪一步；被隔离的写出是哪几次调用、什么原因、什么时候。只读
   db status                   每个库（trace、每个平台）现在第几版、最低要什么版本的程序、本程序认识哪一版、可用还是不可用（原因）、
                               这次打开时的快照。只读，不重新开库；不可用的平台重启时会自动再试
+  mcp release <服务> --reason "<原因>" --accept-unknown-risk
+                              解除某个服务的隔离。隔离是因为有一次调用发出去却没拿到结果（超时、被停止、断线、程序当时被关了），对方可能已经执行、
+                              也可能还在执行；解除就是你接受这个风险：必须写原因、必须带 --accept-unknown-risk；旧调用的记录保留（谁、什么时候、
+                              原因），不会改成成功。有调用正在进行时不能解除。这个命令只给主人用，不要让模型代为执行
+  mcp reconnect <服务>        本机服务自动重连用完次数（mcp status 里写“次数用完了”）、修好原因后让它按配置再连一次；被隔离的服务不能用这个解除
   kernel faults               列出回合内核现在没解除的故障：哪个会话、什么时候、什么原因、重试了几次（会话故障只挡这一个会话，别的照常；
                               内核故障挡所有会话）。自检的 kernel.faulted 异常对应这里。只读
   kernel retry [<角色> <会话>]  重试故障：重写没写成的写入并读回确认，成功就恢复受理；不写角色和会话 = 全部故障。没恢复就失败（退出码 1），
@@ -429,11 +435,29 @@ func parseArgs(args []string) (options, error) {
 				o.req.Backup = &ctlproto.BackupArgs{}
 			}
 			o.req.Backup.To = v
+		case a == "--reason" || strings.HasPrefix(a, "--reason="):
+			v := strings.TrimPrefix(a, "--reason=")
+			if a == "--reason" {
+				if i+1 >= len(args) {
+					return o, errors.New("--reason 后面要跟原因")
+				}
+				i++
+				v = args[i]
+			}
+			if o.req.MCP == nil {
+				o.req.MCP = &ctlproto.MCPArgs{}
+			}
+			o.req.MCP.Reason = v
 		case a == "--recovery":
 			if o.req.Secrets == nil {
 				o.req.Secrets = &ctlproto.SecretsArgs{}
 			}
 			o.req.Secrets.Recovery = true
+		case a == "--accept-unknown-risk":
+			if o.req.MCP == nil {
+				o.req.MCP = &ctlproto.MCPArgs{}
+			}
+			o.req.MCP.AcceptRisk = true
 		case a == "--new":
 			o.req.New = true
 		case a == "--character" || strings.HasPrefix(a, "--character="):

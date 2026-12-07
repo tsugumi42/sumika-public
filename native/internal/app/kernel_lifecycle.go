@@ -50,6 +50,10 @@ func (a *App) drainKernel(ctx context.Context) error {
 		a.drainFailed.Store(true)
 		return fmt.Errorf("联网未排空，保留库和数据锁：%w", err)
 	}
+	if err := a.closeMCP(ctx); err != nil {
+		a.drainFailed.Store(true)
+		return fmt.Errorf("MCP 未排空，保留库和数据锁：%w", err)
+	}
 	if a.hubCancel != nil {
 		a.hubCancel()
 	}

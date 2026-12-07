@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"sumika-native/internal/kernel"
 )
 
 type EcosystemStore struct {
 	DB *sql.DB
+	// Now 给 MCP 留痕写时间；空用系统时钟（测试里换成假钟）
+	Now func() time.Time
 }
 
 type TaskRecord struct {

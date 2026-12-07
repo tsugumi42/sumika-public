@@ -139,11 +139,12 @@ type Seen struct {
 	Backfill, Stranger, FromSelf, Selftest bool
 }
 
-// Tool 是插件贡献的一个工具：声明、听众边界、是否可并行、总时限和执行函数。
+// Tool 是插件贡献的一个工具：声明、听众边界、是否可并行、是否修改外部状态、总时限和执行函数。
 type Tool struct {
 	Decl     tools.Declaration
 	Audience string                         // AudienceAny（""）或 AudienceOwnerConsole（"owner-console"）
 	Parallel bool                           // 可在同批次内并发执行
+	Mutating bool                           // 会产生外部副作用（与 Parallel 互斥，超/停时提示先确认现状）
 	Timeout  time.Duration                  // 总时限；0 用默认 30 秒
 	For      func(a audience.Audience) bool // 这个听众能不能用；nil = Audience 放行的都能用
 	// Exec 执行一次。ctx 在这一轮被停下、到了总时限、插件停掉时取消。返回的 error 当成一条出错的结果给她看，不让这一轮出错
@@ -475,7 +476,7 @@ func (r *Registry) OnTool(t Tool) (undo func(), err error) {
 	if t.Audience != AudienceAny && t.Audience != "any" && t.Audience != AudienceOwnerConsole {
 		return nil, fmt.Errorf("工具 %s 的听众边界不合法：%q", name, t.Audience)
 	}
-	spec := ToolSpec{Audience: t.Audience, Parallel: t.Parallel, Timeout: t.Timeout}
+	spec := ToolSpec{Audience: t.Audience, Parallel: t.Parallel, Mutating: t.Mutating, Timeout: t.Timeout}
 	if spec.Audience == "any" {
 		spec.Audience = AudienceAny
 	}

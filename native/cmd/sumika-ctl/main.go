@@ -26,6 +26,7 @@
 //	sumika-ctl kernel faults          回合内核没解除的故障（哪个会话停止受理、什么原因；自检 kernel.faulted 对应这里，只读）
 //	sumika-ctl kernel retry [<角色> <会话>]
 //	                                  重试故障：重写没写成的写入并读回确认，成功就恢复受理，没恢复就失败；不写 = 全部故障
+//	sumika-ctl mcp status|release     各 MCP 服务的状态（含被隔离的原因）/ 主人带原因接受“旧调用结果未知”的风险、解除隔离
 //	sumika-ctl proactive log [-n 50]  主动联系的导演日志（只读）
 //	sumika-ctl auto-receive on|off    启动后自动接收 QQ
 //	sumika-ctl autostart on|off       开机自动启动

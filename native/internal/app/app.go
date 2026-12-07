@@ -42,6 +42,7 @@ import (
 	"sumika-native/internal/llm"
 	"sumika-native/internal/localgroup"
 	"sumika-native/internal/loop"
+	"sumika-native/internal/mcpclient"
 	"sumika-native/internal/mediafetch"
 	"sumika-native/internal/mediastore"
 	"sumika-native/internal/memory"
@@ -199,6 +200,9 @@ type App struct {
 	webSvc         *web.Service
 	webBalances    *web.Balances
 	webOrder       *web.Order
+	mcpClient      *mcpclient.Client
+	mcpServers     map[string]mcpclient.ServerConfig
+	mcpResults     *mcpclient.MemoryResultStore
 	groups         *localgroup.Service
 	whisper        *whisper.Service // 悄悄话（规格-群聊引用和路由）；没有本地库时是 nil
 	hubCancel      context.CancelFunc
@@ -505,6 +509,9 @@ func Open(ctx context.Context, opt Options) (*App, error) {
 	a.hub = turn.NewHub(hubCtx, tc, set, a.router, models)
 	a.slashes = newSlashTable()
 	if err := a.openWeb(ctx); err != nil {
+		return failed(err)
+	}
+	if err := a.openMCP(ctx); err != nil {
 		return failed(err)
 	}
 	a.kernel = &trackedKernel{Kernel: a.hub}

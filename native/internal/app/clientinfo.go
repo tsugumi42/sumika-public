@@ -182,7 +182,7 @@ func (a *App) clientCapabilities(s kernel.Scope, aud audience.Audience, links *L
 		{"memory", "检索和整理角色记忆；写入仍受独立许可限制"},
 		{"link-reader", "读取链接资料；自动展开独立于角色回复"},
 		{"repeater", "在允许的群会话自动跟随复读"}, {"poke", "在允许的 QQ 会话自动戳回去"},
-		{"web", "搜索和抓取网页"},
+		{"web", "搜索和抓取网页"}, {"mcp", "调用配置允许的 MCP 工具"},
 		{"channel-responder", "把渠道消息交给角色并处理回合结果"}, {clientinfo.ID, "查询客户端能力与设置，只读"}, {settingtool.ID, "提议修改设置、所有者确认后写入、查改动记录、回滚"},
 	}
 	registered := a.hub.RegisteredPlugins()
@@ -247,7 +247,7 @@ func (a *App) clientCapabilities(s kernel.Scope, aud audience.Audience, links *L
 					c.Available = c.Available && a.qqPrivateReplyOK(conv) && a.roster.CanTrigger("qq", a.roster.Resolve("qq", conv.ID).ID)
 				}
 			}
-		case "web":
+		case "web", "mcp":
 			c.Available = on && s.Channel == "console" && s.Scene == "private" && a.clientInfoOwner(kernel.Invocation{Scope: s, Kind: kernel.KindForeground}, aud)
 			if !c.Available {
 				c.Reason = "未启用，或当前场合不开放此能力"

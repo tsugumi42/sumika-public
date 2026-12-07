@@ -32,12 +32,13 @@ type Config struct {
 	Trace     Querier
 	Events    func() map[string]Querier
 	Running   func() []string
-	Pending   func() int           // 入库队列里排着、没做完的活的个数（S1 的静默点）
-	Backup    func() BackupState   // 备份调度器缓存的状态（S9）
-	Drill     func() DrillState    // 备份抽验的状态（S12）
-	Faults    func() []KernelFault // 回合内核没解除的故障（S10）
-	StrayEnds func() int           // 没人认领的活动退出记录条数（S10，不挡受理）
-	Embed     func() EmbedState    // 本机嵌入的状态（S13）
+	Pending   func() int                                        // 入库队列里排着、没做完的活的个数（S1 的静默点）
+	Backup    func() BackupState                                // 备份调度器缓存的状态（S9）
+	Drill     func() DrillState                                 // 备份抽验的状态（S12）
+	Faults    func() []KernelFault                              // 回合内核没解除的故障（S10）
+	StrayEnds func() int                                        // 没人认领的活动退出记录条数（S10，不挡受理）
+	MCP       func(ctx context.Context) ([]MCPIsolation, error) // 被隔离的 MCP 服务（S11）
+	Embed     func() EmbedState                                 // 本机嵌入的状态（S13）
 	// StoreUnavailable 是打不开、已经停掉的平台库（S14）；nil = 没接，没有就是空
 	StoreUnavailable func() []StoreUnavailable
 	Classify         func(errText string) string
@@ -211,7 +212,7 @@ func (r *Runner) Evaluate(ctx context.Context) {
 	}
 	now := r.cfg.Now()
 	r.rolloverLocked(now)
-	env := &Env{Now: now, Live: r.cfg.Counters, Day: r.dayCountsLocked(), Trace: r.cfg.Trace, Events: r.cfg.Events, Running: r.cfg.Running, Pending: r.cfg.Pending, Backup: r.cfg.Backup, Drill: r.cfg.Drill, Faults: r.cfg.Faults, Embed: r.cfg.Embed, StoreUnavailable: r.cfg.StoreUnavailable, StrayEnds: r.cfg.StrayEnds, Classify: r.cfg.Classify, KV: r.kv}
+	env := &Env{Now: now, Live: r.cfg.Counters, Day: r.dayCountsLocked(), Trace: r.cfg.Trace, Events: r.cfg.Events, Running: r.cfg.Running, Pending: r.cfg.Pending, Backup: r.cfg.Backup, Drill: r.cfg.Drill, Faults: r.cfg.Faults, MCP: r.cfg.MCP, Embed: r.cfg.Embed, StoreUnavailable: r.cfg.StoreUnavailable, StrayEnds: r.cfg.StrayEnds, Classify: r.cfg.Classify, KV: r.kv}
 	for _, c := range r.cfg.Checks {
 		if ctx.Err() != nil {
 			break // 关机或调用方取消了：后面的不评估了，已有的行保持原样
