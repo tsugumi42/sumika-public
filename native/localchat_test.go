@@ -356,7 +356,7 @@ func newLocalUIWithHandler(t *testing.T, handler http.HandlerFunc, requests func
 
 func (h *localUIHarness) until(t *testing.T, what string, ready func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(time.Minute) // 只防卡死，见规范-测试耗时第二节第 8 条
+	deadline := time.Now().Add(3 * time.Minute) // 只防卡死（-race 高并发低优先级下 10000 条历史压缩会超过 1 分钟），见规范-测试耗时第二节第 8 条
 	var framed time.Time
 	for time.Now().Before(deadline) {
 		posted := h.q.drain()
