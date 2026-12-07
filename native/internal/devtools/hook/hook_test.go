@@ -408,7 +408,7 @@ func TestGoVetIgnoresSumikaDevGo(t *testing.T) {
 func TestPreCommitFullPath(t *testing.T) {
 	t.Parallel()
 	dir := newRepo(t)
-	items := pick(t, "冲突标记", "Go格式", "扫描自测")
+	items := pick(t, "冲突标记", "Go格式", "界面技能核对")
 	put(t, dir, "native/ok.go", goodGo)
 	put(t, dir, "docs/a.md", "# 干净\n")
 	git(t, dir, "add", ".")
@@ -433,10 +433,12 @@ func TestPreCommitFullPath(t *testing.T) {
 
 // 起不来的程序算红，不当成通过（“缺外部依赖”不能静默放行）。
 func TestMissingProgramIsRed(t *testing.T) {
-	old := BunProgram
-	BunProgram = filepath.Join(t.TempDir(), "不存在的bun")
-	t.Cleanup(func() { BunProgram = old })
-	out, code := execute(t, t.TempDir(), pick(t, "类型检查"), []string{"scripts/a.ts"})
+	t.Parallel()
+	missing := filepath.Join(t.TempDir(), "不存在的程序")
+	items := []Item{{Name: "缺程序", Run: func(c *Ctx, _ []string, w io.Writer) int {
+		return c.spawn(w, c.Root, missing)
+	}}}
+	out, code := execute(t, t.TempDir(), items, nil)
 	if code != 1 || !strings.Contains(out, "起不来") {
 		t.Fatalf("code=%d\n%s", code, out)
 	}
@@ -475,7 +477,7 @@ func TestPreCommitSkipsWhenNothingStaged(t *testing.T) {
 
 func TestHooksRegistered(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"pre-commit", "commit-msg"} {
+	for _, name := range []string{"pre-commit", "commit-msg", "pre-push", "install"} {
 		if Hooks[name] == nil {
 			t.Errorf("hook 下少了 %s", name)
 		}

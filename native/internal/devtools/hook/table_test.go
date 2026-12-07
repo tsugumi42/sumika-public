@@ -60,15 +60,7 @@ func TestSelectTable(t *testing.T) {
 	}{
 		{"没有暂存文件：只剩每次都跑的三项", nil, nil},
 		{"文档", []string{"docs/a.md"}, nil},
-		{"冻结的 server/ 源码", []string{"server/src/a.ts", "server/src/b.tsx"}, nil},
-		{"冻结的 server/ 测试", []string{"server/test/a.test.ts", "server/test/helpers/c.ts"}, nil},
-		{"冻结的 desktop/", []string{"desktop/src/a.ts"}, nil},
-		{"server/ 下的 .go 不在 native/，不挑 Go 项", []string{"server/a.go"}, nil},
 		{"native/ 下的非 Go 文件", []string{"native/README.md", "native/internal/winshell/a.txt"}, nil},
-		{"根目录脚本", []string{"scripts/foo.ts"}, []string{"类型检查"}},
-		{"test/ 下的 tsx", []string{"test/a/b.tsx"}, []string{"类型检查"}},
-		{"friction-report 的测试", []string{"scripts/friction-report.test.ts"}, []string{"扫描自测", "类型检查"}},
-		{"friction-report 的 js 不挑", []string{"scripts/friction-report.js"}, nil},
 		{"界面技能入口页", []string{".claude/skills/mygo-ui/SKILL.md"}, []string{"界面技能核对"}},
 		{"go.mod：vet 整个模块并核对 mygo 版本，没有 gofmt", []string{"native/go.mod"}, []string{"界面技能核对", "Go检查"}},
 		{"go.sum：只 vet", []string{"native/go.sum"}, []string{"Go检查"}},
@@ -76,7 +68,7 @@ func TestSelectTable(t *testing.T) {
 		{"检查 uiskill 自己", []string{"native/internal/devtools/uiskill/x.go"}, []string{"界面技能核对", "Go格式", "Go检查"}},
 		{"别的 Go 包", []string{"native/internal/turn/a.go"}, []string{"Go格式", "Go检查"}},
 		{"根包的 Go 文件", []string{"native/main.go"}, []string{"Go格式", "Go检查"}},
-		{"一次改好几类", []string{"docs/a.md", "scripts/a.ts", "native/internal/turn/a.go"}, []string{"类型检查", "Go格式", "Go检查"}},
+		{"一次改好几类", []string{"docs/a.md", "native/internal/turn/a.go"}, []string{"Go格式", "Go检查"}},
 	}
 	for _, c := range cases {
 		want := append(append([]string{}, always...), c.extra...)
@@ -113,12 +105,12 @@ func TestSelectHandsOverOnlyMatchingFiles(t *testing.T) {
 	}
 }
 
-func TestTableHasNoFrozenServerItems(t *testing.T) {
+func TestTableHasNoFrozenOrBunItems(t *testing.T) {
 	t.Parallel()
 	seen := map[string]bool{}
 	for _, it := range Items {
-		if strings.Contains(it.Name, "Server") {
-			t.Errorf("冻结的 server/ 不进提交关卡（ADR-378）：%s", it.Name)
+		if strings.Contains(it.Name, "Server") || it.Name == "扫描自测" || it.Name == "类型检查" {
+			t.Errorf("已废弃项不该留在提交关卡：%s", it.Name)
 		}
 		if seen[it.Name] {
 			t.Errorf("项名重复：%s", it.Name)

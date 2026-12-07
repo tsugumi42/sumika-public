@@ -85,3 +85,35 @@ func TestFetchAndCIReportDispatch(t *testing.T) {
 		t.Fatalf("fetch ort 干跑应退 0：%d out=%q err=%q", c, out.String(), errb.String())
 	}
 }
+
+func TestRunLowSlotAffectedVerifyDispatch(t *testing.T) {
+	var out, errb bytes.Buffer
+	if c := Run([]string{"run-low"}, &out, &errb); c != 2 {
+		t.Fatalf("run-low 缺参数应退 2，得到 %d", c)
+	}
+	out.Reset()
+	errb.Reset()
+	if c := Run([]string{"slot"}, &out, &errb); c != 2 {
+		t.Fatalf("slot 缺参数应退 2，得到 %d", c)
+	}
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SUMIKA_DEV_ROOT", root)
+	out.Reset()
+	errb.Reset()
+	if c := Run([]string{"affected", "-h"}, &out, &errb); c != 0 || !strings.Contains(out.String(), "sumika-dev affected") {
+		t.Fatalf("affected -h 应退 0：%d out=%q err=%q", c, out.String(), errb.String())
+	}
+	out.Reset()
+	errb.Reset()
+	if c := Run([]string{"verify", "-h"}, &out, &errb); c != 0 || !strings.Contains(out.String(), "sumika-dev verify") {
+		t.Fatalf("verify -h 应退 0：%d out=%q err=%q", c, out.String(), errb.String())
+	}
+	out.Reset()
+	errb.Reset()
+	if c := Run([]string{"verify", "--by"}, &out, &errb); c != 2 {
+		t.Fatalf("verify --by 缺值应退 2，得到 %d", c)
+	}
+}

@@ -23,30 +23,20 @@ type Item struct {
 	Run   func(c *Ctx, files []string, w io.Writer) int
 }
 
-// Items 是提交前检查的挑选表，顺序就是输出顺序。glob 逐字照搬原 lefthook.yml 各项（规格-检查统一入口 设计第 1 节）。
-//
-// 已摘掉（2026-11-19）：Server类型检查、Server测试——server/ 是冻结的 Bun 后台（ADR-359），关卡碰到冻结代码就摘掉并登记（ADR-378，登记在规格-提交前检查）。
-// 已摘掉：协议生成检查（Bun 双后台与 JSON-RPC 桥已移除）。
+// Items 是提交前检查的挑选表，顺序就是输出顺序。
+// 所有检查均为纯 Go 实现：不再调用 Bun/TypeScript 脚本或冻结的 server/。
 var Items = []Item{
 	{Name: "隐私扫描", Run: func(c *Ctx, _ []string, w io.Writer) int {
-		// 不在这里清 SUMIKA_SCAN_DATA、SUMIKA_SCAN_MAIBOT：钩子那一行 env -u 清掉；漏清时 private.Run 见到它们就拒绝扫描（红），不会读编造的名单
+		// 不在这里清 SUMIKA_SCAN_DATA、SUMIKA_SCAN_MAIBOT：钩子脚本用 env -u 清掉；漏清时 private.Run 见到它们就拒绝扫描（红），不会读编造的名单
 		return private.Run([]string{"--staged"}, c.Root, w, w)
 	}},
 	{Name: "文档检查", Run: func(c *Ctx, _ []string, w io.Writer) int {
 		// 读暂存区的版本：别的会话改了一半、没暂存的文件不拦这次提交（2026-10-26）
 		return docs.Run([]string{"--staged"}, c.Root, w, w)
 	}},
-	{Name: "扫描自测", Globs: []string{"scripts/friction-report*.ts"}, Run: func(c *Ctx, _ []string, w io.Writer) int {
-		// 迁完删：friction-report 的 TS 测试（隐私扫描的测试早已是 Go 测试）；脚本迁到 Go 时同提交删这一项
-		return c.spawn(w, c.Root, BunProgram, "test", "./scripts/friction-report.test.ts")
-	}},
 	{Name: "冲突标记", Run: func(c *Ctx, _ []string, w io.Writer) int {
 		// 合并时漏解决的冲突连标记一起提交过（2026-10-30，80062b2c），docs 检查不查这种标记；暂存区新增行由检查自己读
 		return conflicts.Run(nil, c.Root, w, w)
-	}},
-	{Name: "类型检查", Globs: []string{"{scripts,test}/**/*.{ts,tsx}"}, Run: func(c *Ctx, _ []string, w io.Writer) int {
-		// 迁完删：根目录 tsconfig 只含 scripts、test，没有 TS 脚本了就没有这一项；只改 server/ 不触发（规格-Bun后台第1批 第八节）
-		return c.spawn(w, c.Root, BunProgram, "run", "typecheck")
 	}},
 	{Name: "界面技能核对", Globs: []string{".claude/skills/mygo-ui/SKILL.md", "native/go.mod", "native/internal/winshell/**/*.go", "native/internal/devtools/uiskill/**/*.go"}, Run: func(c *Ctx, _ []string, w io.Writer) int {
 		// 读工作区的文件，不是暂存区：入口页很少和别的改动同时半改（2026-11-14，质检 X-13）
