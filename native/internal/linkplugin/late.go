@@ -16,7 +16,10 @@ package linkplugin
 //
 // 只有强匹配的认领（EchoNote.Strong：消息段、图的 md5 都对上）才撤：转发段不比内容、读不出图标识的只比形状，认错了会把群里的内容撤光，
 // 这样的晚到回声只记一行日志，不撤也不翻“被拒”的结论（复核问题 1）。
-// 只开给大图：小图的行为不变（规格 A 节“回声迟到不撤回已补发的”，用户接受的取舍）。
+// 原来只开给大图（小图按规格 A 节“回声迟到不撤回已补发的”）；2026-12-04 起大小图都开（ADR-400）：
+// 11-30～12-04 日志里小图 4 次回声晚到，补发的文字版都留在群里成了两份。
+// 迟到的回包确认（EchoNote.FromReply，B17）也算原段到了，但和只凭形状的认领一样是弱的：不再补发、不撤已补发的，
+// 等随后真正的回声带着图的 md5 来了再升级成强的、撤补发的那份。
 // 撤回只撤“已经拿到平台消息号”的补发份：补发份结果不明、没有号的，没法撤，只记日志；
 // 补发份是几个原段合并的文字版时，要它装着的每个原段的回声都到了才撤，免得撤掉还有用的内容。
 // 迟到回声只带文字（图被吞，MediaMissing）时原段不算到了：补发的那份才有图，不动它（和旧行为一致，群里会有两份文字，已知的坑）。
@@ -142,7 +145,7 @@ func (b *guardBook) get(planID string, idx int, now time.Time) *lateGuard {
 	return g
 }
 
-// openGuard 给一个等不到回声、按没送到换形式的大图原段开看守
+// openGuard 给一个等不到回声、按没送到换形式的原段开看守
 func (p *Plugin) openGuard(d *delivery, planID string, idx int, part types.Part) *lateGuard {
 	g := &lateGuard{conv: d.conv, site: d.site, url: d.url, orig: PartRef{PlanID: planID, Idx: idx}, verdictForm: formOf(part), until: p.opt.Now().Add(planBookTTL)}
 	if k := partKey(part); k != "" {
@@ -176,9 +179,9 @@ func (p *Plugin) arrive(g *lateGuard, n channel.EchoNote) []*replacement {
 		return nil
 	}
 	g.mu.Lock()
-	if g.arrived.Load() {
+	if g.arrived.Load() && (g.strong.Load() || !n.Strong) {
 		g.mu.Unlock()
-		return nil
+		return nil // 到过了；只有先弱后强（先是迟到回包或形状认领，再是 md5 对上的回声）才再结算一次
 	}
 	g.echoID = n.PlatformID
 	g.orig.PlatformID = n.PlatformID
@@ -188,6 +191,10 @@ func (p *Plugin) arrive(g *lateGuard, n channel.EchoNote) []*replacement {
 	unsure := g.unsure
 	g.mu.Unlock()
 	p.markGood(g)
+	if !n.Strong && n.FromReply {
+		p.opt.Logf("计划 %s 第 %d 段原来那份的回包迟到确认了，不再补发；已补发的 %d 份先不撤，等回声看图在不在", g.orig.PlanID, g.orig.Idx+1, len(repls))
+		return nil
+	}
 	if !n.Strong {
 		// 只凭形状认领的（转发段不比内容，或回声里的图读不出标识）：当原段没丢，不再补发，但不撤已经补发的、也不翻“被拒”的结论
 		p.opt.Logf("计划 %s 第 %d 段原来的回声晚到了，但认领只凭形状（不是图的 md5 对上的），补发的 %d 份不撤", g.orig.PlanID, g.orig.Idx+1, len(repls))

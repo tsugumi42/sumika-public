@@ -225,6 +225,20 @@ type Adapter interface {
 	Poke(ctx context.Context, account string, c Conversation, target string) (Receipt, error)
 }
 
+// LateReceipt 是一段发送在适配器放弃等回包（写出以后没有回包，回执已按结果未知交出去）之后才到的回包，
+// 按正常回包同样分类（确认、明确失败、仍不能确认）；After 是从这次调用开始到回包到达的时长。
+// 2026-11-30～12-04 日志：12 次“对不上的 action 回包”几乎都紧跟在“写出以后没有回包”后面 3～4 秒，是带图的发送上传慢、回包晚到。
+type LateReceipt struct {
+	Receipt Receipt
+	After   time.Duration
+}
+
+// LateReceiptSource 是适配器的可选能力：登记迟到回包的回调（再登记一次换掉旧的，nil 撤掉）。
+// 回调在适配器的收帧协程里调，要快、不能再发东西。不属于 Adapter
+type LateReceiptSource interface {
+	OnLateReceipt(fn func(LateReceipt))
+}
+
 // MessageReader 是适配器的可选能力：按平台消息号向协议端取回已经收过的一条消息，翻成统一的 Inbound。
 // 目前用来给过期的图片段换新地址（协议端取消息时会刷新媒体地址）。不属于 Adapter：没有这个能力的适配器照样是适配器。
 // 取不到、对不上（会话、消息号和请求的不一样）、没连上都返回 error，不返回半条。

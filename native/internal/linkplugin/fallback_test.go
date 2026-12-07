@@ -64,17 +64,17 @@ func TestVerdictBookPerImageTTL(t *testing.T) {
 	now := time.Unix(1000, 0)
 	k1, k2 := "群|aaaa", "群|bbbb"
 	b.mark(k1, formDirect, false, now)
-	if bad, good := b.get(k1, now); !bad[formDirect] || good != -1 {
+	if bad, _, good := b.get(k1, now); !bad[formDirect] || good != -1 {
 		t.Fatal("被拒应记下", bad, good)
 	}
-	if bad, _ := b.get(k2, now); bad[formDirect] {
+	if bad, _, _ := b.get(k2, now); bad[formDirect] {
 		t.Fatal("一张图被拒不该影响别的图")
 	}
 	b.mark(k1, formForward, true, now)
-	if bad, good := b.get(k1, now); good != int(formForward) || !bad[formDirect] {
+	if bad, _, good := b.get(k1, now); good != int(formForward) || !bad[formDirect] {
 		t.Fatal("发成过的形式应记下", bad, good)
 	}
-	if bad, good := b.get(k1, now.Add(verdictTTL)); bad[formDirect] || good != -1 {
+	if bad, _, good := b.get(k1, now.Add(verdictTTL)); bad[formDirect] || good != -1 {
 		t.Fatal("到期应忘掉")
 	}
 	for i := range verdictMax + 50 {
@@ -83,7 +83,7 @@ func TestVerdictBookPerImageTTL(t *testing.T) {
 	if len(b.m) > verdictMax {
 		t.Fatalf("条数应封顶：%d", len(b.m))
 	}
-	if bad, _ := b.get("", now); bad[formDirect] {
+	if bad, _, _ := b.get("", now); bad[formDirect] {
 		t.Fatal("空键不记")
 	}
 }
@@ -102,6 +102,9 @@ func TestFailureNoteWording(t *testing.T) {
 		{textItem{part: one, category: CategoryUnsupported}, types.SceneGroup, "图没发出去：这个群暂时发不了图"},
 		{textItem{part: one, category: CategoryUnsupported}, types.ScenePrivate, "图没发出去：这个会话暂时发不了图"},
 		{textItem{part: one, category: CategoryOther}, types.SceneGroup, "图没发出去：发送时出了问题"},
+		// 有一级是等不到确认：不写“拒收”“被拒”（原图可能晚到；2026-11-30～12-04 群里看到“拒收”以后原图又到了）
+		{textItem{part: one, category: CategoryNoEcho, unconfirmed: true, tried: []form{formDirect, formRotated}}, types.SceneGroup, "图可能没发出去：一直没等到 QQ 确认送达（试过直接发、转 180° 直接发）"},
+		{textItem{part: one, category: CategoryRejected, unconfirmed: true, tried: []form{formDirect, formRotated}}, types.SceneGroup, "图可能没发出去：一直没等到 QQ 确认送达（试过直接发、转 180° 直接发）"},
 	}
 	for _, c := range cases {
 		if got := failureNote(c.it, c.scene); got != c.want {

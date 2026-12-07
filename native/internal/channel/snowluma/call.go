@@ -100,11 +100,21 @@ func (a *Adapter) call(ctx context.Context, l *live, action string, params any) 
 	if a.cfg.CallTimeout > 0 {
 		limit = a.cfg.CallTimeout
 	}
-	return a.callFor(ctx, l, action, params, limit)
+	return a.callFor(ctx, l, action, params, limit, nil)
+}
+
+// sendCall 同 call，给发送一段用：写出以后等回包超时的，记下段号和段类型，回包晚到时还认得出（late.go）
+func (a *Adapter) sendCall(ctx context.Context, partID, kind, action string, params any) (frame []byte, wrote bool, err error) {
+	limit := callTimeout
+	if a.cfg.CallTimeout > 0 {
+		limit = a.cfg.CallTimeout
+	}
+	return a.callFor(ctx, nil, action, params, limit, &lateCall{partID: partID, kind: kind, start: a.now()})
 }
 
 // callFor 同 call，只是超时可以换：发送一律用 callTimeout，查询（query.go）一次动作在协议端可能有好几次往返，单独给更长的时限，不去改发送的。
-func (a *Adapter) callFor(ctx context.Context, l *live, action string, params any, limit time.Duration) (frame []byte, wrote bool, err error) {
+// late 非空（发送一段）时，写出以后等回包超时的那次调用记进迟到表，回包晚到还认得出（late.go）
+func (a *Adapter) callFor(ctx context.Context, l *live, action string, params any, limit time.Duration, late *lateCall) (frame []byte, wrote bool, err error) {
 	// 计时器可以换一次：取得许可和编好帧之前按 limit 计，知道帧有多大以后换成 limit 加放宽量（大图上传慢，types.UploadAllowance），
 	// 从写入开始重新计。换的时候同步造好新的、停掉旧的，goroutine 看到被换了就接着等新的
 	var tmu sync.Mutex
@@ -203,7 +213,7 @@ func (a *Adapter) callFor(ctx context.Context, l *live, action string, params an
 		if ctx.Err() != nil {
 			err = context.Cause(ctx)
 		}
-		return a.complete(echo, ch, true, err)
+		return a.complete(echo, ch, true, err, nil)
 	}
 	select {
 	case res := <-ch:
@@ -212,14 +222,15 @@ func (a *Adapter) callFor(ctx context.Context, l *live, action string, params an
 		}
 		return res.frame, true, nil
 	case <-ctx.Done():
-		return a.complete(echo, ch, true, context.Cause(ctx))
+		return a.complete(echo, ch, true, context.Cause(ctx), late)
 	case <-l.dead:
-		return a.complete(echo, ch, true, errConnLost)
+		return a.complete(echo, ch, true, errConnLost, nil)
 	}
 }
 
 // complete 和 takeReply 共用完成点：退出先删等待项，已匹配的回包则已经投递，优先认它。
-func (a *Adapter) complete(echo string, ch chan callResult, wrote bool, fallback error) ([]byte, bool, error) {
+// late 非空、而且是等回包超时（不是取消、断线）的：同一把锁里把 echo 移进迟到表，回包这时才到也不会落在两者之间被丢掉
+func (a *Adapter) complete(echo string, ch chan callResult, wrote bool, fallback error, late *lateCall) ([]byte, bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	delete(a.pend, echo)
@@ -230,6 +241,9 @@ func (a *Adapter) complete(echo string, ch chan callResult, wrote bool, fallback
 		}
 		return res.frame, wrote, nil
 	default:
+		if late != nil && wrote && errors.Is(fallback, errCallTimeout) {
+			a.keepLateLocked(echo, *late, a.now())
+		}
 		return nil, wrote, fallback
 	}
 }
@@ -258,7 +272,14 @@ func (a *Adapter) takeReply(frame []byte) bool {
 	a.mu.Lock()
 	ch := a.pend[echo]
 	if ch == nil {
+		lc, late := a.takeLateLocked(echo, a.now())
+		hook := a.lateHook
 		a.mu.Unlock()
+		if late {
+			// 等回包超时、已经交了结果未知的那次发送，回包这才到（late.go）
+			a.lateReply(lc, frame, hook)
+			return true
+		}
 		// 不含令牌、不含原文：对不上的回包整帧不进日志，也不交接收端翻译。
 		a.warnf("对不上的 action 回包丢掉了")
 		return true
@@ -313,7 +334,7 @@ func (a *Adapter) Send(ctx context.Context, account string, p types.Part) (types
 	if reason, ok := a.accountOK(account); !ok {
 		return unknownReceipt(p.ID, reason, a.now()), nil
 	}
-	frame, wrote, err := a.call(ctx, nil, action, params)
+	frame, wrote, err := a.sendCall(ctx, p.ID, p.Kind, action, params)
 	return a.finish(p.ID, p.Kind, frame, wrote, err), nil
 }
 

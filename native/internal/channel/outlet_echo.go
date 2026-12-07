@@ -126,6 +126,7 @@ func (o *Outlet) ClaimEcho(in types.Inbound) (bool, error) {
 	}
 	o.partResultLocked(&planRun{id: planID, character: plan.CharacterID, conv: in.Conv}, idx, true, "")
 	o.wakeFlight(partID(planID, idx)) // 还在等回包、等重试的 goroutine 醒来，看到已经确认
+	o.rescue(partID(planID, idx), "") // 结果未知以后回声才到：它发出去了，自检不算它（没按结果未知计过数的什么也不做）
 	note := EchoNote{PlatformID: in.PlatformID, Account: in.From.ID, MediaMissing: gone[partID(planID, idx)], Strong: strongClaim(kind, partID(planID, idx), gone, strongs)}
 	if idx >= 0 && idx < len(plan.Parts) && plan.Parts[idx].SentAt > 0 {
 		note.LatencyMS = max(0, o.nowMS()-plan.Parts[idx].SentAt)
@@ -274,6 +275,9 @@ type EchoNote struct {
 	// 只有强匹配的认领才能触发链接插件撤回补发的那份（规格-链接发送改版 B15，复核问题 1）：转发段不比内容、读不出图标识的只比形状，
 	// 同会话同发送号的别的回声（主人手动转发、别的链接的转发）可能被认到这一段上，据此撤回会把群里的内容撤光
 	Strong bool
+	// FromReply 说这不是回声，是发送的回包超时以后才到的确认（Outlet.LateReceipt）：证明这一段发出去了，
+	// 但不知道图在不在（MediaMissing 恒为假只是没看）、也不是强匹配；随后真正的回声还会再认领一次
+	FromReply bool
 }
 
 // strongClaim 算认领到的这一段（id）的认领是不是强匹配：见 EchoNote.Strong。strongs 是每个对得上的消息段候选的“图 md5 强对上”

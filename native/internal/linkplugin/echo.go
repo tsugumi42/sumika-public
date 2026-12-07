@@ -46,6 +46,7 @@ const quirkTTL = 6 * time.Hour
 const (
 	noteEchoArrived  = "回声到达"
 	noteEchoLate     = "回声迟到"
+	noteReplyLate    = "回包迟到、确认已发出"
 	noteRecall       = "撤回只剩文字的一条"
 	noteVideoBack    = "视频退回单独一条"
 	noteReplyBack    = "引用退回旧排法"
@@ -112,9 +113,17 @@ func (p *Plugin) onClaim(c channel.EchoClaimed) {
 	if !ok {
 		return
 	}
-	p.trace(plugintrace.Event{Site: e.site, Route: RouteEcho, URL: e.url, Took: time.Duration(c.Note.LatencyMS) * time.Millisecond, Timed: true, Result: plugintrace.OK, Note: noteEchoLate})
-	p.opt.Logf("计划 %s 第 %d 段的回声迟到了 %d 毫秒（已经按没送到补发过）", c.PlanID, c.Idx+1, c.Note.LatencyMS)
-	p.lateEcho(c) // 大图：撤回后补发的那份，保证群里只剩一份（late.go）；小图不开看守，什么都不做
+	note := noteEchoLate
+	if c.Note.FromReply {
+		note = noteReplyLate
+	}
+	p.trace(plugintrace.Event{Site: e.site, Route: RouteEcho, URL: e.url, Took: time.Duration(c.Note.LatencyMS) * time.Millisecond, Timed: true, Result: plugintrace.OK, Note: note})
+	if c.Note.FromReply {
+		p.opt.Logf("计划 %s 第 %d 段的回包迟到了 %d 毫秒、确认已发出（已经按没送到补发过）", c.PlanID, c.Idx+1, c.Note.LatencyMS)
+	} else {
+		p.opt.Logf("计划 %s 第 %d 段的回声迟到了 %d 毫秒（已经按没送到补发过）", c.PlanID, c.Idx+1, c.Note.LatencyMS)
+	}
+	p.lateEcho(c) // 开着看守的原段：撤回后补发的那份，保证群里只剩一份（late.go）
 }
 
 // ---- 会话的实验退回 ----
@@ -166,7 +175,12 @@ func (d *delivery) await(planID string, idx int, wait time.Duration) (channel.Ec
 // echoWait 是等这一段回声的时长：配置的基础值（默认 2 秒）加按这一段媒体字节数算的放宽量（types.EchoAllowance）。
 // 大图从协议端传到 QQ 要十几秒，回声比 2 秒晚得多，不放宽就把“还在上传”当成没送到（用户 2026-11-13，规格-链接发送改版 B12 第 4 条）；
 // 小图几百 KB 加不到一秒，大图（≥ 2 MiB）放宽到 30 秒上下封顶（2026-11-14 B15）。EchoWait 是测试用的固定值，同样加放宽量。
-func (d *delivery) echoWait(part types.Part) time.Duration {
+//
+// 回执是“写出以后没有回包”（等回包超时，o.NoReply）的，再加 noReplyGrace：这时带图的发送多半还在上传，
+// 回包、回声都还在路上（2026-11-30～12-04 日志：这类段 4 次回声在超时后 4～8 秒才到，2 秒就放弃、补了文字版，群里两份；
+// 迟到的回包在超时后 3～4 秒到，适配器现在认得出它，到了就叫醒这里的等待，见 B17）。别的结果不明（协议端说没确认送达）不加：
+// 那种 18 次里一次晚到的回声都没有，转 180° 重发多半成功，多等只是白等。
+func (d *delivery) echoWait(part types.Part, o PartOutcome) time.Duration {
 	ms := d.send.EchoWaitMS
 	if ms <= 0 {
 		ms = 2000
@@ -175,8 +189,14 @@ func (d *delivery) echoWait(part types.Part) time.Duration {
 	if w := d.p.opt.Expand.EchoWait; w > 0 {
 		base = w
 	}
+	if o.NoReply {
+		base += noReplyGrace
+	}
 	return base + types.EchoAllowance(types.PartMediaBytes(part))
 }
+
+// noReplyGrace 是等回包超时的段多等回声的时长（见 echoWait）
+const noReplyGrace = 10 * time.Second
 
 // traceRow 记一行这个链接的插件日志
 func (d *delivery) traceRow(e plugintrace.Event) {
@@ -186,7 +206,7 @@ func (d *delivery) traceRow(e plugintrace.Event) {
 
 // confirm 把一段的回执改写成到了 / 没到（只看带媒体的段）：
 //   - 回包已确认：看出口有没有认领过它的回声（回声先于回包到时），带上回声的样子（可能是吞图）；
-//   - 没确认送达：等回声，等到了算到了；到点没等到，开着 historyCheck 就翻一次历史，否则按“这一张被拒”（noEcho）；
+//   - 没确认送达：等回声，等到了算到了；到点没等到，开着 historyCheck 就翻一次历史，否则按没送到（CategoryNoEcho、noEcho：走阶梯，但不记“被拒”的结论）；
 //     大图（≥ types.BigMediaBytes）也一样：等得更久（EchoAllowance），等满了照样按没送到换形式，不再停在结果不明
 //     （2026-11-14 B15：4 次大图没回声之后一次晚到的都没有，是被 QQ 吞了），但先开一个晚到回声的看守（late.go），
 //     换形式发出去以后原来那份的回声才到，就撤回后发的那份；
@@ -203,20 +223,26 @@ func (d *delivery) confirm(planID string, o PartOutcome, part types.Part, label 
 		}
 		return o
 	case o.State == OutcomeUnknown && o.NoReceipt:
-		wait := d.echoWait(part)
-		// 大图先开看守再等：等的时候、放弃以后到换形式发出去之前，回声随时可能晚到，看守得已经在（换形式的重发段 d.guard 非空，
-		// 说明正在替别的原段重发，自己没回声时不再另开：撤回只认最先那份原段）
-		big := types.PartMediaBytes(part) >= types.BigMediaBytes
+		wait := d.echoWait(part, o)
+		// 先开看守再等：等的时候、放弃以后到换形式发出去之前，回声随时可能晚到，看守得已经在（换形式的重发段 d.guard 非空，
+		// 说明正在替别的原段重发，自己没回声时不再另开：撤回只认最先那份原段）。
+		// 大小图都开（ADR-400，取代 B15 的“只开给大图”）：2026-11-30～12-04 小图 4 次回声晚到，补发的文字版都留在群里成了两份
 		var g *lateGuard
-		if big && d.guard == nil {
+		if d.guard == nil {
 			g = d.p.openGuard(d, planID, o.Index, part)
 		}
 		if n, ok := d.await(planID, o.Index, wait); ok {
 			if g != nil {
 				d.p.guards.drop(planID, o.Index) // 等到了，不用看守
 			}
-			d.logf("%s：没拿到确认，回声 %d 毫秒后到了，按成功算", label, n.LatencyMS)
-			d.traceRow(plugintrace.Event{Route: RouteEcho, Took: time.Duration(n.LatencyMS) * time.Millisecond, Timed: true, Result: plugintrace.OK, Note: noteEchoArrived})
+			if n.FromReply {
+				// 不是回声，是迟到的回包确认（B17）：和回包一开始就确认的段一样算送到
+				d.logf("%s：没拿到确认，回包 %d 毫秒后迟到确认了，按成功算", label, n.LatencyMS)
+				d.traceRow(plugintrace.Event{Route: RouteEcho, Took: time.Duration(n.LatencyMS) * time.Millisecond, Timed: true, Result: plugintrace.OK, Note: noteReplyLate})
+			} else {
+				d.logf("%s：没拿到确认，回声 %d 毫秒后到了，按成功算", label, n.LatencyMS)
+				d.traceRow(plugintrace.Event{Route: RouteEcho, Took: time.Duration(n.LatencyMS) * time.Millisecond, Timed: true, Result: plugintrace.OK, Note: noteEchoArrived})
+			}
 			o.State, o.PlatformID, o.echo = OutcomeConfirmed, n.PlatformID, &n
 			return o
 		}
@@ -236,7 +262,7 @@ func (d *delivery) confirm(planID string, o PartOutcome, part types.Part, label 
 		} else {
 			d.logf("%s：没拿到确认，%d 毫秒内也没有回声，按没送到处理，换形式", label, wait.Milliseconds())
 			d.verifyStep("没回声")
-			o.State, o.Category, o.noEcho = OutcomeFailed, CategoryRejected, true
+			o.State, o.Category, o.noEcho = OutcomeFailed, CategoryNoEcho, true
 		}
 		switch {
 		case o.noEcho:

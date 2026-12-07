@@ -246,6 +246,13 @@ func (a *App) openChannel(responder **channel.Responder) error {
 		return err
 	}
 	a.outlet = outlet
+	// 发送等回包超时以后才到的回包（适配器可选能力）：交给出口，叫醒正在等回声的链接插件（规格-链接发送改版 B17）
+	for _, ad := range adapters {
+		if src, ok := ad.(types.LateReceiptSource); ok {
+			name := ad.Name()
+			src.OnLateReceipt(func(r types.LateReceipt) { outlet.LateReceipt(name, r) })
+		}
+	}
 
 	line := a.lineEnv()
 	for _, id := range a.memoryIDs {

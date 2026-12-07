@@ -36,11 +36,14 @@ type Adapter struct {
 	started chan struct{}
 	once    sync.Once
 
-	// 发送：当前这条连接，和按 echo 等回包的调用。mu 保护 live、pend、seq
+	// 发送：当前这条连接，和按 echo 等回包的调用。mu 保护 live、pend、seq、late、lateHook
 	mu   sync.Mutex
 	live *live
 	pend map[string]chan callResult
 	seq  uint64
+	// late 是等回包超时、已按结果未知交出回执的发送（late.go）：回包晚到时认得出是哪一段，不当“对不上的回包”丢掉
+	late     map[string]lateCall
+	lateHook func(types.LateReceipt)
 
 	// 登录号核验。mu 一并保护。session 每次开、关连接加一，旧的核验协程写不回去。
 	session      uint64

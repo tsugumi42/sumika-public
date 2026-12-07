@@ -199,6 +199,10 @@ const (
 // verdictBook 记“这张图在这个场合哪种形式被协议端明确拒收过、哪种发成过”。只在内存里，到期自动忘；
 // 键是场合加图片内容的哈希：一张图被拒，只影响这张图，不影响整个群的图片（能力缺失才按场合降级，见 app/media_block.go）。
 // 用途：同一张图再来时跳过已知被拒的形式、先试发成过的那种，少往 QQ 提交注定被拒的内容。
+//
+// 另记一档“没等到确认”（quiet）：发出去了，没回包确认、也等不到回声，多半是 QQ 把这张图吞了，但协议端没拒过。
+// 它只决定起步（原样发没等到确认过的，下次直接从换形式起步，省一次多半白发、还要干等的提交），不让阶梯跳过任何一级：
+// 混成“被拒”时，原样和转 180° 两级都没等到确认，同一张图第二次就一级都不试、直接退文字版（2026-12-03 23:58 日志）。
 type verdictBook struct {
 	mu sync.Mutex
 	m  map[string]*verdict
@@ -206,7 +210,8 @@ type verdictBook struct {
 
 type verdict struct {
 	bad   [formCount]bool
-	good  int // -1 没有
+	quiet [formCount]bool // 没等到确认（不是被拒）：只影响起步，不跳级
+	good  int             // -1 没有
 	until time.Time
 }
 
@@ -216,22 +221,46 @@ func (b *verdictBook) empty() bool {
 	return len(b.m) == 0
 }
 
-func (b *verdictBook) get(key string, now time.Time) (bad [formCount]bool, good int) {
+func (b *verdictBook) get(key string, now time.Time) (bad, quiet [formCount]bool, good int) {
 	if key == "" {
-		return bad, -1
+		return bad, quiet, -1
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	v, ok := b.m[key]
 	if !ok || !now.Before(v.until) {
 		delete(b.m, key)
-		return bad, -1
+		return bad, quiet, -1
 	}
-	return v.bad, v.good
+	return v.bad, v.quiet, v.good
 }
 
 // mark 记一次结论：ok 为真是这种形式发成了，否则是被明确拒收
 func (b *verdictBook) mark(key string, f form, ok bool, now time.Time) {
+	b.record(key, f, now, func(v *verdict) {
+		if ok {
+			v.good = int(f)
+			v.bad[f], v.quiet[f] = false, false
+			return
+		}
+		v.bad[f] = true
+		if v.good == int(f) {
+			v.good = -1
+		}
+	})
+}
+
+// markQuiet 记“这种形式发出去了却没等到确认”：不算被拒（见 verdictBook 的说明）
+func (b *verdictBook) markQuiet(key string, f form, now time.Time) {
+	b.record(key, f, now, func(v *verdict) {
+		v.quiet[f] = true
+		if v.good == int(f) {
+			v.good = -1
+		}
+	})
+}
+
+func (b *verdictBook) record(key string, f form, now time.Time, set func(*verdict)) {
 	if key == "" {
 		return
 	}
@@ -255,13 +284,5 @@ func (b *verdictBook) mark(key string, f form, ok bool, now time.Time) {
 		b.m[key] = v
 	}
 	v.until = now.Add(verdictTTL)
-	if ok {
-		v.good = int(f)
-		v.bad[f] = false
-	} else {
-		v.bad[f] = true
-		if v.good == int(f) {
-			v.good = -1
-		}
-	}
+	set(v)
 }

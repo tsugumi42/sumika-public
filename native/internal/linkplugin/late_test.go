@@ -356,9 +356,10 @@ func TestLateMediaMissingKeepsReplacement(t *testing.T) {
 	}
 }
 
-// 小图（不到 2 MiB）不开看守：行为不变，迟到的回声只记日志，不撤回已补发的（规格 A 节，用户接受的取舍）。
-// 改坏检查：把 confirm 里的 big 条件去掉，这条红（小图也撤了）
-func TestSmallImageLateEchoNeverRecalls(t *testing.T) {
+// 小图（不到 2 MiB）也开看守（ADR-400，取代 B15 的“只开给大图”）：原图没回声、转 180° 补发确认了，原图的回声晚到（图 md5 强对上），撤回补发的那份。
+// 2026-11-30～12-04 日志：小图 4 次回声晚到，补发的都留在群里成了两份。
+// 改坏检查：confirm 里开看守加回 big 条件，这条红（没撤）
+func TestSmallImageLateEchoRecallsReplacement(t *testing.T) {
 	t.Parallel()
 	var f *flow
 	f = newFlow(t, func(n int, _ sentPart) echoReply {
@@ -370,8 +371,80 @@ func TestSmallImageLateEchoNeverRecalls(t *testing.T) {
 	f.deliver(nil, textAndPics("编的正文", picture(t, 2)))
 	f.out.hook(lateOrig("-90001"))
 	f.waitLate()
-	if len(f.dupSnapshot()) != 0 || len(f.recalls) != 0 {
-		t.Fatalf("小图不撤：%+v %v", f.dupSnapshot(), f.recalls)
+	if got := f.dupSnapshot(); len(got) != 1 || got[0].dup != (PartRef{PlanID: "p2", Idx: 0, PlatformID: "-90002"}) {
+		t.Fatalf("小图原来那份晚到，撤补发的转图：%+v", got)
+	}
+	if !f.hasGoodVerdict() {
+		t.Fatalf("原图到了，按图的结论记直接发成过")
+	}
+}
+
+// 迟到的回包确认（B17）是弱的：原段到了、不再补发，但不撤已补发的（不知道图在不在）；随后真正的回声带着 md5 来了，升级成强的，撤补发的那份。
+// 改坏检查：arrive 里去掉“先弱后强再结算一次”，这条红（回声来了也没撤）；把回包确认当强的（arrive 不看 FromReply），这条也红（回包一到就撤了）
+func TestLateReplyThenEchoRecallsOnlyAfterEcho(t *testing.T) {
+	t.Parallel()
+	var f *flow
+	f = newFlow(t, func(n int, _ sentPart) echoReply {
+		if n == 1 {
+			return unconfirmed(f.clock)
+		}
+		return okSent("-90002", f.clock)
+	}, nil)
+	f.deliver(nil, textAndPics("编的正文", picture(t, 2)))
+	f.out.hook(channel.EchoClaimed{PlanID: "p1", Idx: 0, Late: true, Note: channel.EchoNote{PlatformID: "-90001", Account: acct, LatencyMS: 14000, FromReply: true}})
+	f.waitLate()
+	if got := f.dupSnapshot(); len(got) != 0 {
+		t.Fatalf("只有回包确认、还没有回声：不撤：%+v", got)
+	}
+	if !f.r.logged("回包迟到确认了，不再补发") {
+		t.Fatalf("记一行回包迟到确认")
+	}
+	f.out.hook(lateOrig("-90001"))
+	f.waitLate()
+	if got := f.dupSnapshot(); len(got) != 1 || got[0].dup.PlatformID != "-90002" {
+		t.Fatalf("回声随后到了、md5 对上：撤补发的那份：%+v", got)
+	}
+}
+
+// 等回声的时候迟到的回包确认先到了（B17）：按送到算，不换形式、不补发。
+func TestLateReplyDuringWaitCountsAsDelivered(t *testing.T) {
+	t.Parallel()
+	var f *flow
+	f = newFlow(t, func(n int, _ sentPart) echoReply {
+		r := unconfirmed(f.clock)
+		r.out.NoReply = true
+		r.echo = &channel.EchoNote{PlatformID: "-90001", Account: acct, LatencyMS: 13500, FromReply: true}
+		return r
+	}, nil)
+	rep := f.deliver(nil, textAndPics("编的正文", picture(t, 2)))
+	if s := f.out.sent(); len(s) != 1 || !rep.delivered || rep.fallback {
+		t.Fatalf("回包迟到确认了：只发一次、算送到：%+v %+v", s, rep)
+	}
+	if !f.r.logged("回包 13500 毫秒后迟到确认了，按成功算") {
+		t.Fatalf("日志写明是回包迟到确认，不是回声")
+	}
+}
+
+// 等回包超时（写出以后没有回包）的段：回包、回声多半还在路上，等回声多等 noReplyGrace；别的结果不明照旧。
+// 依据：2026-11-30～12-04 日志，这类段的回声在超时后 4～8 秒才到，2 秒就放弃、补了一份文字版。
+// 改坏检查：echoWait 不看 NoReply，这条红
+func TestNoReplyWaitsLongerForEcho(t *testing.T) {
+	t.Parallel()
+	var f *flow
+	f = newFlow(t, func(n int, p sentPart) echoReply {
+		if n == 1 {
+			r := unconfirmed(f.clock)
+			r.out.NoReply = true
+			return r
+		}
+		return okSent("-90002", f.clock)
+	}, nil)
+	f.deliver(nil, textAndPics("编的正文", picture(t, 2)))
+	if want := 2*time.Second + noReplyGrace; len(f.out.waits) != 1 || f.out.waits[0] != want {
+		t.Fatalf("等回包超时的段等回声 %v：%v", want, f.out.waits)
+	}
+	if noReplyGrace < 8*time.Second {
+		t.Fatalf("多等的量要盖住日志里见过的最晚 8 秒：%v", noReplyGrace)
 	}
 }
 

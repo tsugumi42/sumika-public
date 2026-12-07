@@ -38,7 +38,9 @@ type textItem struct {
 	part     types.Part
 	category string
 	tried    []form
-	guard    *lateGuard // 这一块是大图原段等不到回声退下来的：原段的回声晚到，文字版就是要撤的补发份（late.go）；nil 的不参与
+	// unconfirmed：试过的形式里至少有一级是等不到确认（CategoryNoEcho），不全是协议端拒绝：文字版不写“拒收”
+	unconfirmed bool
+	guard       *lateGuard // 这一块是大图原段等不到回声退下来的：原段的回声晚到，文字版就是要撤的补发份（late.go）；nil 的不参与
 }
 
 // sendItem 是一个待发的段：part、res 是第一次发用的（准备好的原资源），backup 是留好的备份；
@@ -86,6 +88,42 @@ type delivery struct {
 	guard *lateGuard
 	// hint 是阶梯里这一级发之前给的“按图的结论用哪个键、哪一级”：这一级没回声要开看守时用（同一个协程，发完清掉）
 	hint *guardHint
+	// rescues 是这一段走阶梯前后等不到回声、按没送到处理的原段（计划号、段号）：阶梯里哪一级确认了，就告诉出口它们补救上了，
+	// 自检 S3 不再把它们算成没回执（outlet_rescue.go）；退成文字版、结果不明都不报。settle 每段开头、阶梯收尾清空
+	rescues []rescueRef
+}
+
+type rescueRef struct {
+	planID string
+	idx    int
+}
+
+// rescueOutbound 是能收补救报告的出口（宿主的 *channel.AutomationOutlet 实现它；没实现的出口不报）
+type rescueOutbound interface {
+	Rescued(planID string, idx int)
+}
+
+// rescued 告诉出口这几段结果未知以后补救上了（出口只划它按结果未知计过数的、这个来源自己的段，报两遍只算一次）
+func (d *delivery) rescued(refs ...rescueRef) {
+	ro, ok := d.p.opt.Expand.Outlet.(rescueOutbound)
+	if !ok {
+		return
+	}
+	for _, r := range refs {
+		if r.planID != "" {
+			ro.Rescued(r.planID, r.idx)
+		}
+	}
+}
+
+// noteRescue 按一段等回声以后的结论记补救：确认了（回声到了、翻历史核实到了）当场报；没回声按没送到的记下，等阶梯
+func (d *delivery) noteRescue(planID string, o PartOutcome) {
+	switch {
+	case o.State == OutcomeConfirmed:
+		d.rescued(rescueRef{planID, o.Index})
+	case o.noEcho:
+		d.rescues = append(d.rescues, rescueRef{planID, o.Index})
+	}
 }
 
 // sendReport 是一条展开发完的结论（写插件日志用）
@@ -265,9 +303,14 @@ func (d *delivery) runParts(items []sendItem, depth int, first bool) error {
 			i = k
 			continue
 		}
-		d.logf("第 %d 段的图之前被这个场合明确拒收过，不再原样提交，直接换形式", i+1)
+		cat := d.preCategory(items[i].backup)
+		if cat == CategoryNoEcho {
+			d.logf("第 %d 段的图之前在这个场合原样发过、没等到确认，这次直接换形式起步", i+1)
+		} else {
+			d.logf("第 %d 段的图之前被这个场合明确拒收过，不再原样提交，直接换形式", i+1)
+		}
 		releaseItem(items[i])
-		d.failedPart(items[i].backup, CategoryRejected, i, false)
+		d.failedPart(items[i].backup, cat, i, false)
 		first = false
 		i++
 	}
@@ -353,6 +396,8 @@ func (d *delivery) settle(group []sendItem, planID string, outcomes []PartOutcom
 		bad := o.State == OutcomeUnknown || o.State == OutcomeFailed
 		explicit := o.State == OutcomeFailed
 		o = d.confirm(planID, o, it.backup, fmt.Sprintf("第 %d 段", o.Index+1))
+		d.rescues = nil
+		d.noteRescue(planID, o)
 		// 被回声认领成确认的段，出口发它时多半还是结果不明（回声比回执晚），后面的段已经被中止：同样要原样补发
 		if (bad || (o.State == OutcomeConfirmed && o.echo != nil)) && firstBad < 0 {
 			firstBad = o.Index
@@ -540,6 +585,7 @@ func (d *delivery) attempt(part types.Part, label string) (PartOutcome, error) {
 		return o, errAborted
 	}
 	o = d.confirm(planID, o, part, label)
+	d.noteRescue(planID, o)
 	if o.State == OutcomeConfirmed {
 		d.exclude(o)
 		d.noteReplacement(planID, o)
@@ -576,7 +622,7 @@ func (d *delivery) rungs(part types.Part, key string, category string, minRank i
 	default:
 		base = []form{formRotated}
 	}
-	bad, good := d.p.verdicts.get(key, d.p.opt.Now())
+	bad, _, good := d.p.verdicts.get(key, d.p.opt.Now()) // 只跳明确被拒的；没等到确认过的照试（verdictBook）
 	var out []form
 	for _, f := range base {
 		if bad[f] && good != int(f) {
@@ -670,6 +716,8 @@ func resultOf(category string) string {
 		return "能力缺失"
 	case CategoryRejected:
 		return "被拒"
+	case CategoryNoEcho:
+		return "没确认送达"
 	}
 	return "没发出去"
 }
@@ -678,9 +726,9 @@ func resultOf(category string) string {
 // minRank 是起步的级别。原样那一级被拒（fresh 为假）就先记进按图的结论
 func (d *delivery) ladder(part types.Part, category string, idx, minRank int, fresh bool) {
 	label := fmt.Sprintf("第 %d 段", idx+1)
-	item := textItem{part: part, category: category, guard: d.guard}
+	item := textItem{part: part, category: category, guard: d.guard, unconfirmed: category == CategoryNoEcho && !fresh}
 	outer := d.guard
-	defer func() { d.guard = outer }() // 下面可能接过某一级自己开的看守，出去时还原
+	defer func() { d.guard = outer; d.rescues = nil }() // 下面可能接过某一级自己开的看守，出去时还原；没补救上的原段不报
 	if hasLost(part) {
 		d.logf("%s的媒体没有备份（视频或超大），不换形式，并进文字版", label)
 		d.items = append(d.items, item)
@@ -696,8 +744,11 @@ func (d *delivery) ladder(part types.Part, category string, idx, minRank int, fr
 		if category == CategoryUnsupported {
 			unsupported = append(unsupported, part)
 		}
-		if category == CategoryRejected {
+		switch category {
+		case CategoryRejected:
 			d.p.verdicts.mark(key, formOf(part), false, d.p.opt.Now())
+		case CategoryNoEcho:
+			d.p.verdicts.markQuiet(key, formOf(part), d.p.opt.Now())
 		}
 	}
 	for _, f := range d.rungs(part, key, category, minRank, fresh) {
@@ -724,6 +775,7 @@ func (d *delivery) ladder(part types.Part, category string, idx, minRank int, fr
 		case OutcomeConfirmed:
 			d.logf("%s：「%s」发出去了，不再换形式", label, f)
 			d.step(f, "成功", taskrun.OutcomeOK, nil)
+			d.rescued(d.rescues...) // 前面等不到回声的原段（和没回声的前几级）补救上了
 			d.p.verdicts.mark(key, f, true, d.p.opt.Now())
 			d.known = append(d.known, part)
 			if o.echo != nil && o.echo.MediaMissing && f == formRotated {
@@ -748,11 +800,17 @@ func (d *delivery) ladder(part types.Part, category string, idx, minRank int, fr
 			}
 			item.tried = append(item.tried, f)
 			item.category = o.Category
+			if o.Category == CategoryNoEcho {
+				item.unconfirmed = true
+			}
 			if o.Category == CategoryUnsupported {
 				unsupported = append(unsupported, built)
 			}
-			if o.Category == CategoryRejected {
+			switch o.Category {
+			case CategoryRejected:
 				d.p.verdicts.mark(key, f, false, d.p.opt.Now())
+			case CategoryNoEcho:
+				d.p.verdicts.markQuiet(key, f, d.p.opt.Now())
 			}
 			d.step(f, resultOf(o.Category), taskrun.OutcomeFailed, nil)
 			d.warnf("%s：「%s」也没发出去（%s），退文字", label, f, o.Category)
@@ -770,17 +828,33 @@ func (d *delivery) ladder(part types.Part, category string, idx, minRank int, fr
 	d.items = append(d.items, item)
 }
 
-// preRejected 说这一段（整段的图）在按图记的结论里已经用它本来的形式被拒过、又没有发成过的记录：不再原样提交，直接走阶梯
+// preRejected 说这一段（整段的图）在按图记的结论里已经用它本来的形式被拒过、或发过却没等到确认，又没有发成过的记录：
+// 不再原样提交，直接走阶梯
 func (d *delivery) preRejected(p types.Part) bool {
+	return d.preCategory(p) != ""
+}
+
+// preCategory 是 preRejected 的原因：明确被拒过是 CategoryRejected（这一级 6 小时内跳过），
+// 只是没等到确认过是 CategoryNoEcho（跳过原样起步，阶梯里每一级照试、不升级成“被拒”）；都不是返回空
+func (d *delivery) preCategory(p types.Part) string {
 	if d.p.verdicts.empty() || !hasMedia(p) || hasLost(p) {
-		return false
+		return ""
 	}
 	key := partKey(p)
 	if key == "" {
-		return false
+		return ""
 	}
-	bad, good := d.p.verdicts.get(d.conv.String()+"|"+key, d.p.opt.Now())
-	return bad[formOf(p)] && good != int(formOf(p))
+	bad, quiet, good := d.p.verdicts.get(d.conv.String()+"|"+key, d.p.opt.Now())
+	f := formOf(p)
+	switch {
+	case good == int(f):
+		return ""
+	case bad[f]:
+		return CategoryRejected
+	case quiet[f]:
+		return CategoryNoEcho
+	}
+	return ""
 }
 
 // ---- 两个实验的退回（A6、A7） ----

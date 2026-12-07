@@ -77,12 +77,25 @@ func dupScenario(t *testing.T, entry string, echoID string, opaque bool) (*testE
 		file = "opaque-file-id" // NT 的不透明 fileId：读不出 md5，只凭形状认领（弱匹配）
 	}
 	in.Segs = append(in.Segs, types.Seg{Kind: types.SegImage, File: file})
+	// 这套夹具的时钟不走，两段的 sent_at 是同一毫秒；真实里补发份至少在等回声（几百毫秒到 30 秒）之后才发。
+	// 先把原段往前拨 5 秒再认领回声：ADR-400 起小图也开迟到看守，认领回声后会异步自动撤回补发份；
+	// 等这次自动撤回落定再清零 peer.recalls，避免后台撤回协程与后续直接测试 a.recallLinkDup 竞态。
+	if _, err := st.Events.Exec(`UPDATE outbound_parts SET sent_at = sent_at - 5000 WHERE plan_id = ? AND idx = ?`, orig.planID, orig.idx); err != nil {
+		t.Fatal(err)
+	}
 	if ok, err := a.outlet.ClaimEcho(in); err != nil || !ok {
 		t.Fatalf("原图的回声该被出口认领：%v %v", ok, err)
 	}
-	// 这套夹具的时钟不走，两段的 sent_at 是同一毫秒；真实里补发份至少在等回声（几百毫秒到 30 秒）之后才发。把原段往前拨 5 秒
-	if _, err := st.Events.Exec(`UPDATE outbound_parts SET sent_at = sent_at - 5000 WHERE plan_id = ? AND idx = ?`, orig.planID, orig.idx); err != nil {
-		t.Fatal(err)
+	if !opaque {
+		waitFor(t, "小图原段强匹配回声晚到自动撤回补发份", func() bool {
+			return len(peer.recallSnapshot()) == 1
+		})
+		if got := peer.recallSnapshot(); got[0] != dup.id {
+			t.Fatalf("自动撤回的应是补发份 %s：%v", dup.id, got)
+		}
+		peer.mu.Lock()
+		peer.recalls = nil
+		peer.mu.Unlock()
 	}
 	orig.id = echoID
 	return e, a, peer, orig, dup, conn

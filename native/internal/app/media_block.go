@@ -141,6 +141,7 @@ func (a *App) linkOutcomes(conv types.Conversation, planID string) ([]linkplugin
 			o.PlatformID = p.PlatformID
 		case store.PartUnknown:
 			o.NoReceipt = types.AwaitsEcho(p.Err) // 没确认送达、没回包、超时、写出后断线：等回声（规格-链接发送改版 A1）
+			o.NoReply = p.Err == types.NoReplyErr // 等回包超时：上传多半还没完，多等一会儿回声（B17）
 		}
 		out = append(out, o)
 	}

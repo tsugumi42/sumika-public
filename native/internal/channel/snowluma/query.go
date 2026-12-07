@@ -89,7 +89,7 @@ func (a *Adapter) query(ctx context.Context, action string, params any) ([]byte,
 		a.queryBudget--
 	}
 	a.mu.Unlock()
-	frame, sent, err := a.callFor(ctx, nil, action, params, queryTimeout)
+	frame, sent, err := a.callFor(ctx, nil, action, params, queryTimeout, nil)
 	if sent {
 		// 间隔是给"发出去的请求"留的；根本没发出去的（没连上、核验没过）不占间隔，连上以后的第一次查询不用白等
 		a.lastQuery = a.now()

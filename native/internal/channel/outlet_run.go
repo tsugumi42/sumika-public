@@ -208,9 +208,16 @@ func (o *Outlet) sendPart(pr *planRun, i int) outcome {
 			return o.lost(pr, i)
 		case types.ReceiptUnknown:
 			// 不重试：协议端可能已经发了，重试就是发两遍。5 分钟内她号上对得上的回声会把它认领成确认
-			if o.end(pr, i, store.PartUnknown, store.PartEnd{Err: res.errText}) {
-				o.logf("会话 %s 的计划 %s 第 %d 段结果未知（%s），不重发", pr.conv.String(), pr.id, i, res.errText)
+			// 转结果未知、计数、登记待补救放在认领锁里一起做：回声认领也拿这把锁，不会在转完、登记前插进来认领，漏划一次补救
+			o.resultMu.Lock()
+			ended := o.end(pr, i, store.PartUnknown, store.PartEnd{Err: res.errText})
+			if ended {
 				o.cfg.Selfcheck.Add(selfcheck.OutletReceiptUnknown)
+				o.noteUnknown(partID(pr.id, i), pr.origin) // 后来回声认领或来源换形式补上了，自检就不算它（outlet_rescue.go）
+			}
+			o.resultMu.Unlock()
+			if ended {
+				o.logf("会话 %s 的计划 %s 第 %d 段结果未知（%s），不重发", pr.conv.String(), pr.id, i, res.errText)
 				o.degrade(began, attempt, taskrun.OutcomeFailed, taskrun.ClassReceiptUnknown, res.errText)
 				return outUnknown
 			}
