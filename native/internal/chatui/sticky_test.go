@@ -87,6 +87,7 @@ func (r *stickyRig) check(t *testing.T, name string) AvatarPlacement {
 
 // 一组 6 条高消息（总高约 3 倍窗口）：滚到上段、中段、下段，头像都在可见区域里、在组的范围内，并且钉在可见区域底边。
 func TestStickyAvatarLongGroup(t *testing.T) {
+	t.Parallel()
 	r := newStickyRig(t, 6, 7)
 	for _, c := range []struct {
 		name   string
@@ -111,6 +112,7 @@ func TestStickyAvatarLongGroup(t *testing.T) {
 // 扫一遍各行、各种对齐的滚动位置：头像永远在可见区域里、在组的范围内。
 // 头像的位置是这一帧画行时登记的框算出来的（见 sticky.go），不读上一帧，所以滚动时不会差一帧。
 func TestStickyAvatarSweep(t *testing.T) {
+	t.Parallel()
 	r := newStickyRig(t, 6, 7)
 	for row := 0; row < 6; row++ {
 		for _, al := range []ui.Align{ui.Start, ui.Center, ui.End} {
@@ -123,6 +125,7 @@ func TestStickyAvatarSweep(t *testing.T) {
 
 // 整组都在可见区域里（组很短）：头像在组的最后一条旁边，和原来一样对齐组底。
 func TestStickyAvatarShortGroupAtBottomOfGroup(t *testing.T) {
+	t.Parallel()
 	r := newStickyRig(t, 2, 1)
 	r.frames()
 	p := r.check(t, "短组")
@@ -142,6 +145,7 @@ func TestShotStickyAvatarMiddle(t *testing.T) {
 // 底部有提示栏（栏在消息列下面）或玻璃输入框（叠在消息列上面）：滚过每个位置，
 // 头像的可见部分都在视口里、不越过栏的上沿，被视口底边裁掉的消息，头像一起被裁。
 func TestStickyAvatarClippedByViewport(t *testing.T) {
+	t.Parallel()
 	const barH, viewH = 44, 360
 	barColor := ui.Color{R: 255, G: 0, B: 255, A: 255}
 	for _, glass := range []bool{false, true} {

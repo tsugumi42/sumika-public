@@ -12,6 +12,7 @@ import (
 // 审批卡“更多选择”里的“拒绝并说明原因…”是危险项：放在最下面、前面一条分隔线、红字。
 // 菜单要画在窗口里（系统菜单不认 Danger）；选了它还是请宿主弹出写原因的框。
 func TestApprovalDenyReasonIsDanger(t *testing.T) {
+	t.Parallel()
 	var denied []string
 	h := Host{T: Derive(DefaultSettings()), Column: 600, SelfChar: CharColors[0], DenyReason: true,
 		OnDeny: func(_, reason string) { denied = append(denied, reason) }}

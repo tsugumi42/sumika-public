@@ -10,6 +10,7 @@ import (
 
 // 只合并相邻的读和搜（Lorca agents.go:511-525）：中间夹了别的种类就断开。
 func TestSegments(t *testing.T) {
+	t.Parallel()
 	mk := func(kinds ...StepKind) []*Step {
 		var out []*Step
 		for i, k := range kinds {
@@ -38,6 +39,7 @@ func TestSegments(t *testing.T) {
 
 // 合并行的话：有一步在跑就是进行时，全完了是过去时；只有一种就只写那一种。
 func TestExploreSummary(t *testing.T) {
+	t.Parallel()
 	r := func(st StepState) *Step { return &Step{Kind: StepRead, State: st} }
 	s := func(st StepState) *Step { return &Step{Kind: StepSearch, State: st} }
 	for _, c := range []struct {
@@ -74,6 +76,7 @@ func processTester(h Host, steps []*Step, open map[string]*bool) *ui.Tester {
 
 // 读搜行：合并行能点开，展开后每步一行；失败只出角标、不写"失败""完成"；行四边内距一样、高不低于控件小档。
 func TestExploreRow(t *testing.T) {
+	t.Parallel()
 	for _, s := range []Settings{DefaultSettings(), {Text: TextMin, Radius: RadiusMin, Density: DensityMin}, {Text: TextMax, Radius: RadiusMax, Density: DensityMax}} {
 		tk := Derive(s)
 		h := Host{T: tk, Column: 600}
@@ -116,6 +119,7 @@ func TestExploreRow(t *testing.T) {
 
 // 思考行：进行中"正在想"不显示正文（设置关）；设置开时边想边显示正文（ADR-286，两种都测）；完成"想了 N 秒"，展开看正文。
 func TestThinkRow(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	for _, live := range []bool{false, true} {
 		h := Host{T: tk, Column: 600, LiveOpen: live}
@@ -148,6 +152,7 @@ func TestThinkRow(t *testing.T) {
 
 // 成功色作图标对各层底 ≥ 3、作文字 ≥ 4.5（浅深都量）。
 func TestOkContrast(t *testing.T) {
+	t.Parallel()
 	for _, dark := range []bool{false, true} {
 		for _, wall := range []bool{false, true} {
 			s := DefaultSettings()

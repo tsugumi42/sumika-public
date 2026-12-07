@@ -39,6 +39,7 @@ func mediaFiles(t *testing.T, e *env) []string {
 // M2：成功路径。文件落在 <根>/qq/<aa>/<hash>，hash 等于内容的 sha256，OpenMedia 读得出；
 // 事件里该段的 hash 回填，同一行别的字节（url、file、别的段、tags、line、from）逐字节不变；media_fetch 是 done
 func TestDownloadSuccess(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	content := png("甲")
 	e.serve("/a", 200, content)
@@ -79,6 +80,7 @@ func TestDownloadSuccess(t *testing.T) {
 
 // M3：两条消息同一张图 —— 一个文件，两个段都回填
 func TestSameImageInTwoMessages(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	content := png("同一张")
 	e.serve("/x", 200, content)
@@ -100,6 +102,7 @@ func TestSameImageInTwoMessages(t *testing.T) {
 
 // M4：不是位图不落盘。HTML 错误页、SVG、压缩包、空内容 → not_image；正文说 expired 的 → expired；404/410 → expired
 func TestNotBitmapIsNotStored(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		status int
@@ -149,6 +152,7 @@ func TestNotBitmapIsNotStored(t *testing.T) {
 
 // M5：Content-Length 超限不读正文；没有 Content-Length 的无限流在上限处中止，临时文件被删
 func TestTooBig(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(o *envOpt) { o.maxBytes = 1024 })
 	var bodyBytes atomic.Int64
 	e.handle("/declared", func(w http.ResponseWriter, r *http.Request) {
@@ -202,6 +206,7 @@ func TestTooBig(t *testing.T) {
 
 // M6：服务器一直 500 —— 共试 3 次，间隔 0、30 秒、5 分钟（假钟看），用完记 failed
 func TestRetrySchedule(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.serve("/p", 500, []byte("oops"))
 	segs := []types.Seg{imgSeg("/p")}
@@ -245,6 +250,7 @@ func TestRetrySchedule(t *testing.T) {
 
 // 超时算网络错误，重试；第二次成功就是 done，tries 记着试过一次
 func TestTimeoutThenSuccess(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(o *envOpt) { o.timeout = 150 * time.Millisecond })
 	var n atomic.Int32
 	content := png("慢")
@@ -272,6 +278,7 @@ func TestTimeoutThenSuccess(t *testing.T) {
 
 // 403（链接过期）先向协议端换新地址；同一条消息的几张图共用一次查询；换来的地址下载成功就是 done
 func TestRefreshOnForbidden(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ca, cb := png("甲"), png("乙")
 	e.serve("/old-a", 403, []byte("forbidden"))
@@ -302,6 +309,7 @@ func TestRefreshOnForbidden(t *testing.T) {
 
 // QQ 地址过期回 400（真机上见到的正文）：和 403 一样换新地址再下
 func TestRefreshOnQQExpired400(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := png("过期的图")
 	e.serve("/old", 400, []byte(`{"retcode":-5503007,"retmsg":"download url has expired","retryflag":0}`))
@@ -319,6 +327,7 @@ func TestRefreshOnQQExpired400(t *testing.T) {
 
 // 换新地址的各种对不上：不猜
 func TestRefreshDoesNotGuess(t *testing.T) {
+	t.Parallel()
 	newSeg := func(file, path string) types.Seg {
 		return types.Seg{Kind: types.SegImage, File: file, URL: testSegURL(path)}
 	}
@@ -363,6 +372,7 @@ func TestRefreshDoesNotGuess(t *testing.T) {
 
 // 换来的新地址仍然 403：记 expired，不再换第二次；协议端报错：记 expired
 func TestRefreshOnlyOncePerRun(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.serve("/old", 403, nil)
 	e.serve("/new", 403, nil)
@@ -382,6 +392,7 @@ func TestRefreshOnlyOncePerRun(t *testing.T) {
 
 // 协议端明确说不行（普通错误）：记 expired。没问成（没连上、超时、取消）：不记任何终局状态，也不改段
 func TestRefreshErrorKinds(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name     string
 		err      error
@@ -423,6 +434,7 @@ func TestRefreshErrorKinds(t *testing.T) {
 
 // 工人启动时尚未连接，不扫旧图；首次连接、重连通过 Resweep 补回过期地址。
 func TestMediaSweepWaitsForConnection(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	content := png("连上以后才换到")
 	e.serve("/old", 403, nil)
@@ -448,6 +460,7 @@ func TestMediaSweepWaitsForConnection(t *testing.T) {
 
 // 问协议端的时候补扫来过（连上了）：这个任务当时还占着位置，补扫把它跳过了；问不成放弃时要再请求一遍补扫，不然它没人管
 func TestRefreshUnavailableWhileResweepPassed(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	content := png("补扫错过的")
 	e.serve("/old", 403, nil)
@@ -469,6 +482,7 @@ func TestRefreshUnavailableWhileResweepPassed(t *testing.T) {
 
 // 商城表情的 .gif 下不到（404），换同目录的 raw300.png 再试一次
 func TestMarketEmojiFallsBackToPNG(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(o *envOpt) { o.noRefresh = true })
 	content := png("商城")
 	e.serve("/club/item/parcel/12/abc/raw300.gif", 404, nil)
@@ -489,6 +503,7 @@ func TestMarketEmojiFallsBackToPNG(t *testing.T) {
 
 // M7：敌对地址。白名单外的主机、重定向到别处、解析到内网、file/ftp/data、带用户名、非默认端口 —— 全部 blocked
 func TestHostileURLs(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(o *envOpt) { o.noRefresh = true })
 	e.serve("/ok", 200, png("ok"))
 	e.handle("/to-loopback", func(w http.ResponseWriter, r *http.Request) {
@@ -609,6 +624,7 @@ func portOf(raw string) string { return raw[strings.LastIndex(raw, ":")+1:] }
 
 // 白名单：完全匹配或带点的后缀，后缀本身不算
 func TestHostRule(t *testing.T) {
+	t.Parallel()
 	r := DefaultHosts
 	for host, want := range map[string]bool{
 		"multimedia.nt.qq.com.cn": true, "gchat.qpic.cn": true, "p.qpic.cn": true, "gxh.vip.qq.com": true,
@@ -646,6 +662,7 @@ func TestHostRule(t *testing.T) {
 
 // 位图文件头
 func TestSniff(t *testing.T) {
+	t.Parallel()
 	bmp := make([]byte, 30)
 	copy(bmp, "BM")
 	bmp[14] = 40
@@ -668,6 +685,7 @@ func TestSniff(t *testing.T) {
 
 // M8（下载器这一层）：不该下的不入队 —— 已有 hash、没有地址、不是图、同一个段重复交、关闭以后
 func TestOfferFilters(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.serve("/p", 200, png("p"))
 	e.start()
@@ -713,6 +731,7 @@ func TestOfferFilters(t *testing.T) {
 
 // 队列满了丢掉新的，但不丢任务：队列清空以后补扫自己把丢掉的捡回来
 func TestOverflowIsRecoveredBySweep(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(o *envOpt) { o.workers, o.queueSize = 1, 1 })
 	block := make(chan struct{})
 	contents := map[string][]byte{}
@@ -756,6 +775,7 @@ func TestOverflowIsRecoveredBySweep(t *testing.T) {
 
 // M9：关闭 —— 在途下载被取消、临时文件删掉；下载完了、写库之前关闭，不写库
 func TestCloseCancelsAndDoesNotWrite(t *testing.T) {
+	t.Parallel()
 	t.Run("在途的被取消", func(t *testing.T) {
 		e := newEnv(t)
 		started := make(chan struct{})
@@ -816,6 +836,7 @@ func TestCloseCancelsAndDoesNotWrite(t *testing.T) {
 // M10：崩溃恢复。入队后进程"死"在回填之前 —— 只有 pending 行、或者连行也没有；重启后补扫补上。
 // 补扫只看近 7 天；导入来的没有地址的段、已经有 hash 的、终局状态的不碰；failed 的在不太老时再试一次
 func TestSweepRecovery(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	day := int64(24 * time.Hour / time.Millisecond)
 	now := e.clk.Now().UnixMilli()
@@ -901,6 +922,7 @@ func TestSweepRecovery(t *testing.T) {
 
 // failed 的最多再试一次：再试还是失败，之后补扫不再碰
 func TestFailedRetriedOnlyOnce(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.serve("/f", 500, nil)
 	segs := []types.Seg{imgSeg("/f")}
@@ -925,6 +947,7 @@ func TestFailedRetriedOnlyOnce(t *testing.T) {
 
 // M12：日志卫生 —— 编的 rkey 不能出现在日志、last_error、media_fetch 的任何一列里
 func TestNoSecretsInLogsOrRows(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.serve("/ok", 200, png("ok"))
 	e.serve("/gone", 404, nil)
@@ -973,6 +996,7 @@ func TestNoSecretsInLogsOrRows(t *testing.T) {
 
 // M11（下载器这一层）：下载期间事件里的段被改了（地址变了）或已经被别的路径填过 —— 不回填，文件留着，状态记 done
 func TestBackfillConditionsNotMet(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		change string // 下载完成、回填之前对事件做的修改
@@ -1014,6 +1038,7 @@ func TestBackfillConditionsNotMet(t *testing.T) {
 
 // 配置写 []（没有假地址段）经构造函数传进来：名单内主机解析到假地址也拒，不拨号（空切片不能被当成 nil 走默认段）
 func TestDownloaderEmptyFakeIPRangesBlocks(t *testing.T) {
+	t.Parallel()
 	for _, addr := range []string{"198.18.0.7", "2001:2::94"} {
 		dials := 0
 		d := NewDownloader(DownloadOptions{

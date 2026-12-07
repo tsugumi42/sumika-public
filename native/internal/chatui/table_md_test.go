@@ -11,6 +11,7 @@ import (
 // 2026-11-15 Markdown 表格重排（table_md.go）：宽度按内容、列宽按内容分、数字列右对齐、放不下横向滚动、风格同别的块。
 
 func TestTableWidths(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name         string
 		natural      []float32
@@ -70,6 +71,7 @@ const (
 
 // 内容窄时按内容宽，不硬撑满气泡；框和里面的表差一圈边。
 func TestTableShortKeepsContentWidth(t *testing.T) {
+	t.Parallel()
 	s := renderTable(t, shortTable, 720)
 	if s.frame.Box.W > s.avail/2 {
 		t.Errorf("短表框宽 %.1f 撑得太宽（可用 %.1f）", s.frame.Box.W, s.avail)
@@ -81,6 +83,7 @@ func TestTableShortKeepsContentWidth(t *testing.T) {
 
 // 内容多时最宽到气泡可用宽、不撑破气泡；长文字列拿剩余宽并换行（它那行比别行高），短列（数字）保持紧凑、右对齐。
 func TestTableLongFillsAvailAndWraps(t *testing.T) {
+	t.Parallel()
 	s := renderTable(t, longTable, 720)
 	if !near(s.frame.Box.W, s.avail) {
 		t.Errorf("长表框宽 %.1f，应排满可用宽 %.1f", s.frame.Box.W, s.avail)
@@ -114,6 +117,7 @@ func TestTableLongFillsAvailAndWraps(t *testing.T) {
 
 // 圆角和代码块同一档（气泡圆角 − 横内边距，同心）。
 func TestTableRadiusMatchesCodeBlock(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	s := renderTable(t, shortTable, 720)
 	want := max(tk.Inner(tk.R1, tk.BubblePadH), tk.RInnerMin)
@@ -126,6 +130,7 @@ func TestTableRadiusMatchesCodeBlock(t *testing.T) {
 
 // 列很多：表自己横向滚动，框不超过可用宽，气泡不被撑宽；每列不窄于最窄。
 func TestTableManyColumnsScrolls(t *testing.T) {
+	t.Parallel()
 	s := renderTable(t, wideTable, 520)
 	if s.frame.Box.W > s.avail+0.5 {
 		t.Errorf("框宽 %.1f 超过可用宽 %.1f", s.frame.Box.W, s.avail)
@@ -140,6 +145,7 @@ func TestTableManyColumnsScrolls(t *testing.T) {
 
 // 对齐标记：:-- 左、--: 右、:-: 居中；没写、全是数字的列右对齐，文字列左对齐。
 func TestTableAlignMarks(t *testing.T) {
+	t.Parallel()
 	src := "| 左 | 中 | 右 | 数 | 字 |\n|:--|:-:|--:|---|---|\n| aaa | bbb | ccc | 1,200 | 文字 |\n| a | b | c | 35% | 更长的文字 |\n"
 	s := renderTable(t, src, 720)
 	row := s.grid.find("row-1")
@@ -168,6 +174,7 @@ func TestTableAlignMarks(t *testing.T) {
 
 // 数字格的判定：带符号、千分位、小数、百分号、短单位算数字；一般文字、日期不算。
 func TestNumericCell(t *testing.T) {
+	t.Parallel()
 	for s, want := range map[string]bool{"12": true, "-3.5": true, "1,200": true, "35%": true, "128ms": true, "¥99.5": true, "+2": true, "12万": true, "6:40": false, "11-10": false, "已补完": false, "v1.2.3 beta": false, "": false} {
 		if got := numericCell.MatchString(s); got != want {
 			t.Errorf("%q 数字格判定 %v，期望 %v", s, got, want)
@@ -177,6 +184,7 @@ func TestNumericCell(t *testing.T) {
 
 // 流式时列宽只增不减：后来的文字更短（或表被改写）时，列宽不往回缩。
 func TestTableStreamingWidthsOnlyGrow(t *testing.T) {
+	t.Parallel()
 	long := "| 名称 | 说明 |" + "\n" + "|---|---|" + "\n" + "| a | 一句稍微长一点的说明 |" + "\n"
 	short := "| 名称 | 说明 |" + "\n" + "|---|---|" + "\n" + "| a | 短 |" + "\n"
 	h := Host{T: Derive(DefaultSettings()), Column: 720, NoEnter: true, MD: NewMD()}
@@ -204,6 +212,7 @@ func TestTableStreamingWidthsOnlyGrow(t *testing.T) {
 
 // 表头底色是凹块灰里混进一点角色色；表头和第一行之间是 2 像素的深线，行间仍是 1 像素的细线（主人 2026-11-15）。
 func TestTableHeadTintAndRule(t *testing.T) {
+	t.Parallel()
 	for _, dark := range []bool{false, true} {
 		st := DefaultSettings()
 		st.Dark = dark

@@ -11,6 +11,7 @@ import (
 // 大段粘贴折叠成附件：门槛两侧、删除、点开、发送时拼进正文。文字都是编的。
 
 func TestPasteTextThresholdIsRunesNotBytes(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	if p.PasteText(nil, strings.Repeat("字", FoldPasteRunes)) || len(p.Main.Atts) != 0 {
 		t.Fatal("恰好 3000 个字符不该折叠（中文 3000 字是 9000 字节）")
@@ -28,6 +29,7 @@ func TestPasteTextThresholdIsRunesNotBytes(t *testing.T) {
 }
 
 func TestPasteTextFallsBackToInsertWhenAttachFails(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	for i := range MaxAtts {
 		p.Attach(nil, attOf(AttFile, fmt.Sprintf("f%d.txt", i)))
@@ -41,6 +43,7 @@ func TestPasteTextFallsBackToInsertWhenAttachFails(t *testing.T) {
 }
 
 func TestPasteIntoFoldsOrAppends(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	p.Main.Text = "前面的话"
 	if !p.PasteInto(nil, "短的") || p.Main.Text != "前面的话 短的" || len(p.Main.Atts) != 0 {
@@ -52,6 +55,7 @@ func TestPasteIntoFoldsOrAppends(t *testing.T) {
 }
 
 func TestSendTextKeepsOrderTypedThenPastes(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	p.Main.Text = "  帮我看看  "
 	p.Attach(nil, Att{Kind: AttText, Name: pasteName, Text: "第一段"})
@@ -80,6 +84,7 @@ func pasteRig(t *testing.T) *composerRig {
 }
 
 func TestPasteInComposerFoldsLongAndKeepsShort(t *testing.T) {
+	t.Parallel()
 	r := pasteRig(t)
 	r.tester.SetClipboard("短短一句")
 	r.tester.Key(ui.Cmd, ui.KeyV)
@@ -101,6 +106,7 @@ func TestPasteInComposerFoldsLongAndKeepsShort(t *testing.T) {
 }
 
 func TestPasteChipRemoveAndOpen(t *testing.T) {
+	t.Parallel()
 	r := pasteRig(t)
 	var opened []Att
 	r.host.OnOpenText = func(a Att) { opened = append(opened, a) }
@@ -124,6 +130,7 @@ func TestPasteChipRemoveAndOpen(t *testing.T) {
 }
 
 func TestPasteAcceptClearsFoldedText(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	p.PasteText(nil, strings.Repeat("a", FoldPasteRunes+1))
 	p.Accept([]*Block{p.Main})
@@ -133,6 +140,7 @@ func TestPasteAcceptClearsFoldedText(t *testing.T) {
 }
 
 func TestPreviewTextKeepsPlaceholderNotBody(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	p.Main.Text = " 看看 "
 	p.Attach(nil, Att{Kind: AttText, Name: pasteName, Text: "第一段"})

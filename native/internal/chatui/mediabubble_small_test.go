@@ -8,6 +8,7 @@ import (
 
 // 小图不放大：设计语言“单张按原比例缩进 320 × 360 以内，小图不放大”。
 func TestSingleMediaSmallNotUpscaled(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		iw, ih int
 		w, h   float32

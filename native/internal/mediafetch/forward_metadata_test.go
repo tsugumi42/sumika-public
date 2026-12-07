@@ -17,6 +17,7 @@ import (
 
 // 同一文件经过真 HTTP 下载；转发图、表情、卡片封面和正文遵守同一解码口径。
 func TestForwardDownloadMetadata(t *testing.T) {
+	t.Parallel()
 	var landscape bytes.Buffer
 	if err := stdpng.Encode(&landscape, image.NewRGBA(image.Rect(0, 0, 80, 30))); err != nil {
 		t.Fatal(err)
@@ -68,6 +69,7 @@ func TestForwardDownloadMetadata(t *testing.T) {
 
 // 超过一页的旧行在启动时自动补扫；缺文件、无效文件头和失败行不会堵住游标或被改成成功。
 func TestForwardBackfillMetadata(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	body := metaGIF(t, 2)
 	hash, _, err := mediastore.Put(e.data, "qq", bytes.NewReader(body), 1<<20)

@@ -9,6 +9,7 @@ import (
 // 右下角圆键（主人 2026-11-15“输入框按钮”）：发送、停止、插话是同一颗钮；换状态时图标的轮廓从纸飞机流到停止的方块，中途既不是起点也不是终点，
 // 放完以后和直接画终点的图标逐像素一样；减少动态效果时直接换。
 func TestComposerActionMorphs(t *testing.T) {
+	t.Parallel()
 	if MorphGlyph("send", false).Shape == nil || MorphGlyph("stop", true).Shape == nil {
 		t.Fatal("发送、停止两个图标要取得到轮廓，不然只会退回缩放替换")
 	}

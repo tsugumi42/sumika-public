@@ -10,6 +10,7 @@ import (
 
 // 日志分级（主人 11-13“记得改”）：下载失败算 WARN，太大、过期这类正常结局留在 INFO
 func TestFinishLogLevel(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		status int
@@ -47,6 +48,7 @@ func TestFinishLogLevel(t *testing.T) {
 }
 
 func TestOrLogfFallsBack(t *testing.T) {
+	t.Parallel()
 	var got []string
 	base := func(f string, _ ...any) { got = append(got, "base:"+f) }
 	orLogf(nil, base)("a")

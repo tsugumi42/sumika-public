@@ -37,6 +37,7 @@ func inkIn(tt *ui.Tester, r ui.Rect) int {
 // 一是气泡宽度变两次（行尾的倒计时换成“已允许”、收完后标题字换掉），每次约 30 像素一下子跳过去；
 // 二是决定那一帧倒计时直接没了。现在宽度挂利落弹簧，倒计时留一份拷贝淡出。
 func TestAskCardWidthSmooth(t *testing.T) {
+	t.Parallel()
 	results := map[ApprovalState]string{ApprovalAllowed: "已允许", ApprovalDenied: "已拒绝", ApprovalExpired: "超时"}
 	for _, reduce := range []bool{false, true} {
 		for state, word := range results {

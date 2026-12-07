@@ -10,6 +10,7 @@ import (
 // 菜单展开时阴影不再“突然弹出来”（主人 2026-11-16）：面板还在被裁着露出来的时候不画阴影（裁剪会连阴影一起裁，
 // 等裁剪撤掉那一帧才冒出来），长开以后阴影浓度从 0 逐帧淡到 1。
 func TestMenuMorphShadowFadesInAfterUnfold(t *testing.T) {
+	t.Parallel()
 	open := false
 	var alphas []float32 // 每帧 shadow 被调用时的浓度；没调用记 0
 	var frame float32 = -1

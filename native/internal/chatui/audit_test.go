@@ -9,6 +9,7 @@ import (
 
 // 11-06 多代理审查挑出、主人抓过的间距问题：字形四边等距、表情排按块摆、失败角标贴近气泡。
 func TestAuditSpacing(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	at := time.Date(2026, 11, 6, 12, 0, 0, 0, time.Local)
 	// 字形四边量的是墨迹，系统兜底字体每台机器不一样（CI 上就量歪过）：用仓库里的测试字体，单行气泡只写它有的字
@@ -65,6 +66,7 @@ func TestAuditSpacing(t *testing.T) {
 
 // 一个个加表情，时间挂在表情排时不能压到最后一个表情（时间右边距在表情排时另算，预留要跟着算）。
 func TestChipsNeverHitTime(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	at := time.Date(2026, 11, 6, 12, 0, 0, 0, time.Local)
 	host := Host{T: tk, SelfChar: CharColors[0], NoEnter: true, Column: 420}
@@ -94,6 +96,7 @@ func TestChipsNeverHitTime(t *testing.T) {
 
 // 表情排第一个按钮（胶囊）在气泡左下角：气泡左下角 = 按钮半径 + 它离气泡的距离（同心）。
 func TestChipCornerConcentric(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	at := time.Date(2026, 11, 6, 12, 0, 0, 0, time.Local)
 	for _, self := range []bool{false, true} {

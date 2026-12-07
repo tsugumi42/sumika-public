@@ -35,6 +35,7 @@ func pbRect(t *testing.T, tt *ui.Tester) ui.Rect { t.Helper(); return mustFind(t
 
 // 一条只有短文件名的分块消息：气泡贴合文字，不是铺满整列。旧写法把分块消息一律当"列表、代码块"取满宽，成了长条。
 func TestPartsBubbleHugsShortContent(t *testing.T) {
+	t.Parallel()
 	h := partsHost(MediaResult{}, nil)
 	max := h.Column * h.T.BubbleShare
 	for name, parts := range map[string][]Part{
@@ -51,6 +52,7 @@ func TestPartsBubbleHugsShortContent(t *testing.T) {
 
 // 长文字、长引用仍然折行：气泡宽不超过上限，也不比引用块窄。
 func TestPartsBubbleLongTextStillWraps(t *testing.T) {
+	t.Parallel()
 	h := partsHost(MediaResult{}, nil)
 	max := h.Column * h.T.BubbleShare
 	long := strings.Repeat("这是一段很长的回复文字", 20)
@@ -67,6 +69,7 @@ func TestPartsBubbleLongTextStillWraps(t *testing.T) {
 
 // 只有一张图：气泡 = 图宽，图铺满、不留边；宽高比对得上；时间叠在图上。
 func TestPartsImageOnlyFillsBubbleAtImageRatio(t *testing.T) {
+	t.Parallel()
 	h := partsHost(mbReady, nil)
 	tt := mbRender(t, h, partsMsg("m", Part{Atts: []PartAtt{picAtt("风景.png", 0, 800, 600)}}))
 	b, pic := pbRect(t, tt), mustFind(t, tt, "查看图片")
@@ -83,6 +86,7 @@ func TestPartsImageOnlyFillsBubbleAtImageRatio(t *testing.T) {
 
 // 待发气泡和存好后的气泡是同一个样子：只有消息 id 不同，尺寸和排版一模一样（接替时不跳）。
 func TestPartsPendingAndStoredLookTheSame(t *testing.T) {
+	t.Parallel()
 	parts := []Part{{Text: "看这个", Atts: []PartAtt{picAtt("a.png", 0, 640, 480), picAtt("b.png", 1, 480, 640), {Name: "笔记.txt"}}}}
 	var rects [2]ui.Rect
 	for i, id := range []string{"live-send-1", "evt-1"} {
@@ -95,6 +99,7 @@ func TestPartsPendingAndStoredLookTheSame(t *testing.T) {
 
 // 图加文字：图在上铺满气泡，文字在下；带引用时引用卡在最上面、图在引用下面，图仍然贴着气泡左右边（引用卡自己缩进）。
 func TestPartsImageWithTextAndQuoteOrder(t *testing.T) {
+	t.Parallel()
 	h := partsHost(mbReady, nil)
 	tt := mbRender(t, h, partsMsg("m", Part{Text: "配文", Atts: []PartAtt{picAtt("a.png", 0, 400, 300)}}))
 	b, pic, txt := pbRect(t, tt), mustFind(t, tt, "查看图片"), mustFind(t, tt, "配文")
@@ -114,6 +119,7 @@ func TestPartsImageWithTextAndQuoteOrder(t *testing.T) {
 
 // 点图走 OnViewImage，报这条消息的 id 和图的序号；同一条消息的图各有各的序号（看大图可以左右切换）。
 func TestPartsImageClickOpensViewer(t *testing.T) {
+	t.Parallel()
 	var log viewLog
 	h := partsHost(mbReady, &log)
 	m := partsMsg("evt-9", Part{Atts: []PartAtt{picAtt("a.png", 3, 400, 300), picAtt("b.png", 4, 300, 400)}})
@@ -128,6 +134,7 @@ func TestPartsImageClickOpensViewer(t *testing.T) {
 
 // 取不到图（文件被删、读不到）：占位写清文件名，大小不变，不是空白大框也不塌成一条。
 func TestPartsMissingImageKeepsSizeAndShowsName(t *testing.T) {
+	t.Parallel()
 	ok := pbRect(t, mbRender(t, partsHost(mbReady, nil), partsMsg("m", Part{Atts: []PartAtt{picAtt("丢了的图.png", 0, 800, 600)}})))
 	tt := mbRender(t, partsHost(MediaResult{State: MediaFailed}, nil), partsMsg("m", Part{Atts: []PartAtt{picAtt("丢了的图.png", 0, 800, 600)}}))
 	if got := pbRect(t, tt); !mbNear(got.W, ok.W) || !mbNear(got.H, ok.H) {
@@ -144,6 +151,7 @@ func TestPartsMissingImageKeepsSizeAndShowsName(t *testing.T) {
 
 // 没有宽高（老记录读不出来）：按 4:3 占位，不崩、不是 0 大小。
 func TestPartsImageWithoutDimsUsesPlaceholderRatio(t *testing.T) {
+	t.Parallel()
 	tt := mbRender(t, partsHost(mbReady, nil), partsMsg("m", Part{Atts: []PartAtt{picAtt("a.png", 0, 0, 0)}}))
 	pic := mustFind(t, tt, "查看图片")
 	if pic.W < 100 || !mbNear(pic.W/pic.H, 4.0/3.0) {
@@ -153,6 +161,7 @@ func TestPartsImageWithoutDimsUsesPlaceholderRatio(t *testing.T) {
 
 // 非图片附件、没给图的图片附件仍是文件小标签，不画真图。
 func TestPartsFilesAndUnshownImagesStayChips(t *testing.T) {
+	t.Parallel()
 	tt := mbRender(t, partsHost(mbReady, nil), partsMsg("m", Part{Text: "附件", Atts: []PartAtt{{Name: "笔记.txt"}, {Name: "旧图.png", Image: true}}}))
 	if _, ok := tt.Find("查看图片"); ok {
 		t.Fatal("没给图的附件不该画真图")
@@ -163,6 +172,7 @@ func TestPartsFilesAndUnshownImagesStayChips(t *testing.T) {
 
 // 九张图：相册排法，每格都有图，宽度不超过上限。
 func TestPartsAlbumOfNineStaysInsideBubble(t *testing.T) {
+	t.Parallel()
 	var atts []PartAtt
 	for i := range 9 {
 		atts = append(atts, picAtt("图.png", i, 640, 480))

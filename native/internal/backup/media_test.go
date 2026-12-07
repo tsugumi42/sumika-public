@@ -24,6 +24,7 @@ func mediaPaths(m Manifest) []string {
 func rel(h string, root string) string { return root + "/" + h[:2] + "/" + h }
 
 func TestMediaStickersOnly(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonDaily) // 配置是 stickers
 	m, _ := ReadManifest(res.Folder)
@@ -44,6 +45,7 @@ func TestMediaStickersOnly(t *testing.T) {
 }
 
 func TestMediaAll(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res, err := f.svc.Run(t.Context(), Request{Reason: ReasonManual, Media: MediaAll})
 	if err != nil {
@@ -62,6 +64,7 @@ func TestMediaAll(t *testing.T) {
 }
 
 func TestMediaNone(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res, err := f.svc.Run(t.Context(), Request{Reason: ReasonManual, Media: MediaNone})
 	if err != nil {
@@ -79,6 +82,7 @@ func TestMediaNone(t *testing.T) {
 }
 
 func TestMediaRejectsUnknownMode(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	if _, err := f.svc.Run(t.Context(), Request{Reason: ReasonManual, Media: "everything"}); err == nil {
 		t.Fatal("不认识的媒体档该拒绝")
@@ -86,6 +90,7 @@ func TestMediaRejectsUnknownMode(t *testing.T) {
 }
 
 func TestMediaHardLinksToPrevious(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	big := strings.Repeat("m", 200_000) // 媒体要够大，共用省下的空间才看得出来
 	for _, h := range []string{hSticker, hAvatar} {
@@ -124,6 +129,7 @@ func TestMediaHardLinksToPrevious(t *testing.T) {
 
 // 永远不和数据目录本身建硬链接：数据那份坏了，备份跟着坏
 func TestMediaNeverLinksToDataDir(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	var linked []string
 	f.svc.link = func(oldname, newname string) error {
@@ -154,6 +160,7 @@ func TestMediaNeverLinksToDataDir(t *testing.T) {
 }
 
 func TestMediaFallsBackToCopyWhenLinkFails(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	first := f.mustRun(ReasonDaily)
 	f.svc.link = func(oldname, newname string) error { return errors.New("模拟：跨盘，不能建硬链接") }
@@ -179,6 +186,7 @@ func TestMediaFallsBackToCopyWhenLinkFails(t *testing.T) {
 
 // bad 和 .partial 不当作硬链接来源：它们的文件内容没人保证
 func TestMediaLinkSourceSkipsBadAndPartial(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	good := f.mustRun(ReasonDaily)
 	// 造一份更新的 bad 备份和一份更新的 .partial，里面有同名同大小的媒体文件
@@ -204,6 +212,7 @@ func TestMediaLinkSourceSkipsBadAndPartial(t *testing.T) {
 
 // 媒体目录里有文件、对应的库却不在（旧版库没有、平台没开）：不算失败，记一笔，stickers 档不带那个目录
 func TestMediaStickersWithoutMatchingDB(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	if err := os.Remove(f.p.BunEventsDB()); err != nil {
 		t.Fatal(err)
@@ -231,6 +240,7 @@ func TestMediaStickersWithoutMatchingDB(t *testing.T) {
 
 // 硬链接复用只对文件名是 64 位十六进制哈希的文件：别的名字各复制各的
 func TestMediaLinksOnlyHashNamedFiles(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	odd := filepath.Join(f.p.GoMediaDir(), "qq", "ab", "not-a-hash.bin")
 	write(t, odd, "同名同大小")

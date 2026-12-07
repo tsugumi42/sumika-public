@@ -27,6 +27,7 @@ func init() {
 // 判法：对一个已经关闭的文件调它必须返回错误（真的 Sync 会报“文件已关闭”，空操作返回 nil）；
 // 对打开的文件调它也不能出错（不是随便返回个错误）
 func TestDefaultSyncFileReallySyncs(t *testing.T) {
+	t.Parallel()
 	f, err := os.CreateTemp(t.TempDir(), "sync-*")
 	if err != nil {
 		t.Fatal(err)

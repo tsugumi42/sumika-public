@@ -9,6 +9,7 @@ import (
 
 // 过程气泡和这一轮的回复气泡之间照气泡的组内间距（ADR-287：过程就是她的一个气泡）。
 func TestProcessToReplyGap(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 720, NoEnter: true}
 	at := time.Date(2026, 11, 6, 22, 0, 0, 0, time.Local)

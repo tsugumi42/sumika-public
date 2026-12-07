@@ -30,6 +30,7 @@ func renderMsgs(h Host, msgs []*Msg) *ui.Tester {
 
 // diff 的加减行：连续同类算一段，段的上下两角是圆角，段内相接处是直角；上下文行没有底色、没有圆角。字左右留 s1。
 func TestDiffRunCorners(t *testing.T) {
+	t.Parallel()
 	for _, set := range []Settings{DefaultSettings(), {Text: TextMin, Radius: RadiusMax, Density: DensityMin}, {Text: TextMax, Radius: RadiusMax, Density: DensityMax}} {
 		diffRunCorners(t, set)
 	}

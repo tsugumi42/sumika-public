@@ -9,6 +9,7 @@ import (
 // 2026-11-15 气泡玻璃：宿主给了 BubbleGlass，对方的、自己的、过程气泡各调用一次并带上实色时的底；
 // 撤回的、宿主给了语义色的不调用（仍是实色）；不给就一次也不调用，气泡还是实色。
 func TestBubbleGlassCallback(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	acc := tk.AccentOf(CharColors[0])
 	proc := procMsg("proc", 0, &Step{ID: "r", Kind: StepRead, State: StepDone, Target: "a.md"})
@@ -60,6 +61,7 @@ func TestBubbleGlassCallback(t *testing.T) {
 
 // 玻璃气泡的上沿有一道高光、不描边：气泡最上面一行像素比中间亮（浅色）或更亮（深色），最左一列没有一圈线。
 func TestBubbleGlassRim(t *testing.T) {
+	t.Parallel()
 	for _, dark := range []bool{false, true} {
 		s := DefaultSettings()
 		s.Dark = dark

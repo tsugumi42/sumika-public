@@ -57,6 +57,7 @@ func metaJPEG(t *testing.T) []byte {
 
 // 真 HTTP 下载和落盘，断言事务提交后的元数据；单帧 GIF 不能误当动图。
 func TestDownloadImageMetadata(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		body []byte
@@ -94,6 +95,7 @@ func TestDownloadImageMetadata(t *testing.T) {
 
 // 旧 done 行启动后补齐；缺文件排在前面也不阻塞后续，结束后不再刷日志。
 func TestBackfillImageMetadata(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	missing := e.addEvent([]types.Seg{{Kind: types.SegImage, Hash: strings.Repeat("a", 64)}}, "")
 	if err := e.st.PutMediaFetch(store.MediaFetch{EventSeq: missing, Kind: "image", State: store.MediaDone, Hash: strings.Repeat("a", 64)}); err != nil {

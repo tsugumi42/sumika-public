@@ -10,6 +10,7 @@ import (
 
 // 撤回的照样显示原文、时间前写"已撤回"，和前后同一个人的消息合组（名字、头像不再出一次）。
 func TestRecalledKeepsTextAndGroup(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 720, NoEnter: true, Group: true}
 	at := time.Date(2026, 11, 6, 22, 0, 0, 0, time.Local)

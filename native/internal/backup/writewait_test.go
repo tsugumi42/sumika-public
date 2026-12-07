@@ -35,6 +35,7 @@ func (f *fx) writeWaitOf(res Result, rel string) (WriteWaitEntry, bool) {
 
 // 一边持续往聊天库写，一边备份：探针探到了、没失败、没有把入库拖到超时；清单里有这一项；顺手量写入方自己看到的最长单次写入（合成数，临时目录上）
 func TestBackupWriteWaitProbe(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.ProbeEvery = 2 * time.Millisecond })
 	f.chatProbe(func(ctx context.Context) (time.Duration, error) { return sqlitesnap.WriteLockWait(ctx, f.chat) })
 	mustExec(t, f.chat, `CREATE TABLE IF NOT EXISTS load (n INTEGER, pad TEXT)`)
@@ -91,6 +92,7 @@ func TestBackupWriteWaitProbe(t *testing.T) {
 
 // 别的连接占着写锁时，备份期间的探测量到这段等待
 func TestBackupWriteWaitSeesBlockedWriter(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.ProbeEvery = 5 * time.Millisecond })
 	// 探针用自己的连接池（和快照用的 f.chat 分开）：被别的连接占着的写锁只拖慢探针，不会让同一个池里的快照也等着
 	probeDB := openRW(t, f.p.ChatDB("qq"))
@@ -157,6 +159,7 @@ func TestBackupWriteWaitSeesBlockedWriter(t *testing.T) {
 
 // 探针一直失败（比如 archive 模式只读连接拿不了写锁）：如实记“没探到”，备份照样做完
 func TestWriteProbeFailureIsCounted(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.ProbeEvery = 2 * time.Millisecond })
 	f.chatProbe(func(context.Context) (time.Duration, error) { return 0, errors.New("拿不了写锁") })
 	res := f.mustRun(ReasonManual)
@@ -168,6 +171,7 @@ func TestWriteProbeFailureIsCounted(t *testing.T) {
 
 // 没有探针的备份：清单里没有这一项（缺着，不是写一个 0）
 func TestNoProbesNoWriteWait(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	if m, _ := ReadManifest(res.Folder); len(m.WriteWait) != 0 {
@@ -177,6 +181,7 @@ func TestNoProbesNoWriteWait(t *testing.T) {
 
 // 探针卡死（不看取消）也不能把备份拖住
 func TestStuckProbeDoesNotBlockBackup(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.ProbeEvery = 2 * time.Millisecond })
 	f.svc.probeStop = 100 * time.Millisecond
 	block := make(chan struct{})
@@ -195,6 +200,7 @@ func TestStuckProbeDoesNotBlockBackup(t *testing.T) {
 }
 
 func TestWriteWaitSummary(t *testing.T) {
+	t.Parallel()
 	n, failed, max := WriteWaitSummary([]WriteWaitEntry{{Path: "a", Samples: 3, MaxMs: 40, Failed: 1}, {Path: "b", Samples: 5, MaxMs: 900}})
 	if n != 8 || failed != 1 || max != 900 {
 		t.Fatalf("%d %d %d", n, failed, max)
@@ -209,6 +215,7 @@ func TestWriteWaitSummary(t *testing.T) {
 
 // 探针失败（比如等满超时）也要把等了多久记进最长：不然最糟的情况反而看不出来
 func TestWriteProbeFailureCountsElapsedWait(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.ProbeEvery = 2 * time.Millisecond })
 	f.chatProbe(func(context.Context) (time.Duration, error) {
 		time.Sleep(40 * time.Millisecond) // 在“等”，等了这么久才放弃

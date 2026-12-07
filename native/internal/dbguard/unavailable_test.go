@@ -7,6 +7,7 @@ import (
 )
 
 func TestUnavailableMessage(t *testing.T) {
+	t.Parallel()
 	err := &Unavailable{
 		File:     `C:\data\go\chat\qq.db`,
 		Track:    "qq",

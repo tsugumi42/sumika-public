@@ -8,6 +8,7 @@ import (
 
 // 开始想的时候，三个点不变，后面长出“正在想”：点的大小、横向位置、气泡高度都和“正在输入”一样。
 func TestThinkingDotsContinueTypingDots(t *testing.T) {
+	t.Parallel()
 	h := Host{T: Derive(DefaultSettings()), Column: 600}
 	dotsOf := func(tt *ui.Tester) (ui.Rect, ui.Rect) {
 		t.Helper()

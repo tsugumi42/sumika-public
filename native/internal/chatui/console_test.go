@@ -10,6 +10,7 @@ import (
 
 // 终端块（主人 2026-11-07：看着像普通文本块，要更像终端）：一块里"$ 命令"接输出，失败的退出码在块里最后一行。
 func TestConsoleBlock(t *testing.T) {
+	t.Parallel()
 	h := Host{T: Derive(DefaultSettings()), Column: 600}
 	st := &Step{ID: "c", Kind: StepCommand, State: StepFailed, Target: "go test ./lamp/...", HasExit: true, ExitCode: 1, Output: "=== RUN   TestLamp\nFAIL\n"}
 	tt := cardTester(h, st, map[string]*bool{})
@@ -34,6 +35,7 @@ func TestConsoleBlock(t *testing.T) {
 
 // 长命令只露前 4 行，"还有 N 行"点开看全部、再点收起。
 func TestConsoleLongCommand(t *testing.T) {
+	t.Parallel()
 	h := Host{T: Derive(DefaultSettings()), Column: 600}
 	st := &Step{ID: "c", Kind: StepCommand, State: StepDone, Target: "cat <<'EOF'\n1\n2\n3\n4\n5\nEOF"}
 	open := map[string]*bool{"c": ptr(true)}
@@ -54,6 +56,7 @@ func TestConsoleLongCommand(t *testing.T) {
 
 // 很多行输出：跑完最高 12 行、默认停在最底下、左下"共 N 行"，"展开全部"最高 30 行；运行中只看最后 6 行；不足 12 行不写行数。
 func TestConsoleLongOutput(t *testing.T) {
+	t.Parallel()
 	h := Host{T: Derive(DefaultSettings()), Column: 600}
 	line := h.monoLine()
 	st := &Step{ID: "c", Kind: StepCommand, State: StepRunning, Target: "go test -v", Output: manyLines(100)}
@@ -88,6 +91,7 @@ func TestConsoleLongOutput(t *testing.T) {
 
 // 颜色控制码剥掉；剥两遍和剥一遍一样；没有 ESC 的原样返回。
 func TestStripANSI(t *testing.T) {
+	t.Parallel()
 	esc := "\x1b"
 	for _, c := range []struct{ in, want string }{
 		{"plain", "plain"},

@@ -13,6 +13,7 @@ import (
 
 // 每种设置组合下令牌都满足几何和对比度规矩（规格九-1）。
 func TestTokensAcrossSettings(t *testing.T) {
+	t.Parallel()
 	for _, text := range []float32{TextMin, TextDefault, TextMax} {
 		for _, radius := range []float32{RadiusMin, RadiusDefault, RadiusMax} {
 			for _, density := range []float32{DensityMin, DensityDefault, DensityMax} {
@@ -73,6 +74,7 @@ func TestTokensAcrossSettings(t *testing.T) {
 }
 
 func TestBubbleCorners(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	r1, j := tk.R1, tk.RJoin
 	h := tk.BubblePadV*2 + tk.BodyLine
@@ -103,6 +105,7 @@ func TestBubbleCorners(t *testing.T) {
 }
 
 func TestJoined(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 11, 6, 12, 0, 0, 0, time.Local)
 	a := &Msg{Sender: "r1", At: at}
 	if !Joined(a, &Msg{Sender: "r1", At: at.Add(899 * time.Second)}, 900*time.Second) {
@@ -166,6 +169,7 @@ func render(t *testing.T, s Settings, group bool, w, h int) (*ui.Tester, Host, [
 
 // 气泡几何（规格九-2）：四角、组内组间间距、名字和头像位置、引用块四边、失败角标贴底。
 func TestBubbleGeometry(t *testing.T) {
+	t.Parallel()
 	for _, dark := range []bool{false, true} {
 		for _, group := range []bool{false, true} {
 			s := DefaultSettings()
@@ -334,6 +338,7 @@ func TestBubbleGeometry(t *testing.T) {
 
 // 拖滑块（规格九-3）：改设置后同一帧内字号和圆角就变了。
 func TestSettingsApplyLive(t *testing.T) {
+	t.Parallel()
 	s := DefaultSettings()
 	tk := Derive(s)
 	host := Host{T: tk, SelfChar: CharColors[0], Column: 600, NoEnter: true}
@@ -359,6 +364,7 @@ func TestSettingsApplyLive(t *testing.T) {
 // 让"二十个字 + 句号"刚好挤成两行，句号不能放行首，会带一个字下去，第一行右边空出一截；
 // 正文宽度要等于最长一行，气泡左右内边距相等。
 func TestBubbleFitsLongestLine(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	host := Host{T: tk, SelfChar: CharColors[0], NoEnter: true, Column: 600}
 	var charW float32
@@ -394,6 +400,7 @@ func TestBubbleFitsLongestLine(t *testing.T) {
 
 // 右下角时间的位置（Telegram 占位块）：挂在最后一行 / 另起一行 / 挂在表情那排 / 表情满了另起一行。
 func TestInfoPlacement(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	at := time.Date(2026, 11, 6, 13, 50, 0, 0, time.Local)
 	many := []Reaction{{Emoji: "⭐", Count: 1}, {Emoji: "😢", Count: 3, Mine: true}, {Emoji: "👍", Count: 12}, {Emoji: "🎉", Count: 2}, {Emoji: "😂", Count: 5}, {Emoji: "❤", Count: 7}, {Emoji: "🔥", Count: 9}, {Emoji: "👀", Count: 4}}
@@ -595,6 +602,7 @@ func twemojiDir(t *testing.T) string {
 // Strong 档（会话列表选中行这类）：每个角色色、浅深两种模式，白字和 90% 白次要字都过 WCAG 4.5:1，
 // 并且是过线的最亮一档（再亮 0.01 就不过；角色色本身够深时直接用它）。主人 11-06：换主题色要能按公式自动更新。
 func TestStrongAccentContrast(t *testing.T) {
+	t.Parallel()
 	white := ui.Color{R: 255, G: 255, B: 255, A: 255}
 	for _, dark := range []bool{false, true} {
 		s := DefaultSettings()
@@ -627,6 +635,7 @@ func TestStrongAccentContrast(t *testing.T) {
 // 撤回消息的字要读得清（审查 A1）：Bun 那种整块 opacity 0.55 会把字压到约 2.3:1。
 // 按实际画出来的像素量：字最深的那一点对气泡底色至少 4.5（浅深 × 有无壁纸 × 她的和我的）。
 func TestRecalledReadable(t *testing.T) {
+	t.Parallel()
 	uitest.RequireGlyphs(t)
 	for _, dark := range []bool{false, true} {
 		for _, wall := range []bool{false, true} {
@@ -663,6 +672,7 @@ func TestRecalledReadable(t *testing.T) {
 
 // 相贴小角固定 6，圆角滑块从最小拖到最大都不变（ADR-285 第 3 条）。
 func TestJoinRadiusFixed(t *testing.T) {
+	t.Parallel()
 	for r := float32(RadiusMin); r <= RadiusMax; r++ {
 		s := DefaultSettings()
 		s.Radius = r
@@ -675,6 +685,7 @@ func TestJoinRadiusFixed(t *testing.T) {
 
 // 别人消息上"我点过的"表情回应用我自己的强调色，不用发送人的角色色（ADR-285 第 8 条）。
 func TestMineReactionUsesSelfAccent(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	self, other := CharColors[0], CharColors[3]
 	host := Host{T: tk, SelfChar: self, Column: 600, NoEnter: true}
@@ -700,6 +711,7 @@ func TestMineReactionUsesSelfAccent(t *testing.T) {
 
 // 有壁纸时自己的气泡也有 sh-1 投影（Bun chat.css:529；审查 B4）：气泡下沿往下 1 像素比底色深；没壁纸时不深。
 func TestSelfBubbleShadowOnWallpaper(t *testing.T) {
+	t.Parallel()
 	for _, wall := range []bool{true, false} {
 		s := DefaultSettings()
 		s.Wallpaper = wall
@@ -728,6 +740,7 @@ func TestSelfBubbleShadowOnWallpaper(t *testing.T) {
 
 // 段距照 Grok（审查 C1）：空行分段，段间隔一个正文字号，不是一整行；单个换行只换行不加空隙。
 func TestParagraphGap(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	host := Host{T: tk, SelfChar: CharColors[0], Column: 600, NoEnter: true}
 	for _, c := range []struct {
@@ -756,6 +769,7 @@ func TestParagraphGap(t *testing.T) {
 // 减少动态效果时消息进场不位移（R067；审查 C3）：这是 mygo 的 Transition 自己保证的（ui/transition.go:85-88），
 // 这条测试钉住它，升级 mygo 后行为变了会红。进场第一帧看得见字时的位置就是停稳后的位置；平时第一帧偏下。
 func TestEnterRespectsReduceMotion(t *testing.T) {
+	t.Parallel()
 	uitest.RequireWindowsFontMetrics(t, "进场位移的像素")
 	uitest.RequireGlyphs(t)
 	for _, reduce := range []bool{false, true} {
@@ -811,6 +825,7 @@ func textTop(tt *ui.Tester) float32 {
 
 // 引用块里面四边等距（审查 C5）：内距四边一样，竖条离引用块上、下、左相等；字离右边至少 s2；在三档外观下都成立。
 func TestQuoteInnerEqual(t *testing.T) {
+	t.Parallel()
 	for _, s := range []Settings{DefaultSettings(), {Text: TextMin, Radius: RadiusMin, Density: DensityMin}, {Text: TextMax, Radius: RadiusMax, Density: DensityMax}} {
 		tk := Derive(s)
 		host := Host{T: tk, SelfChar: CharColors[0], Column: 600, NoEnter: true}
@@ -842,6 +857,7 @@ func TestQuoteInnerEqual(t *testing.T) {
 // 时间用等宽数字（R046；审查 D2）：字体数字默认不等宽（11:11 比 08:08 窄 14），开了 tnum 时间块宽度不随数字变。
 // 用仓库里的测试子集：数字字形和 tnum 与完整文渊圆体一样，整包不必为这条布局用例复制几十 MB 字体。
 func TestTimeTabularDigits(t *testing.T) {
+	t.Parallel()
 	font := registerTinyTestFont(t)
 	tk := Derive(DefaultSettings())
 	host := Host{T: tk, Font: font, SelfChar: CharColors[0], Column: 600, NoEnter: true}
@@ -859,6 +875,7 @@ func TestTimeTabularDigits(t *testing.T) {
 
 // 角色色阶梯有缓存：缓存命中的结果必须和重新推一遍完全一样，深浅和中性色不同的不能串。
 func TestAccentOfMemoMatchesDerive(t *testing.T) {
+	t.Parallel()
 	for _, dark := range []bool{false, true} {
 		for _, neutral := range []Neutral{NeutralCool, NeutralPlain, NeutralWarm} {
 			s := DefaultSettings()

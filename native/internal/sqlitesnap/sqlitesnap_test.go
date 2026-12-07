@@ -39,6 +39,7 @@ func noSidecars(t *testing.T, file string) {
 }
 
 func TestIntoAndInspect(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db := openRW(t, filepath.Join(dir, "a.db"))
 	mustExec(t, db, `CREATE TABLE events (seq INTEGER PRIMARY KEY, body TEXT)`)
@@ -61,6 +62,7 @@ func TestIntoAndInspect(t *testing.T) {
 }
 
 func TestIntoRefusesExistingDestination(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db := openRW(t, filepath.Join(dir, "a.db"))
 	mustExec(t, db, `CREATE TABLE t (x INTEGER)`)
@@ -77,6 +79,7 @@ func TestIntoRefusesExistingDestination(t *testing.T) {
 }
 
 func TestIntoInMemoryDB(t *testing.T) {
+	t.Parallel()
 	db, err := sql.Open("sqlite", "file::memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -96,6 +99,7 @@ func TestIntoInMemoryDB(t *testing.T) {
 
 // 快照时池里唯一的那条连接不被占着：另一个协程照常写，写入不用等快照做完
 func TestIntoDoesNotHoldThePool(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db := openRW(t, filepath.Join(dir, "a.db"))
 	mustExec(t, db, `CREATE TABLE t (n INTEGER)`)
@@ -137,6 +141,7 @@ func TestIntoDoesNotHoldThePool(t *testing.T) {
 
 // 带了本驱动没有模块的虚表（Bun 记忆库的 vec0）：VACUUM INTO、integrity_check、数行数三步都要能过，虚表不数
 func TestUnknownModuleVirtualTable(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "v.db")
 	db := openRW(t, file)
@@ -176,6 +181,7 @@ func TestUnknownModuleVirtualTable(t *testing.T) {
 }
 
 func TestInspectDetectsCorruption(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db := openRW(t, filepath.Join(dir, "a.db"))
 	mustExec(t, db, `CREATE TABLE t (n INTEGER, pad TEXT)`)

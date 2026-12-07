@@ -10,6 +10,7 @@ import (
 )
 
 func TestProbeMissingFile(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "nope.db")
 	st, err := Probe(context.Background(), file, nil)
 	if err != nil {
@@ -26,6 +27,7 @@ func TestProbeMissingFile(t *testing.T) {
 // 库文件的上级目录位置被一个普通文件占着：这个库就是不存在（Windows 报路径不存在，Linux 报 ENOTDIR），
 // 不是探查出错；是否建得出目录交给后面的建库去报
 func TestProbeParentIsFileMeansMissing(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "go"), []byte("占住目录名"), 0o600); err != nil {
 		t.Fatal(err)
@@ -40,6 +42,7 @@ func TestProbeParentIsFileMeansMissing(t *testing.T) {
 }
 
 func TestProbeReadsVersionsAndSchemaWithoutWriting(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "local.db")
 	db := openTestDB(t, file)
 	execAll(t, db,
@@ -106,6 +109,7 @@ func TestProbeReadsVersionsAndSchemaWithoutWriting(t *testing.T) {
 }
 
 func TestProbeWithoutSchemaTable(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "old.db")
 	db := openTestDB(t, file)
 	execAll(t, db,

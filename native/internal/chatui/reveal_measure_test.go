@@ -13,6 +13,7 @@ import (
 // 量 mygo markdown.Stream 从"消息完成"到全文都显示出来要多久（规格-过程组件 3.7：当初 mygo 没有"出完了"的信号，按这里量的数估；0.8.0 有了 markdown.Revealed 以后只留着对照，
 // 也用来核对 Revealed 报得准不准）。设 CHATUI_MEASURE_REVEAL=1 才跑，结果打在日志里。
 func TestMeasureRevealCatchUp(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("CHATUI_MEASURE_REVEAL") == "" {
 		t.Skip("设 CHATUI_MEASURE_REVEAL=1 才量")
 	}

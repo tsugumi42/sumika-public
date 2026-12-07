@@ -15,6 +15,7 @@ import (
 // 换回时改名第一次被拒（Windows 上杀毒、索引程序开着文件的样子）：照 secrets 的重试逻辑
 // 等一下就成功，库照样换回原样。
 func TestOpenRestoreRetriesAccessDeniedRename(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	before := logicalState(t, file)

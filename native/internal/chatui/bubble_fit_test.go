@@ -30,6 +30,7 @@ func bubbleRect(t *testing.T, h Host, m *Msg) ui.Rect {
 
 // 分段消息（宿主现在都走这条）的气泡宽度跟随内容；时间挂在最后一行，短消息只有单行高。
 func TestBlockBubbleShrinksToContent(t *testing.T) {
+	t.Parallel()
 	long := "这是一段很长很长的话，" + "它需要折成好几行才能放进气泡里面去，" + "不然就超出最大宽度了，" + "继续写下去直到足够长为止，再多写一点点。"
 	for _, md := range []bool{false, true} {
 		h := fitHost()
@@ -52,6 +53,7 @@ func TestBlockBubbleShrinksToContent(t *testing.T) {
 
 // 最后一行快满：时间换到下一行，靠右。
 func TestBlockBubbleTimeWrapsWhenLastLineFull(t *testing.T) {
+	t.Parallel()
 	h := fitHost()
 	maxW := h.Column * h.T.BubbleShare
 	textW := maxW - h.T.BubblePadH*2
@@ -74,6 +76,7 @@ func TestBlockBubbleTimeWrapsWhenLastLineFull(t *testing.T) {
 
 // 以图片结尾：时间另起一行（在图片下面），气泡宽度跟图片，不拉满。
 func TestBlockBubbleImageEnd(t *testing.T) {
+	t.Parallel()
 	h := fitHost()
 	h.Media = &blockMedia{state: MediaResult{State: MediaLoading}}
 	m := &Msg{ID: "i", Self: true, At: time.Now(), Blocks: []segview.Block{

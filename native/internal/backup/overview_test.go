@@ -6,6 +6,7 @@ import (
 )
 
 func TestOverview(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.AlertGB = 7 })
 	dir := f.dir()
 	f.mustRun(ReasonDaily)
@@ -30,6 +31,7 @@ func TestOverview(t *testing.T) {
 }
 
 func TestOverviewDirError(t *testing.T) {
+	t.Parallel()
 	p, _ := newPaths(t)
 	svc := New(Options{Paths: p, Dir: filepath.Join(p.Root, "x"), TempRoots: []string{}})
 	o, _ := svc.Overview()

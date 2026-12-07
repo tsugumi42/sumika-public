@@ -11,6 +11,7 @@ import (
 
 // 设 CHATUI_PERF=1 时量带图分块消息的排版和一帧的耗时（AGENTS.md 验收要报实测数）；平时跳过。
 func TestPerfPartsImages(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("CHATUI_PERF") == "" {
 		t.Skip("设 CHATUI_PERF 才量")
 	}

@@ -22,6 +22,7 @@ func utf16Bytes(s string, bigEndian bool) string {
 }
 
 func TestScanUTF16(t *testing.T) {
+	t.Parallel()
 	for _, be := range []bool{false, true} {
 		for _, text := range []string{"号 " + fakeReal, "写信给 " + fakeMail, "编的昵称甲", "Zorvex 说", "qq_group_" + fakeGroup} {
 			enc := utf16Bytes(text, be)
@@ -42,6 +43,7 @@ func TestScanUTF16(t *testing.T) {
 }
 
 func TestLooksUTF16(t *testing.T) {
+	t.Parallel()
 	if !looksUTF16([]byte(utf16Bytes("\ufeff号 "+fakeReal, false))) || !looksUTF16([]byte(utf16Bytes("号 "+fakeReal+" 又一句话，凑够长度", true))) {
 		t.Error("UTF-16 文本要认出来（BOM 或 NUL 规整地隔着）")
 	}
@@ -55,6 +57,7 @@ func TestLooksUTF16(t *testing.T) {
 }
 
 func TestScanFolding(t *testing.T) {
+	t.Parallel()
 	full := func(s string) string { // 半角 ASCII 换成全角
 		var b strings.Builder
 		for _, r := range s {
@@ -93,6 +96,7 @@ func TestScanFolding(t *testing.T) {
 }
 
 func TestScanLongKnownNumbers(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{"0" + fakeReal, fakeReal + "00", "9" + fakeReal + "9", "12" + fakeGroup + "3456", "00000" + fakeReal + "00000"} {
 		if !blocked(text) {
 			t.Errorf("认识的号码嵌在更长的数字里要拦：%s", text)
@@ -105,6 +109,7 @@ func TestScanLongKnownNumbers(t *testing.T) {
 }
 
 func TestScanMoreSecrets(t *testing.T) {
+	t.Parallel()
 	jwt := "ey" + "J" + strings.Repeat("a", 12) + "." + strings.Repeat("b", 12) + "." + strings.Repeat("c", 8)
 	aws := "AK" + "IA" + strings.Repeat("A1", 8)
 	for name, text := range map[string]string{
@@ -141,6 +146,7 @@ func blockedIn(file, text string) bool {
 //
 // 样例里的关键词和值都在运行时拼，源码里直接写会被仓库自己的扫描拦下。
 func TestAssignCodeReferences(t *testing.T) {
+	t.Parallel()
 	tok, key, pw := "to"+"ken", "api"+"Key", "pass"+"word"
 	long := strings.Repeat("a1", 12)
 	notBlockedInCode := []string{
@@ -195,6 +201,7 @@ func TestAssignCodeReferences(t *testing.T) {
 
 // 只有头和载荷两段的 JWT（没有签名段）也拦
 func TestTwoPartJWT(t *testing.T) {
+	t.Parallel()
 	two := "ey" + "J" + strings.Repeat("a", 12) + "." + "ey" + "J" + strings.Repeat("b", 12)
 	if !blocked("token is " + two) {
 		t.Error("两段 JWT 要拦")
@@ -206,6 +213,7 @@ func TestTwoPartJWT(t *testing.T) {
 
 // 本机 Magpie 网关的固定占位令牌（公开约定的值）不拦，其他令牌照拦
 func TestMagpieLocalTokenAllowed(t *testing.T) {
+	t.Parallel()
 	hdr := "Authori" + "zation: Bear" + "er "
 	if blocked(hdr+"magpie-local") || blocked(`"`+hdr+`magpie-local"`) {
 		t.Error("magpie-local 是公开约定的占位令牌，不拦")
@@ -216,6 +224,7 @@ func TestMagpieLocalTokenAllowed(t *testing.T) {
 }
 
 func TestStampKnownOnly(t *testing.T) {
+	t.Parallel()
 	h := strings.Repeat("a", 40)
 	text := "tree " + h + "\nauthor a <x@example.com> " + fakeGroup + " +0800\ncommitter a <x@example.com> 1700000000 +0800\n\n说明\n"
 	var hit bool
@@ -236,6 +245,7 @@ func TestStampKnownOnly(t *testing.T) {
 }
 
 func TestHasOtherEncoding(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]bool{
 		"tree x\nencoding gbk\n\n说明":   true,
 		"tree x\nencoding UTF-8\n\n说明": false,

@@ -17,6 +17,7 @@ func yes(string) bool { return true }
 func no(string) bool  { return false }
 
 func TestStatusHeadTakesFirstQuoteBlockOnly(t *testing.T) {
+	t.Parallel()
 	if got := statusHead(spec("> 状态：a\n>\n> 原话：b")); got != "> 状态：a\n>\n> 原话：b" {
 		t.Fatalf("%q", got)
 	}
@@ -34,6 +35,7 @@ func TestStatusHeadTakesFirstQuoteBlockOnly(t *testing.T) {
 }
 
 func TestStaleWhenPendingAndAllBranchesMerged(t *testing.T) {
+	t.Parallel()
 	if got := staleMergeNote(spec("> 状态：B 在 `feat/a` 上做完，待合并"), yes); !reflect.DeepEqual(got, []string{"feat/a"}) {
 		t.Fatalf("%v", got)
 	}
@@ -43,6 +45,7 @@ func TestStaleWhenPendingAndAllBranchesMerged(t *testing.T) {
 }
 
 func TestNotStaleWhenBranchNotMergedOrOneNotMerged(t *testing.T) {
+	t.Parallel()
 	if got := staleMergeNote(spec("> 状态：待合并 `feat/a`"), no); got != nil {
 		t.Fatalf("%v", got)
 	}
@@ -52,6 +55,7 @@ func TestNotStaleWhenBranchNotMergedOrOneNotMerged(t *testing.T) {
 }
 
 func TestNotStaleWhenNoPendingWordNoBranchOrWordOnlyInBody(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{
 		spec("> 状态：已合 main（abc1234）`feat/a`"),
 		spec("> 状态：待合并"),
@@ -65,6 +69,7 @@ func TestNotStaleWhenNoPendingWordNoBranchOrWordOnlyInBody(t *testing.T) {
 }
 
 func TestOrdinaryPathsInBackticksAreNotBranches(t *testing.T) {
+	t.Parallel()
 	got := branchesIn("> 状态：待合并，见 `native/internal/x`、`docs/规格-y.md`、`feat/z`")
 	if !reflect.DeepEqual(got, []string{"feat/z"}) {
 		t.Fatalf("%v", got)
@@ -76,6 +81,7 @@ func TestOrdinaryPathsInBackticksAreNotBranches(t *testing.T) {
 }
 
 func TestMergedIntoMainQueriesGit(t *testing.T) {
+	t.Parallel()
 	root := mkRepo(t, map[string]string{"a": "1"})
 	git(t, root, "branch", "feat/merged")
 	git(t, root, "checkout", "-q", "-b", "feat/ahead")

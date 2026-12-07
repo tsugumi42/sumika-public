@@ -34,6 +34,7 @@ func countText(tt *ui.Tester, sub string) int {
 
 // 只有一步在等批准：命令原文只出现一次、"想运行"只在摘要行；审批容器没有底色和内距（不是凹块）；按钮是胶囊。
 func TestAskCardLayers(t *testing.T) {
+	t.Parallel()
 	for _, edit := range []bool{false, true} {
 		h := askHost(nil, nil)
 		st := askStep(time.Time{})
@@ -82,6 +83,7 @@ func TestAskCardLayers(t *testing.T) {
 
 // 新卡的键盘和旧写法一样：焦点在卡上 Enter 允许一次、Esc 拒绝；刚出现 500ms 内 Enter 不算；焦点在"拒绝"上 Enter 按拒绝；提交中按钮不响应。
 func TestAskCardKeyboard(t *testing.T) {
+	t.Parallel()
 	var got []string
 	h := askHost(func(string, ApprovalScope) { got = append(got, "允许") }, func(string, string) { got = append(got, "拒绝") })
 	focus := func(tt *ui.Tester) {
@@ -128,6 +130,7 @@ func TestAskCardKeyboard(t *testing.T) {
 
 // 决定过的：气泡里不再有审批块（没有灰底长条）；结果是头部行尾的小图标加两三个字，拒绝用危险色、其余第三级色；没执行的一行命令不在下面再画一遍。
 func TestApprovalResultChip(t *testing.T) {
+	t.Parallel()
 	h := askHost(nil, nil)
 	h.StepOpen = func(string) *bool { b := true; return &b } // 展开：看里面的行
 	ink := func(c ui.Color) [4]uint8 { return [4]uint8{c.R, c.G, c.B, c.A} }
@@ -184,6 +187,7 @@ func TestApprovalResultChip(t *testing.T) {
 
 // 只有一步、气泡收着：决定过的结果在摘要行行尾（不展开也分得出拒绝、超时、撤回）；多步时摘要写总数，行尾不放。
 func TestApprovalResultInCollapsedSummary(t *testing.T) {
+	t.Parallel()
 	h := askHost(nil, nil)
 	for state, want := range map[ApprovalState]string{ApprovalAllowed: "已允许", ApprovalDenied: "已拒绝", ApprovalExpired: "超时", ApprovalRevoked: "已撤回"} {
 		st := &Step{ID: "c", Kind: StepCommand, State: StepStopped, Target: "make", Approval: &Approval{State: state}}

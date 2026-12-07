@@ -10,6 +10,7 @@ import (
 
 // 气泡的状态只在右下角时间那一格写一次，不在正文下面另起一行。
 func TestInfoText(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 11, 9, 2, 31, 0, 0, time.Local)
 	cases := []struct {
 		name string
@@ -35,6 +36,7 @@ func TestInfoText(t *testing.T) {
 }
 
 func TestStatusNoteDrawnOnlyInTimeSlot(t *testing.T) {
+	t.Parallel()
 	h := Host{T: Derive(DefaultSettings()), Column: 600, NoEnter: true}
 	at := time.Date(2026, 11, 9, 2, 31, 0, 0, time.Local)
 	m := &Msg{ID: "m", Text: "两块钱两亿来了", At: at, State: Recalled, Notes: []string{"已撤回"}}

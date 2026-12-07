@@ -20,6 +20,7 @@ func scopeStep(scopes ...ApprovalScope) *Step {
 }
 
 func TestApprovalScopesMenu(t *testing.T) {
+	t.Parallel()
 	for _, word := range []struct {
 		scope ApprovalScope
 		text  string
@@ -49,6 +50,7 @@ func TestApprovalScopesMenu(t *testing.T) {
 }
 
 func TestApprovalNoScopesNoMore(t *testing.T) {
+	t.Parallel()
 	h := Host{T: Derive(DefaultSettings()), Column: 600, SelfChar: CharColors[0]}
 	tt := approvalTester(&h, scopeStep())
 	if _, ok := tt.Find("更多选择"); ok {
@@ -67,6 +69,7 @@ func TestApprovalNoScopesNoMore(t *testing.T) {
 
 // 放行记录：这一步是哪条规则放行的，只在展开这一步时写一行；平时不占地方。
 func TestApprovalRuleLineOnlyWhenOpen(t *testing.T) {
+	t.Parallel()
 	h := Host{T: Derive(DefaultSettings()), Column: 600}
 	steps := []*Step{{ID: "m", Kind: StepCommand, State: StepDone, Target: "mcp_call", Output: "ok", Approval: &Approval{State: ApprovalAuto, AutoReason: "记住的规则：「编的服务 的 编的工具」"}}}
 	open := map[string]*bool{}
@@ -84,6 +87,7 @@ func TestApprovalRuleLineOnlyWhenOpen(t *testing.T) {
 
 // 可选截图（SUMIKA_APPROVAL_SHOT=<目录>）：审批卡带范围菜单、放行记录，浅色和夜间。普通测试不写图。
 func TestApprovalScopesShot(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("SUMIKA_APPROVAL_SHOT")
 	if dir == "" {
 		t.Skip("没设 SUMIKA_APPROVAL_SHOT，不截图")

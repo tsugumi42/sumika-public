@@ -83,6 +83,7 @@ func (r *blockRig) probe(t *testing.T, key string, dx, dy float32) (box, row ui.
 // 只淡入：块的框和整行的框在淡入的每一帧一动不动（块出现那一帧高度一次到位，之后不再变）；取样点的颜色从气泡底逐步变到终点，单调；
 // 放完不再要帧。减少动态效果下各测一次（淡入还在）。
 func TestBlocksFadeInOnlyWhenTheyAppear(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, add, key string
 		dx, dy         float32 // 取样点：块框内；负数从右 / 下边量
@@ -146,6 +147,7 @@ func TestBlocksFadeInOnlyWhenTheyAppear(t *testing.T) {
 
 // 历史消息第一次画就带着块：直接是终点，不淡入；滚出去又回来（行摘掉再画）也不播。
 func TestBlocksDoNotFadeForHistoryOrRemount(t *testing.T) {
+	t.Parallel()
 	for _, add := range []struct{ name, text, key string }{{"代码块", codeAdd, "code"}, {"表格", tableAdd, "table"}} {
 		t.Run(add.name, func(t *testing.T) {
 			r := newBlockRig(t, false, blockText+add.text, Sent)

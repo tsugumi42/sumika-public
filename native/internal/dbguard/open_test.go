@@ -125,6 +125,7 @@ func mustUnavailable(t *testing.T, err error) *Unavailable {
 }
 
 func TestOpenMigrateSecondTrackFailsRestoresFile(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	before := logicalState(t, file)
@@ -165,6 +166,7 @@ func TestOpenMigrateSecondTrackFailsRestoresFile(t *testing.T) {
 // 失败时原库旁有三种旁文件：在换回改名前注入残留的 -wal、-shm、-journal
 // （真实情况是写连接没 checkpoint、异常退出留下的），换回要把三种都删掉，不只 -wal。
 func TestOpenRestoreRemovesResidualSidecars(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	before := logicalState(t, file)
@@ -198,6 +200,7 @@ func TestOpenRestoreRemovesResidualSidecars(t *testing.T) {
 
 // 换回后的验证不通过：注入的改名函数先把换回临时文件里的 qq 迁移记录删掉再覆盖。
 func TestOpenRestoreVerificationFailureKeepsSnapshot(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	o := testOptions(file, new(int))
@@ -235,6 +238,7 @@ func TestOpenRestoreVerificationFailureKeepsSnapshot(t *testing.T) {
 }
 
 func TestOpenTooNewDoesNotOpenWritable(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "chat.db")
 	db := openTestDB(t, file)
 	execAll(t, db,
@@ -268,6 +272,7 @@ func TestOpenTooNewDoesNotOpenWritable(t *testing.T) {
 }
 
 func TestOpenReadNewerDoesNotMigrate(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "chat.db")
 	db := openTestDB(t, file)
 	execAll(t, db,
@@ -316,6 +321,7 @@ func TestOpenReadNewerDoesNotMigrate(t *testing.T) {
 }
 
 func TestOpenNoSpaceSkipsSnapshotAndMigration(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	before := logicalState(t, file)
@@ -342,6 +348,7 @@ func TestOpenNoSpaceSkipsSnapshotAndMigration(t *testing.T) {
 }
 
 func TestOpenSnapshotVerificationFailureDoesNotMigrate(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	before := logicalState(t, file)
@@ -384,6 +391,7 @@ func chatTrack(latest int64) Track {
 }
 
 func TestOpenKeepsThreeSnapshotsAndNeverPrunesFailed(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "chat.db")
 	db := openTestDB(t, file)
 	execAll(t, db,
@@ -449,6 +457,7 @@ func TestOpenKeepsThreeSnapshotsAndNeverPrunesFailed(t *testing.T) {
 }
 
 func TestOpenCreatesNewDBAndWritesVersionTable(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "fresh.db")
 	o := testOptions(file, new(int))
 	db, rep, err := Open(context.Background(), file, []Track{chatTrack(2)}, o)
@@ -609,6 +618,7 @@ func primaryKeys(db *sql.DB, table string) ([]string, error) {
 
 // 只有版本号、没有迁移文件的轨（memory-index）：新建库也不让 goose 碰它，只写版本表。
 func TestOpenCreatesFixedTrackOnly(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "index.db")
 	var fresh []bool
 	o := testOptions(file, new(int))
@@ -647,6 +657,7 @@ func TestOpenCreatesFixedTrackOnly(t *testing.T) {
 
 // 已有库里的固定版本轨（memory-v2.db 的样子：有索引自己的表，版本表也有行）：不跑 goose，行原样保留。
 func TestOpenExistingFixedTrackOnly(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "index.db")
 	db := openTestDB(t, file)
 	execAll(t, db, `CREATE TABLE memory_vectors (id INTEGER PRIMARY KEY)`, schemaDDL(),
@@ -682,6 +693,7 @@ func TestOpenExistingFixedTrackOnly(t *testing.T) {
 
 // 迁移途中取消：换回照样做，返回的是取消错误，不是 restore_failed。
 func TestOpenCancelDuringMigrationRestores(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	before := logicalState(t, file)
@@ -715,6 +727,7 @@ func TestOpenCancelDuringMigrationRestores(t *testing.T) {
 
 // 换回时旁文件删不掉：原因写清楚，快照标 -failed，主文件已经换回。
 func TestOpenRestoreSidecarRemoveFailure(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	o := testOptions(file, new(int))
@@ -751,6 +764,7 @@ func TestOpenRestoreSidecarRemoveFailure(t *testing.T) {
 
 // 持续失败时，同一个库、同一段“从几到几”的失败快照只留最新一份。
 func TestOpenFailedSnapshotsKeepLatestPerSpan(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "qq.db")
 	legacyTwoTrackDB(t, file)
 	calls := 0
@@ -774,6 +788,7 @@ func TestOpenFailedSnapshotsKeepLatestPerSpan(t *testing.T) {
 
 // 有用户表、却一张 goose 表都没有：不是 0 版老库，拒开且一个字节都不写。
 func TestOpenUnknownSchemaRejected(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "alien.db")
 	db := openTestDB(t, file)
 	execAll(t, db, `CREATE TABLE t1 (id INTEGER PRIMARY KEY)`, `INSERT INTO t1 VALUES (1)`)
@@ -804,6 +819,7 @@ func TestOpenUnknownSchemaRejected(t *testing.T) {
 
 // 声明的轨接受没有 goose 表的老库：按 0 版迁移，原有用户表保留。
 func TestOpenAcceptsLegacyWithoutGoose(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "memory.db")
 	db := openTestDB(t, file)
 	execAll(t, db, `CREATE TABLE t1 (id INTEGER PRIMARY KEY, v TEXT)`, `INSERT INTO t1 (v) VALUES ('old')`)
@@ -838,6 +854,7 @@ func TestOpenAcceptsLegacyWithoutGoose(t *testing.T) {
 
 // 0 字节文件按新建走：不拍快照，OpenDB 收到 fresh=true。
 func TestOpenEmptyFileTreatedAsNew(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "empty.db")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -868,6 +885,7 @@ func TestOpenEmptyFileTreatedAsNew(t *testing.T) {
 
 // 探查失败：不是 SQLite 或版本表列类型不对 → probe_failed，错误里不带库里的值。
 func TestOpenProbeFailures(t *testing.T) {
+	t.Parallel()
 	t.Run("不是 SQLite", func(t *testing.T) {
 		file := filepath.Join(t.TempDir(), "not.db")
 		text := strings.Repeat("hello world, not a database. ", 100)
@@ -923,6 +941,7 @@ func TestOpenProbeFailures(t *testing.T) {
 
 // 新建中途失败：这次建的文件删掉，原因 create_failed，详情带迁移号。
 func TestOpenCreateFailureRemovesNewFile(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "new.db")
 	tracks := []Track{mapTrack("chat", 0, map[int64]string{
 		1: markerBreaking + "\n-- +goose Up\nINSERT INTO no_such_table (x) VALUES (1);\n",
@@ -949,6 +968,7 @@ func TestOpenCreateFailureRemovesNewFile(t *testing.T) {
 
 // 文件原来就在（0 字节）：失败只返回，不删它。
 func TestOpenCreateFailureKeepsPreexistingEmptyFile(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "empty.db")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -968,6 +988,7 @@ func TestOpenCreateFailureKeepsPreexistingEmptyFile(t *testing.T) {
 
 // OpenDB 自己失败时，这次调用可能已经建出文件：也要清掉。
 func TestOpenCreateFailureCleansUpOpenDBError(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "new.db")
 	o := testOptions(file, new(int))
 	o.OpenDB = func(f string, fresh bool) (*sql.DB, error) {

@@ -85,6 +85,7 @@ func (r *posRig) checkBar(t *testing.T, name string, band ui.Rect, wantAbove boo
 
 // 不管从哪个方向拖、跨几行，条都不能压住选中的文字；上方放不下放到下方。纯文字和 Markdown 两条路径都测。
 func TestSelectionBarNeverCoversSelectedText(t *testing.T) {
+	t.Parallel()
 	for _, md := range []bool{false, true} {
 		kind := map[bool]string{false: "纯文字", true: "Markdown"}[md]
 		t.Run(kind, func(t *testing.T) {

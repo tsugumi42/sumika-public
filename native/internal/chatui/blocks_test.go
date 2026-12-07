@@ -26,6 +26,7 @@ func (m *blockMedia) Download(_ string, pos int) MediaResult {
 }
 
 func TestBlocksRenderOrderAndHostActions(t *testing.T) {
+	t.Parallel()
 	media := &blockMedia{state: MediaResult{State: MediaFailed, Description: "下载失败", Progress: -1}}
 	var openedID string
 	var openedPos int
@@ -67,6 +68,7 @@ func TestBlocksRenderOrderAndHostActions(t *testing.T) {
 }
 
 func TestMediaProgressAndCancellation(t *testing.T) {
+	t.Parallel()
 	media := &blockMedia{state: MediaResult{State: MediaDownloading, Progress: -1}}
 	var id string
 	pos := -1
@@ -95,6 +97,7 @@ func (genericFaceMedia) Face(id string) MediaResult {
 }
 
 func TestSuperfaceFallbackAndMarkdownDirection(t *testing.T) {
+	t.Parallel()
 	h := Host{T: Derive(DefaultSettings()), Column: 600, NoEnter: true, Media: genericFaceMedia{}, MD: NewMD()}
 	m := &Msg{ID: "m", Self: true, Markdown: true, Blocks: []segview.Block{
 		{Kind: segview.Inline, Runs: []segview.Run{{Text: "**粗体**"}}},
@@ -125,6 +128,7 @@ func (r readyFaceMedia) Face(string) MediaResult {
 }
 
 func TestInlineImageCopiesFaceName(t *testing.T) {
+	t.Parallel()
 	img := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 8, 8)))
 	h := Host{T: Derive(DefaultSettings()), Column: 600, NoEnter: true, Media: readyFaceMedia{img}}
 	m := &Msg{ID: "m", Blocks: []segview.Block{{Kind: segview.Inline, Runs: []segview.Run{
@@ -145,6 +149,7 @@ func TestInlineImageCopiesFaceName(t *testing.T) {
 }
 
 func TestQuoteNavigationAndPreview(t *testing.T) {
+	t.Parallel()
 	var id, target string
 	h := Host{T: Derive(DefaultSettings()), Column: 600, NoEnter: true, OnQuote: func(a, b string) { id, target = a, b }}
 	m := &Msg{ID: "source", Text: "正文", Quote: &Quote{Name: "某人", Text: "原文", Target: "target"}}
@@ -173,6 +178,7 @@ func TestQuoteNavigationAndPreview(t *testing.T) {
 }
 
 func TestInlineLinkOpensOriginalAddress(t *testing.T) {
+	t.Parallel()
 	var got string
 	h := Host{T: Derive(DefaultSettings()), Column: 600, NoEnter: true, OnLink: func(url string) { got = url }}
 	url := "https://example.test/path?x=1"

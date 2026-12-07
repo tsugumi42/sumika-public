@@ -9,6 +9,7 @@ import (
 // 2026-11-15 气泡两边的立体感统一（主人："对方的没有边框，我们的有边框，一边突出，另一边突出还多一圈框"）：
 // 对方的、自己的、过程气泡用同一组投影，都不描边；自己的只靠底色和对方分开。有壁纸、没壁纸、浅色、深色都一样。
 func TestBubbleSidesLiftTheSame(t *testing.T) {
+	t.Parallel()
 	for _, dark := range []bool{false, true} {
 		for _, wall := range []bool{true, false} {
 			s := DefaultSettings()
@@ -56,6 +57,7 @@ func TestBubbleSidesLiftTheSame(t *testing.T) {
 
 // 宿主给了语义色（Colors 不空）时两边也一样：浅色无壁纸时都浮起来，深色无壁纸时都不画阴影；自己的同样不描边。
 func TestBubbleSidesLiftTheSameWithHostColors(t *testing.T) {
+	t.Parallel()
 	for _, dark := range []bool{false, true} {
 		s := DefaultSettings()
 		s.Dark, s.Wallpaper = dark, false

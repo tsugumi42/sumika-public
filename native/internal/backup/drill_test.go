@@ -47,6 +47,7 @@ func (f *fx) makeDrillRun(name string, created time.Time) string {
 }
 
 func TestDrillDue(t *testing.T) {
+	t.Parallel()
 	now := at(20, 12, 0)
 	start := now.Add(-1000 * time.Hour)
 	cases := []struct {
@@ -76,6 +77,7 @@ func TestDrillDue(t *testing.T) {
 }
 
 func TestVerifyRecordsPass(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	res := f.mustRun(ReasonDaily)
 	dataBefore := treeHashes(t, f.data)
@@ -105,6 +107,7 @@ func TestVerifyRecordsPass(t *testing.T) {
 }
 
 func TestVerifyRecordsFailure(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	res := f.mustRun(ReasonDaily)
 	victim := filepath.Join(res.Folder, "data", "config", "sumika.yml")
@@ -131,6 +134,7 @@ func TestVerifyRecordsFailure(t *testing.T) {
 }
 
 func TestVerifyNoBackupOrBadNameIsNotRecorded(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	if _, err := f.svc.Verify(context.Background(), "", DrillManual); !errors.Is(err, ErrNoDrillBackup) {
 		t.Fatalf("一份备份都没有该回 ErrNoDrillBackup：%v", err)
@@ -148,6 +152,7 @@ func TestVerifyNoBackupOrBadNameIsNotRecorded(t *testing.T) {
 }
 
 func TestVerifyDefaultPicksNewestDaily(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	older := f.mustRun(ReasonDaily)
 	f.clock.Add(26 * time.Hour)
@@ -169,6 +174,7 @@ func TestVerifyDefaultPicksNewestDaily(t *testing.T) {
 }
 
 func TestDrillOnlyOurOwnBackups(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	mine := f.mustRun(ReasonDaily)
 	f.clock.Add(26 * time.Hour)
@@ -182,6 +188,7 @@ func TestDrillOnlyOurOwnBackups(t *testing.T) {
 
 // 抽验的临时目录固定在备份目录的上一级里：不在数据目录里，也不在备份目录里（所以轮换和 Scan 看不见它）
 func TestDrillRootNeverInsideData(t *testing.T) {
+	t.Parallel()
 	for _, dir := range []string{"", "上级/子级/备份"} {
 		f := newDrillFx(t, func(o *Options) { o.Dir = dir })
 		root := f.drillRoot()
@@ -206,6 +213,7 @@ func TestDrillRootNeverInsideData(t *testing.T) {
 
 // 只删自己建的：路径重新算一遍，每一条都满足才删
 func TestDrillRemoveOnlyOwn(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	f.mustRun(ReasonDaily)
 	ws := f.drillRoot()
@@ -267,6 +275,7 @@ func TestDrillRemoveOnlyOwn(t *testing.T) {
 
 // 上次进程被杀留下的旧抽验目录：下次抽验前清掉，只清满足全部条件的、超过 1 天的
 func TestDrillSweepsOldRuns(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	f.mustRun(ReasonDaily)
 	f.clock.Add(2 * time.Hour) // 服务是两小时前建的：下面“刚建的”那条要比服务启动晚
@@ -296,6 +305,7 @@ func TestDrillSweepsOldRuns(t *testing.T) {
 }
 
 func TestVerifyCancelDoesNotRecord(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	f.mustRun(ReasonDaily)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -324,6 +334,7 @@ func TestVerifyCancelDoesNotRecord(t *testing.T) {
 }
 
 func TestDrillRecordIgnoresForeignOrBroken(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	f.mustRun(ReasonDaily)
 	dir := f.dir()
@@ -341,6 +352,7 @@ func TestDrillRecordIgnoresForeignOrBroken(t *testing.T) {
 }
 
 func TestDrillKeepsLast20(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	f.mustRun(ReasonDaily)
 	for i := 0; i < 25; i++ {
@@ -357,6 +369,7 @@ func TestDrillKeepsLast20(t *testing.T) {
 
 // Tick：每天备份那段之后才做抽验，这一次刚做过每天备份就先跳过；不到一周不再做；有角色在回复先等；备份在做就让路，下次补
 func TestTickRunsDrillAfterDaily(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	ran, err := f.svc.Tick(context.Background())
 	if err != nil || !ran {
@@ -401,6 +414,7 @@ func TestTickRunsDrillAfterDaily(t *testing.T) {
 }
 
 func TestTickWithoutDrillOption(t *testing.T) {
+	t.Parallel()
 	f := newFx(t) // Drill 默认关
 	f.mustRun(ReasonDaily)
 	f.clock.Add(time.Hour)
@@ -416,6 +430,7 @@ func TestTickWithoutDrillOption(t *testing.T) {
 }
 
 func TestTickDrillWaitsForBusyRoles(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	f.mustRun(ReasonDaily)
 	f.clock.Add(time.Hour)
@@ -432,6 +447,7 @@ func TestTickDrillWaitsForBusyRoles(t *testing.T) {
 }
 
 func TestTickDrillSkipsWhenBusy(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	res := f.mustRun(ReasonDaily)
 	f.clock.Add(time.Hour)
@@ -471,6 +487,7 @@ func TestTickDrillSkipsWhenBusy(t *testing.T) {
 }
 
 func TestDrillFailureBacksOff(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	res := f.mustRun(ReasonDaily)
 	victim := filepath.Join(res.Folder, "data", "config", "sumika.yml")
@@ -496,6 +513,7 @@ func TestDrillFailureBacksOff(t *testing.T) {
 // “上次通过”的规则：只有本数据目录的、抽验当时最新一份好备份，抽验通过才计入；别的数据目录的、旧的备份手动抽验
 // 照样核对、记录，但不计入——不推迟每周抽验、不让 S12 转绿
 func TestDrillCountingRules(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	older := f.mustRun(ReasonDaily)
 	f.clock.Add(26 * time.Hour)
@@ -560,6 +578,7 @@ func TestDrillCountingRules(t *testing.T) {
 
 // 先 verify 后 list：历史还在。每日备份关着时调度不起、refresh 不跑，不先读记录就写会把以前的记录覆盖掉
 func TestVerifyBeforeListKeepsHistory(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t, func(o *Options) { o.Daily = false })
 	f.mustRun(ReasonDaily)
 	var old []DrillRecord
@@ -584,6 +603,7 @@ func TestVerifyBeforeListKeepsHistory(t *testing.T) {
 
 // 记录文件暂时读不了（盘休眠、掉线）：不当成“没有记录”，更不能之后拿只有这几条的内存列表把真实文件覆盖掉
 func TestDrillRecordFileIOErrorDoesNotOverwrite(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	f.mustRun(ReasonDaily)
 	file := filepath.Join(f.dir(), drillFile)
@@ -620,6 +640,7 @@ func TestDrillRecordFileIOErrorDoesNotOverwrite(t *testing.T) {
 
 // 抽验目录本身是联接：副本会写到联接另一头而我们不删联接里的东西，所以建任何东西之前就拒绝，联接另一头没有任何文件
 func TestDrillWorkspaceIsLinkRefused(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	f.mustRun(ReasonDaily)
 	outside := filepath.Join(f.base, "联接另一头")
@@ -641,6 +662,7 @@ func TestDrillWorkspaceIsLinkRefused(t *testing.T) {
 
 // 抽验超时（RunMax）和关机取消是两回事：超时记成失败，走退避，不然每个整点再复制 6 小时
 func TestDrillTimeoutIsRecordedAsFailure(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	f.mustRun(ReasonDaily)
 	f.svc.opt.RunMax = 50 * time.Millisecond
@@ -663,6 +685,7 @@ func TestDrillTimeoutIsRecordedAsFailure(t *testing.T) {
 
 // 临时目录没删掉不能记成通过：副本还留在盘上，S12 要能看到
 func TestDrillRemovalFailureIsFailure(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	f.mustRun(ReasonDaily)
 	real := f.svc.restoreCopy
@@ -682,6 +705,7 @@ func TestDrillRemovalFailureIsFailure(t *testing.T) {
 
 // 上次进程被杀、关机留下的副本：建在本进程启动以前的，进程里第一次 Tick 就清（不等 24 小时、也不等下一次抽验）
 func TestDrillFirstTickSweepsEarlierProcessLeftovers(t *testing.T) {
+	t.Parallel()
 	f := newDrillFx(t)
 	f.mustRun(ReasonDaily)
 	now := f.clock.Now()
@@ -700,6 +724,7 @@ func TestDrillFirstTickSweepsEarlierProcessLeftovers(t *testing.T) {
 
 // 抽验记录文件所在目录名放在 .gitignore 里：默认布局下它在仓库根下，进程被杀会残留一整份数据副本（含明文配置和聊天库），不能被 git add -A 带进提交
 func TestDrillRootIsGitignored(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join("..", "..", "..")
 	b, err := os.ReadFile(filepath.Join(root, ".gitignore"))
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 
 // 提交中：主按钮里转圈，按钮宽度不变，旁边的按钮不跳。
 func TestSubmittingKeepsWidth(t *testing.T) {
+	t.Parallel()
 	h := Host{T: Derive(DefaultSettings()), Column: 720}
 	widths := map[ApprovalState]float32{}
 	xs := map[ApprovalState]float32{}

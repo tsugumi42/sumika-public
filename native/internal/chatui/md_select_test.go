@@ -35,6 +35,7 @@ func newMDSelRig(t *testing.T, withBlocks bool) *selRig {
 }
 
 func TestMarkdownSelectionBarAppears(t *testing.T) {
+	t.Parallel()
 	for _, withBlocks := range []bool{false, true} {
 		for _, target := range []string{"先说一段普通的话", "第一项内容在这", "代码块里的字"} {
 			r := newMDSelRig(t, withBlocks)
@@ -66,6 +67,7 @@ func findText(tt *ui.Tester, s string) (ui.Rect, bool) {
 
 // 拖过正文右边界、在气泡外松手，条也要弹（松手事件不一定落在正文元素里）。
 func TestSelectionBarAppearsWhenReleasedOutsideText(t *testing.T) {
+	t.Parallel()
 	for name, mk := range map[string]func() *selRig{
 		"纯文字":          func() *selRig { return newSelRig(t, selMsgText) },
 		"markdown":     func() *selRig { return newMDSelRig(t, true) },

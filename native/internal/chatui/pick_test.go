@@ -11,6 +11,7 @@ import (
 )
 
 func TestPickerLimitToggleRange(t *testing.T) {
+	t.Parallel()
 	var p Picker
 	order := make([]string, 30)
 	for i := range order {
@@ -58,6 +59,7 @@ func TestPickerLimitToggleRange(t *testing.T) {
 
 // 多选时点消息任意处切换这一条；进出多选行高不变（只多左边距，不跳）。
 func TestPickOverlayToggles(t *testing.T) {
+	t.Parallel()
 	var pk Picker
 	pk.Start("g", "m0")
 	host := Host{T: Derive(DefaultSettings()), Column: 600, NoEnter: true, Group: true, Pick: &pk, PickOrder: func() []string { return []string{"m0", "m1"} }}
@@ -116,6 +118,7 @@ func TestPickOverlayToggles(t *testing.T) {
 
 // 操作条：已选 N 条、复制、引用、取消；多位时弹出对象列表；一位时引用直接给她。
 func TestPickBar(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	var pk Picker
 	pk.Start("g", "m0")

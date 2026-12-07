@@ -96,6 +96,7 @@ func thumb(t *testing.T, c1, c2 color.RGBA) ui.ImageSource {
 }
 
 func TestComposerShots(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("COMPOSER_SHOT")
 	if dir == "" {
 		t.Skip("设 COMPOSER_SHOT 才出图")

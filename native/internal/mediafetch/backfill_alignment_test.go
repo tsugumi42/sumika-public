@@ -21,6 +21,7 @@ func (alignmentZeros) Read(p []byte) (int, error) { clear(p); return len(p), nil
 
 // C03 固定 100 MiB 真边界，视频和文件共用下载设施；流式生成而不分配整个资源。
 func TestAlignmentMediaTypesAndLimits(t *testing.T) {
+	t.Parallel()
 	const limit = int64(100 << 20)
 	for _, kind := range []string{types.SegVideo, types.SegFile} {
 		for _, tc := range []struct {
@@ -95,6 +96,7 @@ func TestAlignmentMediaTypesAndLimits(t *testing.T) {
 
 // C06：近七天文件和图片补扫，本轮新增旧视频 / 文件不受时间窗阻挡。
 func TestAlignmentSweepWindowBoundary(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.f.noVideoTools()
 	now := e.clk.Now()

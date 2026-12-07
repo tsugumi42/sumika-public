@@ -12,6 +12,7 @@ import (
 // 审批倒计时一秒一秒往下数时，左边的时钟图标和数字的起点不许动（主人 2026-11-15：“倒计时的时候，时间 icon 会跳来跳去”）。
 // 根子是正式字体文渊圆体的数字不等宽、Tabular 不起作用，所以用仓库里的文渊圆体子集量（字形和 tnum 取自完整字体；默认字体的数字本来等宽，测不出）。
 func TestApprovalCountdownIconSteady(t *testing.T) {
+	t.Parallel()
 	font := registerTinyTestFont(t) // 小字体子集也有等宽数字（tnum）；完整字体会让后面每个 Tester 都复制一份
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 600, SelfChar: CharColors[0], Font: font}

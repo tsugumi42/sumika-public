@@ -10,6 +10,7 @@ import (
 // 主人 2026-11-16 在画廊里发现：同一个气泡里“重新来”换上一张新卡（新的步骤 ID）以后，再做决定，卡就不再逐帧收成一行了。
 // 第二张、第三张卡都要和第一张一样：高度逐帧收、终点等于冷渲染的结果行。
 func TestAskCardCollapsesAgainAfterNewStep(t *testing.T) {
+	t.Parallel()
 	h := askHost(nil, nil)
 	st := askStep(time.Time{})
 	m := procMsg("p", 0, st)
@@ -49,6 +50,7 @@ func TestAskCardCollapsesAgainAfterNewStep(t *testing.T) {
 // 第一张卡收成一行以后，用户点开那一行看了细节（这条消息记成“展开着”）；“重来”换上新卡、再做决定，
 // 新卡照样要自己收成一行，不能因为上一张卡留下的“展开着”就直接把内容换掉（主人 2026-11-16 在画廊“审批卡”试一试里碰到）。
 func TestAskCardCollapsesAgainAfterUserOpened(t *testing.T) {
+	t.Parallel()
 	h := askHost(nil, nil)
 	opened := map[string]*bool{}
 	h.StepOpen = func(id string) *bool {

@@ -4,27 +4,72 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"sumika-native/internal/devtools/gitrun"
 )
 
-// 测试里起 git：环境里的 GIT_* 一律清掉（LESSONS：钩子里继承的 GIT_DIR 会让 git 改到真仓库）；Staged 自己继承 os.Environ()，所以要在进程环境里清。
-func clearGitEnv(t *testing.T) {
+var (
+	hookMainTmp string
+	hookTplOnce sync.Once
+	hookTplDir  string
+	hookTplErr  error
+)
+
+func copyTree(t *testing.T, src, dst string) {
 	t.Helper()
-	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(strings.ToUpper(k), "GIT_") {
-			t.Setenv(k, "")
-			os.Unsetenv(k)
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, b, info.Mode().Perm())
+	})
+	if err != nil {
+		t.Fatalf("复制模板仓库失败：%v", err)
 	}
-	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(t.TempDir()))
-	t.Setenv("GOWORK", "off") // 临时目录里的小模块不要被外面的 go.work 收编
+}
+
+func buildHookRepoTemplate() (string, error) {
+	hookTplOnce.Do(func() {
+		dir := filepath.Join(hookMainTmp, "tpl-repo")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			hookTplErr = err
+			return
+		}
+		for _, args := range [][]string{{"init", "-q"}, {"config", "core.autocrlf", "false"}} {
+			if _, code, err := gitrun.Run(dir, nil, nil, args...); err != nil || code != 0 {
+				hookTplErr = fmt.Errorf("git %v 失败：code=%d err=%v", args, code, err)
+				return
+			}
+		}
+		hookTplDir = dir
+	})
+	return hookTplDir, hookTplErr
 }
 
 func git(t *testing.T, dir string, args ...string) {
@@ -36,10 +81,12 @@ func git(t *testing.T, dir string, args ...string) {
 
 func newRepo(t *testing.T) string {
 	t.Helper()
-	clearGitEnv(t)
+	tpl, err := buildHookRepoTemplate()
+	if err != nil {
+		t.Fatalf("建模板仓库失败：%v", err)
+	}
 	dir := t.TempDir()
-	git(t, dir, "init", "-q")
-	git(t, dir, "config", "core.autocrlf", "false")
+	copyTree(t, tpl, dir)
 	return dir
 }
 
@@ -88,6 +135,7 @@ func fake(name string, code int, text string) Item {
 }
 
 func TestExecuteAllGreen(t *testing.T) {
+	t.Parallel()
 	out, code := execute(t, t.TempDir(), []Item{fake("甲", 0, "甲的输出\n"), fake("乙", 0, "")}, nil)
 	if code != 0 {
 		t.Fatalf("全过应退出 0：%d\n%s", code, out)
@@ -99,6 +147,7 @@ func TestExecuteAllGreen(t *testing.T) {
 
 // 改坏检查 2 的靶子：只要有一项红，退出码就是 1，其余项照跑、照打印。
 func TestExecuteRedItemMakesExitCodeOne(t *testing.T) {
+	t.Parallel()
 	for _, red := range []int{1, 2, 255} {
 		items := []Item{fake("甲", 0, "甲\n"), fake("乙", red, "乙出错了\n"), fake("丙", 0, "丙\n")}
 		out, code := execute(t, t.TempDir(), items, nil)
@@ -114,6 +163,7 @@ func TestExecuteRedItemMakesExitCodeOne(t *testing.T) {
 }
 
 func TestExecuteCountsNotPicked(t *testing.T) {
+	t.Parallel()
 	items := []Item{fake("总跑", 0, ""), {Name: "只跑 ts", Globs: []string{"**/*.ts"}, Run: func(*Ctx, []string, io.Writer) int { return 0 }}}
 	out, code := execute(t, t.TempDir(), items, []string{"a.md"})
 	if code != 0 || !strings.Contains(out, "汇总：1 项过、0 项红、1 项没挑上") {
@@ -125,6 +175,7 @@ func TestExecuteCountsNotPicked(t *testing.T) {
 }
 
 func TestExecutePanicIsRedAndOthersStillRun(t *testing.T) {
+	t.Parallel()
 	boom := Item{Name: "崩", Run: func(*Ctx, []string, io.Writer) int { panic("炸了") }}
 	out, code := execute(t, t.TempDir(), []Item{boom, fake("好", 0, "好的输出\n")}, nil)
 	if code != 1 || !strings.Contains(out, "检查自己崩溃了：炸了") || !strings.Contains(out, "好的输出") {
@@ -134,6 +185,7 @@ func TestExecutePanicIsRedAndOthersStillRun(t *testing.T) {
 
 // 改坏检查 3 的靶子：并行的几项各有各的输出，段里只能有自己的行（规格“禁止的偷懒写法”：并行项不共用输出）。
 func TestExecuteOutputsStaySeparate(t *testing.T) {
+	t.Parallel()
 	var items []Item
 	for i := 0; i < 8; i++ {
 		tag := fmt.Sprintf("项%d", i)
@@ -173,6 +225,7 @@ func TestExecuteOutputsStaySeparate(t *testing.T) {
 }
 
 func TestStagedOnlyACMRAndSlashPaths(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	put(t, dir, "old.go", "package x\n")
 	put(t, dir, "gone.go", "package x\n")
@@ -203,7 +256,7 @@ func TestStagedOnlyACMRAndSlashPaths(t *testing.T) {
 }
 
 func TestStagedFailsOutsideRepo(t *testing.T) {
-	clearGitEnv(t)
+	t.Parallel()
 	if _, err := Staged(t.TempDir(), os.Environ()); err == nil {
 		t.Fatal("不在仓库里应报错，不能当作没有暂存文件放行")
 	}
@@ -211,6 +264,7 @@ func TestStagedFailsOutsideRepo(t *testing.T) {
 
 // 接线：真的挑选表里的“冲突标记”项，对暂存区里的冲突标记要红，没有就过。
 func TestConflictItemWired(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	put(t, dir, "ok.md", "# 干净\n")
 	git(t, dir, "add", "ok.md")
@@ -229,6 +283,7 @@ const goodGo = "package x\n\nfunc F() int { return 1 }\n"
 
 // CRLF 的工作区（autocrlf 签出来的 .go 是 CRLF）：Go格式 读暂存区里的 LF，不误报。
 func TestGoFmtItemIgnoresCRLFWorkingTree(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	put(t, dir, "native/x.go", goodGo)
 	git(t, dir, "add", "native/x.go")
@@ -256,6 +311,7 @@ func goModule(t *testing.T) string {
 }
 
 func TestGoVetItem(t *testing.T) {
+	t.Parallel()
 	dir := goModule(t)
 	vet := pick(t, "Go检查")
 	if out, code := execute(t, dir, vet, []string{"native/bad/b.go"}); code != 1 || !strings.Contains(out, "Printf") {
@@ -270,6 +326,7 @@ func TestGoVetItem(t *testing.T) {
 }
 
 func TestGoVetSkipsPackagesWithoutBuildableFilesAndDeletedDirs(t *testing.T) {
+	t.Parallel()
 	dir := goModule(t)
 	put(t, dir, "native/lin/a_plan9.go", "package lin\n\nfunc F() {}\n") // 本机（Windows / Linux）都不编
 	vet := pick(t, "Go检查")
@@ -282,11 +339,36 @@ func TestGoVetSkipsPackagesWithoutBuildableFilesAndDeletedDirs(t *testing.T) {
 }
 
 // 测试二进制自己当“假 go”：HOOK_TEST_FAKE_GO=1 时什么都不做、退出 0（给“手敲假 go 不能让 vet 恒过”的测试用）。
+// 同时在进程级一次性清掉 GIT_* 并设隔离环境，让绝大多数用例可安全并行。
 func TestMain(m *testing.M) {
 	if os.Getenv("HOOK_TEST_FAKE_GO") == "1" {
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(strings.ToUpper(k), "GIT_") {
+			os.Unsetenv(k)
+		}
+	}
+	tmp, err := os.MkdirTemp("", "hook-test-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "创建临时目录失败：%v\n", err)
+		os.Exit(1)
+	}
+	hookMainTmp = tmp
+	emptyCfg := filepath.Join(tmp, "gitconfig")
+	if err := os.WriteFile(emptyCfg, nil, 0o644); err != nil {
+		os.RemoveAll(tmp)
+		fmt.Fprintf(os.Stderr, "写空 gitconfig 失败：%v\n", err)
+		os.Exit(1)
+	}
+	os.Setenv("GIT_CEILING_DIRECTORIES", os.TempDir())
+	os.Setenv("GIT_CONFIG_GLOBAL", emptyCfg)
+	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	os.Setenv("GOWORK", "off")
+	code := m.Run()
+	os.RemoveAll(tmp)
+	os.Exit(code)
 }
 
 // 改坏检查靶子：go list 失败（GOFLAGS 坏了）不能当成“这个包没有可编的文件”放行，必须红并写出原因。
@@ -324,6 +406,7 @@ func TestGoVetIgnoresSumikaDevGo(t *testing.T) {
 
 // 完整路径：非空暂存区 → 取暂存文件 → 按表挑项 → 执行 → 退出码（临时仓库，GIT_* 已清）。
 func TestPreCommitFullPath(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	items := pick(t, "冲突标记", "Go格式", "扫描自测")
 	put(t, dir, "native/ok.go", goodGo)
@@ -372,6 +455,7 @@ func TestSpawnDropsGitEnv(t *testing.T) {
 
 // 暂存区什么都没有：整个钩子跳过（和原 lefthook 一样），退出 0；只有删除时 stagedAny 看得到、Staged 看不到。
 func TestPreCommitSkipsWhenNothingStaged(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	put(t, dir, "a.go", "package x\n")
 	git(t, dir, "add", ".")
@@ -390,6 +474,7 @@ func TestPreCommitSkipsWhenNothingStaged(t *testing.T) {
 }
 
 func TestHooksRegistered(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"pre-commit", "commit-msg"} {
 		if Hooks[name] == nil {
 			t.Errorf("hook 下少了 %s", name)

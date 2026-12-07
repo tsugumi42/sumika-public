@@ -7,6 +7,7 @@ import (
 )
 
 func TestForwardMediaRestartAfterTreeCommit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	content := png("编的重启图")
 	e.serve("/restart", 200, content)

@@ -8,6 +8,7 @@ import (
 )
 
 func TestForwardImageDownloadAndGuard(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	content := png("编的转发图")
 	e.serve("/forward", 200, content)

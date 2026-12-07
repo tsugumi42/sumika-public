@@ -13,6 +13,7 @@ import (
 
 // Close 里停调度和等这份收尾共用一个期限：卡住的备份不看取消时，两次等待加起来只有一个 CloseWait，不是各等一个
 func TestCloseAndStopShareOneDeadline(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) {
 		o.CloseWait = 300 * time.Millisecond
 		o.Media = MediaNone
@@ -58,6 +59,7 @@ func TestCloseAndStopShareOneDeadline(t *testing.T) {
 
 // 改名重试的上限按行为测：真的把 30 秒（至少）交给底层的改名函数，不是只断言一个常量
 func TestRenameGetsALongRetryBudget(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.Media = MediaNone })
 	var got time.Duration
 	f.svc.replace = func(from, to string, budget time.Duration) error {
@@ -72,6 +74,7 @@ func TestRenameGetsALongRetryBudget(t *testing.T) {
 
 // 一份备份的总时限到点自己取消：测试自己带超时，等事件不等墙钟；总时限设得很大（1000 小时）也照常能做
 func TestRunTimesOutWithOwnGuard(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.RunMax = 100 * time.Millisecond })
 	f.holderSnapshot = func(ctx context.Context, db *sql.DB, dst string) error {
 		<-ctx.Done()
@@ -100,6 +103,7 @@ func TestRunTimesOutWithOwnGuard(t *testing.T) {
 }
 
 func TestRunWithHugeRunMaxStillWorks(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.RunMax = 1000 * time.Hour; o.Media = MediaNone })
 	errc := make(chan error, 1)
 	go func() { _, err := f.run(ReasonManual); errc <- err }()
@@ -116,6 +120,7 @@ func TestRunWithHugeRunMaxStillWorks(t *testing.T) {
 // 本地备份逐字节复制 config/（含明文配置、.bak、.env、脚本、BOM、CRLF、二进制），恢复出来要和数据目录一模一样；
 // 只有程序自己的 .sumika-config-* 临时文件不带（规格-数据目录与备份 10.4）
 func TestRunConfigFilesAreByteIdentical(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	cfg := f.p.ConfigDir()
 	files := map[string]string{
@@ -157,6 +162,7 @@ func TestRunConfigFilesAreByteIdentical(t *testing.T) {
 
 // config/skills 这类目录整个是联接：属于要备份的内容，没法带，这份记 bad 并点名（不是悄悄 ok）
 func TestRunConfigDirLinkIsProblem(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	outside := t.TempDir()
 	write(t, filepath.Join(outside, "SKILL.md"), "技能")
@@ -173,6 +179,7 @@ func TestRunConfigDirLinkIsProblem(t *testing.T) {
 // isConfigTemp 的 underDir 那一半：只有 config/ 下的 .sumika-config-* 是程序自己的临时文件不带；
 // 别处（go/、plugins/）碰巧叫这个名字的文件是数据，照常带
 func TestConfigTempNameOnlySkippedUnderConfig(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	write(t, filepath.Join(f.p.ConfigDir(), ".sumika-config-1"), "临时")
 	write(t, filepath.Join(f.p.ConfigDir(), "history", ".sumika-config-2"), "history 里的也是临时")

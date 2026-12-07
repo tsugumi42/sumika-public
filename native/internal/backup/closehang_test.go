@@ -10,6 +10,7 @@ import (
 
 // 调度驱动的备份卡在不看 ctx 的读上：Close 里等调度 goroutine 退出也不能无限等（关机、换 exe 不能挂住）
 func TestSchedulerCloseDoesNotHang(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) {
 		o.CloseWait = 150 * time.Millisecond
 		o.Media = MediaNone
@@ -42,6 +43,7 @@ func TestSchedulerCloseDoesNotHang(t *testing.T) {
 }
 
 func TestStopAloneDoesNotHangEither(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) {
 		o.CloseWait = 100 * time.Millisecond
 		o.Media = MediaNone

@@ -30,6 +30,7 @@ func testQuestion(shown time.Time) QuestionInfo {
 
 // 点选项回调下标；点“先不答”回调 QuestionSkip；提交中按钮禁用。
 func TestQuestionCardClicks(t *testing.T) {
+	t.Parallel()
 	var got []string
 	h := &Host{T: Derive(DefaultSettings()), Column: 600, OnAnswer: func(id string, o int) { got = append(got, fmt.Sprint(id, ":", o)) }}
 	tt := questionTester(h, testQuestion(time.Time{}), 700)
@@ -61,6 +62,7 @@ func TestQuestionCardClicks(t *testing.T) {
 
 // 键盘：焦点在卡上 Esc = 先不答；焦点在卡上 Enter 不替她选；刚出现 500ms 内按钮上的 Enter 不算；焦点在输入框里都不算。
 func TestQuestionCardKeyboard(t *testing.T) {
+	t.Parallel()
 	var got []string
 	h := &Host{T: Derive(DefaultSettings()), Column: 600, OnAnswer: func(id string, o int) { got = append(got, fmt.Sprint(o)) }}
 	focusCard := func(tt *ui.Tester) {
@@ -121,6 +123,7 @@ func TestQuestionCardKeyboard(t *testing.T) {
 
 // 失败写原因、按钮仍可再点；窄窗口、长正文、很长的选项名都不溢出外框。
 func TestQuestionCardErrorAndNarrow(t *testing.T) {
+	t.Parallel()
 	var got []int
 	h := &Host{T: Derive(DefaultSettings()), Column: 600, OnAnswer: func(_ string, o int) { got = append(got, o) }}
 	q := testQuestion(time.Time{})

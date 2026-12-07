@@ -16,6 +16,7 @@ func attOf(kind AttKind, name string) Att {
 }
 
 func TestComposerAttachGoesToTheBlockWithFocus(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	a := r.p.AddQuote(quoted("m1", "甲"), false)
 	b := r.p.AddQuote(quoted("m2", "乙"), false)
@@ -52,6 +53,7 @@ func TestComposerAttachGoesToTheBlockWithFocus(t *testing.T) {
 }
 
 func TestComposerAttachRules(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	first, _ := p.Attach(nil, attOf(AttFile, "同一个.txt"))
 	if again, ok := p.Attach(nil, attOf(AttFile, "同一个.txt")); !ok || again != first || len(p.Main.Atts) != 1 {
@@ -78,6 +80,7 @@ func TestComposerAttachRules(t *testing.T) {
 }
 
 func TestComposerPendingImageBlocksSendUntilSaved(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	id, _ := p.Attach(nil, Att{Kind: AttImage, Name: "粘贴的图片.png", Pending: true})
 	p.Main.Text = "看图"
@@ -94,6 +97,7 @@ func TestComposerPendingImageBlocksSendUntilSaved(t *testing.T) {
 }
 
 func TestComposerAcceptClearsAttachmentsOfTheMainBlock(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	p.Attach(nil, attOf(AttFile, "a.txt"))
 	sent := p.Blocks()
@@ -105,6 +109,7 @@ func TestComposerAcceptClearsAttachmentsOfTheMainBlock(t *testing.T) {
 }
 
 func TestComposerDrawsAttachmentChipsAndRemoves(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	r.p.AddQuote(quoted("m1", "甲"), false)
 	r.p.Attach(r.p.Cards[0], attOf(AttImage, "截图.png"))
@@ -142,6 +147,7 @@ func clipboardFiles(paths ...string) transfer.Data {
 }
 
 func TestComposerPasteImageAndFilesLandOnTheFocusedBlock(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	var gotBlock *Block
 	var gotPNG []byte
@@ -176,6 +182,7 @@ func TestComposerPasteImageAndFilesLandOnTheFocusedBlock(t *testing.T) {
 }
 
 func TestComposerPasteTextAndLinksStayPlainText(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	called := false
 	r.host.OnPasteImage = func(*Block, []byte) { called = true }
@@ -193,6 +200,7 @@ func TestComposerPasteTextAndLinksStayPlainText(t *testing.T) {
 }
 
 func TestComposerDropHotShowsWhereTheFilesWillGo(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	r.p.AddQuote(quoted("m1", "甲"), true)
 	r.tester.Frame()
@@ -210,6 +218,7 @@ func TestComposerDropHotShowsWhereTheFilesWillGo(t *testing.T) {
 }
 
 func TestComposerImagesAreCappedPerMessageAcrossBlocks(t *testing.T) {
+	t.Parallel()
 	p := NewComposer()
 	card := p.AddQuote(quoted("m1", "甲"), false)
 	for i := range MaxImages {
@@ -239,6 +248,7 @@ func TestComposerImagesAreCappedPerMessageAcrossBlocks(t *testing.T) {
 }
 
 func TestComposerClearAllRemovesOneBlocksAttachments(t *testing.T) {
+	t.Parallel()
 	r := newComposerRig(t)
 	card := r.p.AddQuote(quoted("m1", "甲"), false)
 	r.p.Attach(card, attOf(AttImage, "一.png"))

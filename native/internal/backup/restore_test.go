@@ -123,6 +123,7 @@ func (f *fx) bigBackup() Result {
 
 // 备份 → 删掉库 → 恢复成新目录 → 各表行数和清单一致（P1-1 的验收原文）
 func TestRestoreRoundTrip(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.bigBackup()
 	m, err := ReadManifest(res.Folder)
@@ -191,6 +192,7 @@ func TestRestoreRoundTrip(t *testing.T) {
 }
 
 func TestRestoreRefusesBadNames(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	dir := f.dir()
@@ -235,6 +237,7 @@ func TestRestoreRefusesBadNames(t *testing.T) {
 }
 
 func TestRestoreAllowsOtherSourceWithNote(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	rewriteManifest(t, res.Folder, func(m *Manifest) { m.Source = "别的电脑上的数据目录" })
@@ -249,6 +252,7 @@ func TestRestoreAllowsOtherSourceWithNote(t *testing.T) {
 
 // 目标目录的各种形状：一律拒绝，不建任何东西、不碰备份和数据目录
 func TestRestoreTargetRules(t *testing.T) {
+	t.Parallel()
 	f := newFx(t, func(o *Options) { o.Dir = "上级/子级/备份" }) // 备份目录在 base/上级/子级/备份：给“备份目录的上级”一个不同于数据目录上级的位置
 	res := f.mustRun(ReasonManual)
 	dir := f.dir()
@@ -335,6 +339,7 @@ func TestRestoreTargetRules(t *testing.T) {
 
 // 上级目录是联接、解开以后落进数据目录里：解到真实路径再比，拒绝
 func TestRestoreTargetViaLinkIntoData(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	link := f.target("通往数据目录的联接")
@@ -350,6 +355,7 @@ func TestRestoreTargetViaLinkIntoData(t *testing.T) {
 
 // Windows 上大小写不同的同一个路径
 func TestRestoreTargetCaseAlias(t *testing.T) {
+	t.Parallel()
 	if !isWindows() {
 		t.Skip("只有 Windows 的路径不分大小写")
 	}
@@ -363,6 +369,7 @@ func TestRestoreTargetCaseAlias(t *testing.T) {
 }
 
 func TestRestoreEmptyExistingTargetOK(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	to := f.target("预先建好的空目录")
@@ -377,6 +384,7 @@ func TestRestoreEmptyExistingTargetOK(t *testing.T) {
 
 // 备份之间的媒体靠硬链接共用：恢复出来的必须是独立的文件，改它不能改到备份
 func TestRestoreCopiesLinkedFiles(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	f.mustRun(ReasonDaily)
 	f.clock.Add(25 * time.Hour)
@@ -417,6 +425,7 @@ func TestRestoreCopiesLinkedFiles(t *testing.T) {
 }
 
 func TestRestoreDetectsHashMismatch(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	victim := filepath.Join(res.Folder, "data", "config", "sumika.yml")
@@ -452,6 +461,7 @@ func TestRestoreDetectsHashMismatch(t *testing.T) {
 }
 
 func TestRestoreDetectsSizeMismatch(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	victim := filepath.Join(res.Folder, "data", "config", "mcp.json")
@@ -465,6 +475,7 @@ func TestRestoreDetectsSizeMismatch(t *testing.T) {
 }
 
 func TestRestoreDetectsMissingFile(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	if err := os.Remove(filepath.Join(res.Folder, "data", "go", "reminders.json")); err != nil {
@@ -482,6 +493,7 @@ func TestRestoreDetectsMissingFile(t *testing.T) {
 
 // 备份文件夹里有清单之外的文件：不恢复它，报告说一句
 func TestRestoreIgnoresExtraFilesInBackup(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	write(t, filepath.Join(res.Folder, "data", "多出来的.txt"), "不在清单里")
@@ -500,6 +512,7 @@ func TestRestoreIgnoresExtraFilesInBackup(t *testing.T) {
 
 // 清单是从盘上读来的数据：不可信的写法一律在开工前拒绝，一个文件都没写，也没写到目标之外
 func TestRestoreRejectsHostileManifest(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	orig, _ := ReadManifest(res.Folder)
@@ -571,6 +584,7 @@ func TestRestoreRejectsHostileManifest(t *testing.T) {
 }
 
 func TestRestoreRowCountMismatch(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	rewriteManifest(t, res.Folder, func(m *Manifest) {
@@ -598,6 +612,7 @@ func TestRestoreRowCountMismatch(t *testing.T) {
 
 // 旧备份没记行数：如实说，不记成失败，也不记成“行数核对通过”
 func TestRestoreUnrecordedRows(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	rewriteManifest(t, res.Folder, func(m *Manifest) {
@@ -622,6 +637,7 @@ func TestRestoreUnrecordedRows(t *testing.T) {
 
 // 哈希是对的，但库本身是坏的（备份时就坏了）：核对不过
 func TestRestoreDBIntegrityFails(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.bigBackup()
 	victim := filepath.Join(res.Folder, "data", "go", "chat", "qq.db")
@@ -654,6 +670,7 @@ func TestRestoreDBIntegrityFails(t *testing.T) {
 }
 
 func TestRestoreRefusesLinkedSource(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	cfg := filepath.Join(res.Folder, "data", "config")
@@ -673,6 +690,7 @@ func TestRestoreRefusesLinkedSource(t *testing.T) {
 }
 
 func TestRestoreRefusesWhenSpaceShort(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	f.svc.free = func(string) (int64, bool) { return 1 << 20, true }
@@ -691,6 +709,7 @@ func TestRestoreRefusesWhenSpaceShort(t *testing.T) {
 }
 
 func TestRestoreRefusesLongPath(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	f.svc.maxPathLen = len(f.base) + 20
@@ -706,6 +725,7 @@ func TestRestoreRefusesLongPath(t *testing.T) {
 
 // 复制到一半出错（盘满）：停下，标记写 failed 并留着，已写出的留着，目录不能当数据目录
 func TestRestoreCopyErrorLeavesIncompleteMarker(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	calls := 0
@@ -732,6 +752,7 @@ func TestRestoreCopyErrorLeavesIncompleteMarker(t *testing.T) {
 
 // 标记在第一个文件之前就写好了：进程在复制中途被杀，留下的目录也不能当数据目录
 func TestRestoreMarkerWrittenBeforeFiles(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	to := f.target("标记先写")
@@ -755,6 +776,7 @@ func TestRestoreMarkerWrittenBeforeFiles(t *testing.T) {
 }
 
 func TestRestoreCancelLeavesMarker(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -788,6 +810,7 @@ func TestRestoreCancelLeavesMarker(t *testing.T) {
 
 // 恢复、备份、抽验共用一把锁：同时来两个、恢复遇到备份、备份遇到恢复，后到的得 ErrBusy
 func TestRestoreBusy(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	entered := make(chan struct{})
@@ -856,6 +879,7 @@ func TestRestoreBusy(t *testing.T) {
 
 // 关机：Close 取消正在做的恢复，不等满期限
 func TestRestoreCloseCancels(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	entered := make(chan struct{})
@@ -886,6 +910,7 @@ func TestRestoreCloseCancels(t *testing.T) {
 // 路径长度按 UTF-16 单位数（Windows 的算法），不按 UTF-8 字节：一个中文字是 1 不是 3。
 // 备份自己写得出的长中文路径，抽验不能因为算法不一样一直失败
 func TestRestoreLongPathCountsUTF16Units(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	m, _ := ReadManifest(res.Folder)
@@ -920,6 +945,9 @@ func TestRestoreLongPathCountsUTF16Units(t *testing.T) {
 // 核对这一层是独立的：复制那一步报告“写对了”，写出去的东西后来变了（杀毒软件、盘坏、别的进程），核对层照样要发现。
 // 篡改备份文件的测试都在复制那一步就被拦下，守不到这一层
 func TestRestoreVerifyLayerCatchesCorruptionAfterCopy(t *testing.T) {
+	t.Parallel()
+	f := newFx(t)
+	res := f.mustRun(ReasonManual)
 	for name, damage := range map[string]func(dst string) error{
 		"改一个字节（哈希不对）": func(dst string) error {
 			b, err := os.ReadFile(dst)
@@ -940,40 +968,43 @@ func TestRestoreVerifyLayerCatchesCorruptionAfterCopy(t *testing.T) {
 		},
 		"删掉（缺文件）": func(dst string) error { return os.Remove(dst) },
 	} {
-		f := newFx(t)
-		res := f.mustRun(ReasonManual)
-		real := f.svc.restoreCopy
-		var victim string
-		f.svc.restoreCopy = func(ctx context.Context, src, dst string) (int64, string, error) {
-			n, sum, err := real(ctx, src, dst)
-			if err == nil && victim == "" && strings.HasSuffix(filepath.ToSlash(dst), "config/mcp.json") {
-				victim = dst
-				if derr := damage(dst); derr != nil {
-					t.Errorf("%s：弄坏不了：%v", name, derr)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			svc := New(f.opt)
+			real := svc.restoreCopy
+			var victim string
+			svc.restoreCopy = func(ctx context.Context, src, dst string) (int64, string, error) {
+				n, sum, err := real(ctx, src, dst)
+				if err == nil && victim == "" && strings.HasSuffix(filepath.ToSlash(dst), "config/mcp.json") {
+					victim = dst
+					if derr := damage(dst); derr != nil {
+						t.Errorf("%s：弄坏不了：%v", name, derr)
+					}
 				}
+				return n, sum, err // 照样报“写对了”
 			}
-			return n, sum, err // 照样报“写对了”
-		}
-		to := f.target("复制之后坏了")
-		rep, err := f.svc.Restore(context.Background(), res.Name, to)
-		if victim == "" {
-			t.Fatalf("%s：没碰到要弄坏的文件", name)
-		}
-		if !errors.Is(err, ErrRestoreFailed) || rep.OK || len(rep.Problems) == 0 || !strings.Contains(strings.Join(rep.Problems, "；"), "config/mcp.json") {
-			t.Errorf("%s：核对层该发现并点名文件：%v %+v", name, err, rep.Problems)
-		}
-		if mk := readMarker(t, to); mk.State != "failed" {
-			t.Errorf("%s：标记该是 failed：%+v", name, mk)
-		}
-		if _, err := paths.Open(to); !errors.Is(err, paths.ErrRestoreIncomplete) {
-			t.Errorf("%s：没通过核对的目录不能当数据目录：%v", name, err)
-		}
+			to := filepath.Join(t.TempDir(), "复制之后坏了")
+			rep, err := svc.Restore(context.Background(), res.Name, to)
+			if victim == "" {
+				t.Fatalf("%s：没碰到要弄坏的文件", name)
+			}
+			if !errors.Is(err, ErrRestoreFailed) || rep.OK || len(rep.Problems) == 0 || !strings.Contains(strings.Join(rep.Problems, "；"), "config/mcp.json") {
+				t.Errorf("%s：核对层该发现并点名文件：%v %+v", name, err, rep.Problems)
+			}
+			if mk := readMarker(t, to); mk.State != "failed" {
+				t.Errorf("%s：标记该是 failed：%+v", name, mk)
+			}
+			if _, err := paths.Open(to); !errors.Is(err, paths.ErrRestoreIncomplete) {
+				t.Errorf("%s：没通过核对的目录不能当数据目录：%v", name, err)
+			}
+		})
 	}
 }
 
 // 数据目录的上级、备份目录的上级各自一格：备份目录放在别处时，数据目录的上级不是备份目录的上级，
 // 这一道检查不会被“备份目录的上级”那一道顶替；上级必然不是空的，也不会被“非空”碰巧拦住（拦的原因要对）
 func TestRestoreTargetParentOfDataOnly(t *testing.T) {
+	t.Parallel()
 	elsewhere := filepath.Join(t.TempDir(), "别处的备份")
 	f := newFx(t, func(o *Options) { o.Dir = elsewhere })
 	res := f.mustRun(ReasonManual)
@@ -989,6 +1020,7 @@ func TestRestoreTargetParentOfDataOnly(t *testing.T) {
 
 // 检查到建立之间有人把目标换成通往数据目录的联接：建完目录以后再核对一遍，不对就一个字都不写
 func TestRestoreTargetSwappedAfterCheck(t *testing.T) {
+	t.Parallel()
 	f := newFx(t)
 	res := f.mustRun(ReasonManual)
 	to := f.target("检查之后被换掉")

@@ -13,6 +13,7 @@ import (
 // 第四轮复核：data/ 进了 git、名单被跟踪、名单缺失或为空、改道名单的环境变量、UTF-16 文件、非 UTF-8 的提交说明。
 
 func TestRunDataPathInGit(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	base := strings.TrimSpace(gitIn(t, dir, "x@example.com", "rev-parse", "HEAD"))
 	write(t, filepath.Join(dir, "data/x.txt"), "普通\n")
@@ -33,6 +34,7 @@ func TestRunDataPathInGit(t *testing.T) {
 }
 
 func TestRunTrackedListRefused(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	gitIn(t, dir, "x@example.com", "add", "-f", "data/dev/private-strings.json")
 	if code, out := run(dir, "--staged"); code != 2 || !strings.Contains(out, "跟踪") {
@@ -41,6 +43,7 @@ func TestRunTrackedListRefused(t *testing.T) {
 }
 
 func TestRunRangeNeedsLists(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	base := strings.TrimSpace(gitIn(t, dir, "x@example.com", "rev-parse", "HEAD"))
 	write(t, filepath.Join(dir, "b.md"), "普通\n")
@@ -105,6 +108,7 @@ func TestRunProductionRejectsScanEnv(t *testing.T) {
 }
 
 func TestRunTreeUTF16(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	tree := t.TempDir()
 	bom := string(rune(0xFEFF))
@@ -123,6 +127,7 @@ func TestRunTreeUTF16(t *testing.T) {
 
 // 提交说明用别的编码存（头里有 encoding gbk，正文是 GBK 字节）：原始字节里的中文名字对不上，另外用 git log --encoding=UTF-8 转一份再扫
 func TestRunNonUTF8Message(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	base := strings.TrimSpace(gitIn(t, dir, "x@example.com", "rev-parse", "HEAD"))
 	tree := strings.TrimSpace(gitIn(t, dir, "x@example.com", "rev-parse", "HEAD^{tree}"))

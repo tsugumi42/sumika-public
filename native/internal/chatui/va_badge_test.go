@@ -10,6 +10,7 @@ import (
 
 // 发送中的时钟和失败角标同位：同一个格子、贴气泡左侧底边。
 func TestSendingSameSpotAsFailed(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 720, NoEnter: true}
 	at := time.Date(2026, 11, 6, 22, 0, 0, 0, time.Local)
@@ -36,6 +37,7 @@ func TestSendingSameSpotAsFailed(t *testing.T) {
 
 // 失败角标看得见的圆和角标的框一样大（规格"18 圆角标"；原来图标四周留白，圆只有约 15）。
 func TestBadgeCircleFillsBox(t *testing.T) {
+	t.Parallel()
 	tk := Derive(DefaultSettings())
 	h := Host{T: tk, Column: 720, NoEnter: true}
 	m := &Msg{ID: "s", Sender: "self", Self: true, At: time.Date(2026, 11, 6, 22, 0, 0, 0, time.Local), Text: "这一条。", State: Failed}

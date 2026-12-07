@@ -38,6 +38,7 @@ func noStateCodes(t *testing.T, tt *ui.Tester, when string) {
 
 // 卡片铺满气泡内宽，文字左边缘贴着卡片内边距，没有给缩略图留的空白；整张卡能点。
 func TestForwardCardFillsAndClicks(t *testing.T) {
+	t.Parallel()
 	f := &segview.Forward{Title: "甲和乙的聊天记录", Lines: [3]string{"甲：早", "乙：[图片]", "甲：[合并转发]"}, Count: 7, State: "ready"}
 	tt, h, opened := fwdRender(t, f)
 	bub := mustFind(t, tt, "气泡")
@@ -71,6 +72,7 @@ func TestForwardCardFillsAndClicks(t *testing.T) {
 
 // 加载中、取不到的文案是人话；空转发、取不到内容也合理；任何状态下都没有状态码。
 func TestForwardCardStates(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		f    *segview.Forward
@@ -102,6 +104,7 @@ func TestForwardCardStates(t *testing.T) {
 
 // 同一族的其他卡片（链接卡、视频、文件）不把内部状态码原样露出来。
 func TestCardsDoNotLeakStateCodes(t *testing.T) {
+	t.Parallel()
 	media := &blockMedia{state: MediaResult{State: MediaMissing, Progress: -1}}
 	h := Host{T: Derive(DefaultSettings()), Column: 600, NoEnter: true, Media: media}
 	m := &Msg{ID: "x", Blocks: []segview.Block{
