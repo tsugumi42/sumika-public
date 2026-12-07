@@ -60,6 +60,6 @@ func (a *App) warnUnknownPlugins() {
 		return
 	}
 	for _, id := range unknownPluginIDs(a.cfg.Plugins.Items, a.hub.PluginStatuses()) {
-		a.logf("配置里的 plugins.%s 没有对应的内置插件，这一节不生效（拼写对吗？现有插件的 id：link-reader、life-tools、userhooks）", id)
+		a.logf("配置里的 plugins.%s 没有对应的内置插件，这一节不生效（拼写对吗？现有插件的 id：link-reader、life-tools）", id)
 	}
 }

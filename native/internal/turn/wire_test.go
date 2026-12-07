@@ -10,10 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"sumika-native/internal/jsjson"
-	"sumika-native/internal/kernel"
 	"sumika-native/internal/llm"
 	"sumika-native/internal/llm/chat"
 	"sumika-native/internal/llm/llmtest"
@@ -226,43 +224,6 @@ func TestWireStoppedAssistantSkipped(t *testing.T) {
 		t.Fatalf("停掉的那条不该出现在请求里：%.500s", body)
 	}
 	wire.Check(t, wireDir, "stopped-skip", body)
-}
-
-// 8. 子任务
-func TestWireSubtask(t *testing.T) {
-	t.Parallel()
-	wd := sameLengthTempDir(t)
-	got := make(chan []byte, 1)
-	h := newHarnessOpts(t, harnessOpts{wd: wd, replies: `[` + textReply + `]`, mutate: func(c *Config) {
-		c.InternalAuthorize = func(context.Context, kernel.Invocation, string) error { return nil }
-	},
-		onBody: func(_ context.Context, body string) {
-			if !strings.Contains(body, "记录线上字节的子任务") {
-				return
-			}
-			select {
-			case got <- []byte(body):
-			default:
-			}
-		},
-	})
-	inv := kernel.Invocation{
-		RootID: "wire-child-root", RunID: "wire-child-run", ParentRunID: "wire-parent-run", Kind: kernel.KindChild,
-		Scope: kernel.Scope{CharacterID: h.c.CharacterID, Conversation: "internal:wire-child", AuthorityID: "wire-authority", AuthorityRevision: 1},
-	}
-	limits := h.hub.Cfg.BudgetConfig.Limits(time.Now())
-	if err := AdmitBudgetRoot(t.Context(), h.hub.Cfg.Budget, inv, limits); err != nil {
-		t.Fatal(err)
-	}
-	handle, err := h.hub.StartInternal(t.Context(), InternalRun{Identity: inv, Goal: "记录线上字节的子任务", ModelID: "test/think", Limits: limits})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := recv(t, got, "子任务第一次请求")
-	if out := recv(t, handle.Done, "子任务完成"); out.Err != nil {
-		t.Fatal(out.Err)
-	}
-	wire.Check(t, wireDir, "subtask", wireMask(wd, body))
 }
 
 // 9. 压缩

@@ -72,15 +72,13 @@ func TestRealSettingsFitWidth(t *testing.T) {
 	longModel := "provider-name/some-very-long-model-name-with-many-suffixes-v4.1-flash-fast-20261102"
 	r := realSettingsOf(t, func(c *config.Config) {
 		c.Source = `D:\一个很深很深的目录\再深一层的目录\又一层\Sumika\data\config\sumika.yml`
-		c.Present = map[string]bool{"tools.workdir": true, "tools.autoApproveDirs": true, "memory.topK": true, "vision.model": true}
+		c.Present = map[string]bool{"memory.topK": true, "vision.model": true}
 		c.Characters = map[string]config.CharacterModels{longID: {Model: longModel, Topic: longModel, Background: longModel}}
 		c.Defaults.BackgroundModel = longModel
 		c.Vision.Model = longModel
 		c.Memory.Rerank.Model = longModel
 		c.Memory.Write.Places = []string{"owner-private", "local-private", "local-group", "platform-private", "platform-group"}
 		c.Memory.Write.ConfirmKinds = []string{"fact", "preference", "promise", "boundary"}
-		c.Tools.Workdir = `D:\Projects\一个很长很长的工作目录名字\子目录\再往下\更深`
-		c.Tools.AutoApproveDirs = []string{`D:\work\notes\很长的笔记目录`, `D:\work\files\收件箱里的另一个目录`, `E:\data\解包数据`}
 	})
 	// 每个显示出来的值出现几次，只拿唯一的值去量相交
 	count := map[string]int{}

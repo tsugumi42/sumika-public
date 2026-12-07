@@ -11,9 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
-	"sumika-native/internal/ecosystem"
 	"sumika-native/internal/kernel"
 	"sumika-native/internal/paths"
 	"sumika-native/internal/store"
@@ -36,7 +34,7 @@ func (webActivity) End(error)                   {}
 func (r resolver) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
 	return r.ips, nil
 }
-func webFixture(t *testing.T) (store.EcosystemStore, ecosystem.Access, kernel.Invocation) {
+func webFixture(t *testing.T) (store.EcosystemStore, kernel.Invocation) {
 	t.Helper()
 	p, err := paths.Init(t.TempDir())
 	if err != nil {
@@ -51,12 +49,8 @@ func webFixture(t *testing.T) (store.EcosystemStore, ecosystem.Access, kernel.In
 			t.Error(err)
 		}
 	})
-	s := kernel.Scope{CharacterID: "fixture", Conversation: "fixture", ScopeID: "fixture", Platform: "local", Channel: "console", Scene: "private", AccountID: "60001", ActorKind: "owner", ActorID: "60002", AuthorityID: ecosystem.ID(), AuthorityRevision: 1}
-	a, err := ecosystem.NewAuthority().Issue(s, []string{"web:search", "web:fetch"}, time.Now().Add(time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return store.EcosystemStore{DB: set.TraceStore().Trace}, a, kernel.Invocation{Scope: s, RootID: ecosystem.ID(), RunID: ecosystem.ID(), Kind: "foreground"}
+	s := kernel.Scope{CharacterID: "fixture", Conversation: "fixture", ScopeID: "fixture", Platform: "local", Channel: "console", Scene: "private", AccountID: "60001", ActorKind: "owner", ActorID: "60002", AuthorityID: "fixture-auth", AuthorityRevision: 1}
+	return store.EcosystemStore{DB: set.TraceStore().Trace}, kernel.Invocation{Scope: s, RootID: "fixture-root", RunID: "fixture-run", Kind: "foreground"}
 }
 func TestWebURLAndQuota(t *testing.T) {
 	ctx := t.Context()
@@ -96,7 +90,7 @@ func TestWebURLAndQuota(t *testing.T) {
 		}
 		return (&net.Dialer{}).DialContext(ctx, network, strings.TrimPrefix(fake.URL, "http://"))
 	}, Version: "fixture"}
-	journal, grant, inv := webFixture(t)
+	journal, inv := webFixture(t)
 	limit := int64(100)
 	credits := int64(10 * 1_000_000)
 	service, err := web.New(web.Options{Enabled: true, Lifetime: webLifetime{}, Policy: policy, Journal: journal, DailySearch: &limit, DailyFetch: &limit, MonthlyMicroCredits: &credits}, tavily.New("fixture-key", nil), fetch)
@@ -104,7 +98,7 @@ func TestWebURLAndQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer service.Close(context.Background())
-	a, err := web.NewAccess(grant, inv)
+	a, err := web.NewAccess(inv, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

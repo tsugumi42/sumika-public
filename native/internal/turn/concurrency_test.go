@@ -7,8 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -313,7 +311,7 @@ func TestSteerDuringTool(t *testing.T) {
 	t.Parallel()
 	var h *harness
 	h = newHarnessOpts(t, harnessOpts{
-		replies: `[{"toolCalls":[{"id":"t1","name":"ls","args":["{\"path\":\".\"}"]}],` + usage + `},` + textReply + `]`,
+		replies: `[{"toolCalls":[{"id":"t1","name":"clipboard","args":["{\"action\":\"read\"}"]}],` + usage + `},` + textReply + `]`,
 		mutate: func(c *Config) {
 			c.ExecTool = func(context.Context, string, string, jsjson.Value) (tools.Result, error) {
 				h.hub.Steer(h.c.CharacterID, "先别列了")
@@ -335,7 +333,7 @@ func TestSteerDuringApproval(t *testing.T) {
 	var h *harness
 	h = newHarnessOpts(t, harnessOpts{
 		mode:    "manual",
-		replies: `[{"toolCalls":[{"id":"w1","name":"write","args":["{\"path\":\"new.txt\",\"content\":\"x\"}"]}],` + usage + `},` + textReply + `]`,
+		replies: `[{"toolCalls":[{"id":"w1","name":"open","args":["{\"target\":\"new.txt\"}"]}],` + usage + `},` + textReply + `]`,
 		mutate: func(c *Config) {
 			c.ExecTool = func(context.Context, string, string, jsjson.Value) (tools.Result, error) {
 				ran++
@@ -415,7 +413,7 @@ func TestStopDuringTool(t *testing.T) {
 	var h *harness
 	cancelled := make(chan bool, 1)
 	h = newHarnessOpts(t, harnessOpts{
-		replies: `[{"toolCalls":[{"id":"t1","name":"ls","args":["{\"path\":\".\"}"]}],` + usage + `},` + textReply + `]`,
+		replies: `[{"toolCalls":[{"id":"t1","name":"clipboard","args":["{\"action\":\"read\"}"]}],` + usage + `},` + textReply + `]`,
 		mutate: func(c *Config) {
 			c.Lifecycle.StopGrace = 50 * time.Millisecond
 			c.Lifecycle.StopGraceSet = true
@@ -452,12 +450,12 @@ func TestStopCancelsOnlyThisConversationsApproval(t *testing.T) {
 	ran := map[string]int{}
 	h := newHarnessOpts(t, harnessOpts{
 		mode: "manual",
-		replies: `[{"toolCalls":[{"id":"w1","name":"write","args":["{\"path\":\"a.txt\",\"content\":\"x\"}"]}],` + usage + `},
-			{"toolCalls":[{"id":"w2","name":"write","args":["{\"path\":\"b.txt\",\"content\":\"y\"}"]}],` + usage + `},` + textReply + `,` + textReply + `]`,
+		replies: `[{"toolCalls":[{"id":"w1","name":"open","args":["{\"target\":\"a.txt\"}"]}],` + usage + `},
+			{"toolCalls":[{"id":"w2","name":"open","args":["{\"target\":\"b.txt\"}"]}],` + usage + `},` + textReply + `,` + textReply + `]`,
 		mutate: func(c *Config) {
 			c.ExecTool = func(_ context.Context, _, _ string, args jsjson.Value) (tools.Result, error) {
 				mu.Lock()
-				ran[args.Obj["path"].Str]++
+				ran[args.Obj["target"].Str]++
 				mu.Unlock()
 				return tools.Result{Text: "写好了"}, nil
 			}
@@ -643,7 +641,7 @@ func TestRaceApproveVsStop(t *testing.T) {
 			ran := 0
 			h := newHarnessOpts(t, harnessOpts{
 				mode:    "manual",
-				replies: `[{"toolCalls":[{"id":"w1","name":"write","args":["{\"path\":\"a.txt\",\"content\":\"x\"}"]}],` + usage + `},` + textReply + `]`,
+				replies: `[{"toolCalls":[{"id":"w1","name":"open","args":["{\"target\":\"a.txt\"}"]}],` + usage + `},` + textReply + `]`,
 				mutate: func(c *Config) {
 					c.ExecTool = func(context.Context, string, string, jsjson.Value) (tools.Result, error) {
 						mu.Lock()
@@ -678,81 +676,5 @@ func TestRaceApproveVsStop(t *testing.T) {
 				t.Fatalf("第 %d 次：卡片结局 %q、执行了 %d 次", i, d, r)
 			}
 		})
-	}
-}
-
-// 两个会话同时改同一个文件（真的 write，不换假工具）：两个都写完、都没报错，文件是其中一份完整的内容，没有写成半截混在一起
-func TestRaceTwoConversationsWriteSameFile(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("压力和规模测试，放在每日整套")
-	}
-	for i := 0; i < fullRuns; i++ {
-		big := func(c string) string { return strings.Repeat(c, 16*1024) }
-		var bmu sync.Mutex
-		both, arrived := make(chan struct{}), 0
-		h := newHarnessOpts(t, harnessOpts{
-			mode: "yolo",
-			onRequest: func(n int) {
-				if n > 2 {
-					return
-				}
-				bmu.Lock()
-				arrived++
-				if arrived == 2 {
-					close(both)
-				}
-				bmu.Unlock()
-				// 另一个会话的第一次请求一直不来（它在请求之前就卡住、出错了）也不要把这一个陪着卡死：10 秒后放行，诊断里看得到
-				select {
-				case <-both:
-				case <-time.After(10 * time.Second):
-				}
-			},
-			replies: `[{"toolCalls":[{"id":"w1","name":"write","args":["{\"path\":\"same.txt\",\"content\":\"` + big("a") + `\"}"]}],` + usage + `},
-				{"toolCalls":[{"id":"w2","name":"write","args":["{\"path\":\"same.txt\",\"content\":\"` + big("b") + `\"}"]}],` + usage + `},` + textReply + `,` + textReply + `]`,
-		})
-		convs := []string{"console:" + h.c.CharacterID, "console:" + h.c.CharacterID + ":side"}
-		var outs []<-chan Outcome
-		for _, conv := range convs {
-			seq, _ := h.st.AppendEvent(store.NewEvent{Channel: "console", Conversation: conv, ActorKind: "owner", ActorID: "owner", Origin: "owner", Kind: "message", Text: "写", CreatedAt: time.Now().UnixMilli()}, []string{h.c.CharacterID})
-			outs = append(outs, h.hub.Respond(Input{CharacterID: h.c.CharacterID, Conversation: conv, Seqs: []int64{seq}, Text: "写", Audience: audience.Console(conv), Addressed: true, Scope: ConsoleScope}))
-		}
-		// 两个一起等，谁先出错先报谁；30 秒没回完就把当时的样子都打出来。2026-10-26 Linux 上靠它查出：审批的关的 IsInside 只认反斜杠，
-		// 工作目录里的写也被判成"在外面"、yolo 下照样问，没人回答就一直等（不是 -race 慢）
-
-		got := make([]bool, len(outs))
-		deadline := time.After(30 * time.Second)
-		for left := len(outs); left > 0; left-- {
-			select {
-			case r := <-outs[0]:
-				got[0] = true
-				outs[0] = nil
-				if r.Err != nil {
-					t.Fatalf("第 %d 次、主窗口那个会话：%v", i, r.Err)
-				}
-			case r := <-outs[1]:
-				got[1] = true
-				outs[1] = nil
-				if r.Err != nil {
-					t.Fatalf("第 %d 次、另一个会话：%v", i, r.Err)
-				}
-			case <-deadline:
-				bmu.Lock()
-				a := arrived
-				bmu.Unlock()
-				t.Fatalf("第 %d 次：30 秒没回完（回完了 %v）\n%s", i, got, h.diagnose(fmt.Sprintf("第一次请求到了 %d 个", a)))
-			}
-		}
-		b, err := os.ReadFile(filepath.Join(h.wd, "same.txt"))
-		if err != nil {
-			t.Fatalf("第 %d 次：%v", i, err)
-		}
-		if s := string(b); s != big("a") && s != big("b") {
-			t.Fatalf("第 %d 次：文件不是其中一份完整的内容（长 %d）", i, len(s))
-		}
-		if h.endedSteps("w1", "w2") != 2 {
-			t.Fatalf("第 %d 次：两个写都应该记了结束", i)
-		}
 	}
 }

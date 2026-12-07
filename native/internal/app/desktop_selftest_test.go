@@ -4,16 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"sumika-native/internal/api"
 	"sumika-native/internal/audience"
+	"sumika-native/internal/jsjson"
 	"sumika-native/internal/llm/llmtest"
 	"sumika-native/internal/store/memsource"
+	"sumika-native/internal/tools"
 )
 
 func selftestReq(text string) SelftestRequest {
@@ -185,12 +186,15 @@ func TestSelftestChatArchiveMode(t *testing.T) {
 func TestSelftestChatRecordsTools(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	_, d := localDesktop(t, e, llmtest.Script{Replies: []llmtest.Reply{llmtest.Call("st-ls", "ls", `{"path":"."}`), llmtest.Text("看完了")}})
-	res, err := d.Reader.SelftestChat(context.Background(), selftestReq("看看目录"))
+	a, d := localDesktop(t, e, llmtest.Script{Replies: []llmtest.Reply{llmtest.Call("st-clip", "clipboard", `{"action":"read"}`), llmtest.Text("看完了")}})
+	a.hub.Cfg.ExecTool = func(_ context.Context, _, _ string, _ jsjson.Value) (tools.Result, error) {
+		return tools.Result{Text: "剪贴板测试内容"}, nil
+	}
+	res, err := d.Reader.SelftestChat(context.Background(), selftestReq("看看剪贴板"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Status != SelftestDone || res.Reply != "看完了" || len(res.Tools) != 1 || res.Tools[0].Name != "ls" || !strings.Contains(res.Tools[0].Args, `"path"`) || res.Tools[0].Status != "done" || res.Tools[0].Error {
+	if res.Status != SelftestDone || res.Reply != "看完了" || len(res.Tools) != 1 || res.Tools[0].Name != "clipboard" || !strings.Contains(res.Tools[0].Args, `"action"`) || res.Tools[0].Status != "done" || res.Tools[0].Error {
 		t.Fatalf("工具记录不对：%+v", res)
 	}
 }
@@ -240,20 +244,24 @@ func TestSelftestChatBusyAndTimeout(t *testing.T) {
 func TestSelftestChatWaitingApproval(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	target := "自检写的文件.txt"
-	args, _ := json.Marshal(map[string]string{"purpose": "写测试文件", "path": target, "content": "获批才写"})
-	a, d := localDesktop(t, e, llmtest.Script{Replies: []llmtest.Reply{llmtest.Call("st-write", "write", string(args)), llmtest.Text("写好了")}})
-	target = filepath.Join(a.workdir(), target)
+	target := "https://example.test/selftest"
+	args, _ := json.Marshal(map[string]string{"target": target})
+	a, d := localDesktop(t, e, llmtest.Script{Replies: []llmtest.Reply{llmtest.Call("st-open", "open", string(args)), llmtest.Text("打开了")}})
+	var opened atomic.Int32
+	a.hub.Cfg.ExecTool = func(_ context.Context, _, _ string, _ jsjson.Value) (tools.Result, error) {
+		opened.Add(1)
+		return tools.Result{Text: "已打开"}, nil
+	}
 	ctx := context.Background()
-	res, err := d.Reader.SelftestChat(ctx, selftestReq("写个文件"))
+	res, err := d.Reader.SelftestChat(ctx, selftestReq("帮我打开链接"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Status != SelftestWaitingApproval || res.Approval == nil || res.Approval.Tool != "write" || !strings.Contains(res.Approval.Subject, target) || res.Approval.ID == "" {
-		t.Fatalf("该停在 write 的审批卡上：%+v", res)
+	if res.Status != SelftestWaitingApproval || res.Approval == nil || res.Approval.Tool != "open" || !strings.Contains(res.Approval.Subject, target) || res.Approval.ID == "" {
+		t.Fatalf("该停在 open 的审批卡上：%+v", res)
 	}
-	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("没批就写了：%v", err)
+	if opened.Load() != 0 {
+		t.Fatalf("没批就执行了：%d", opened.Load())
 	}
 	// 第二条：卡还在、这一轮没取消，回 busy 并带着这张卡
 	again, err := d.Reader.SelftestChat(ctx, selftestReq("再说一句"))
@@ -264,8 +272,8 @@ func TestSelftestChatWaitingApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitIdle(t, d, res.Conversation)
-	if b, err := os.ReadFile(target); err != nil || string(b) != "获批才写" {
-		t.Fatalf("批准后该写入：%q %v", b, err)
+	if opened.Load() != 1 {
+		t.Fatalf("批准后该执行一次：%d", opened.Load())
 	}
 }
 

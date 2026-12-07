@@ -76,12 +76,6 @@ func TestSettingChoicesMatchConfigValues(t *testing.T) {
 	if len(thinkingChoices) != 7 {
 		t.Errorf("思考档位叫法有多余的：%v", thinkingChoices)
 	}
-	l, _ := labelOf("tools.approvalMode")
-	for _, v := range []string{"manual", "auto", "yolo"} {
-		if l.choices[v] == "" {
-			t.Errorf("审批方式 %s 没有中文叫法", v)
-		}
-	}
 	// 读出来的默认值（英文原值）都在叫法表里，界面不会显示英文
 	reader := SettingsReader{Load: func(context.Context) (config.Config, error) { return config.Defaults(), nil }}
 	result, _ := reader.ReadSettings(context.Background())

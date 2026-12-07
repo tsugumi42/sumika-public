@@ -55,7 +55,7 @@ func TestTimelineCoversATurnWithTools(t *testing.T) {
 	base := time.Now()
 	var ticks atomic.Int64
 	h := newHarnessOpts(t, harnessOpts{
-		replies: `[{"toolCalls":[{"id":"a","name":"ls","args":["{\"path\":\"` + secret + `\"}"]}],` + usage + `},{"content":["好了"],` + usage + `}]`,
+		replies: `[{"toolCalls":[{"id":"a","name":"clipboard","args":["{\"action\":\"read\",\"path\":\"` + secret + `\"}"]}],` + usage + `},{"content":["好了"],` + usage + `}]`,
 		mutate: func(c *Config) {
 			c.Now = func() time.Time { return base.Add(time.Duration(ticks.Load()) * execTime) }
 			c.ExecTool = func(ctx context.Context, _, name string, args jsjson.Value) (tools.Result, error) {
@@ -74,7 +74,7 @@ func TestTimelineCoversATurnWithTools(t *testing.T) {
 		}
 	}
 	exec, _ := spanOf(rows, "tool.exec")
-	if exec.name != "ls" || exec.ms != execTime.Milliseconds() {
+	if exec.name != "clipboard" || exec.ms != execTime.Milliseconds() {
 		t.Fatalf("工具执行应记工具名和实际耗时：%+v", exec)
 	}
 	if prep, _ := spanOf(rows, "tool.prepare"); prep.ms != 0 {

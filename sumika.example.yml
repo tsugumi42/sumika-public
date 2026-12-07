@@ -1,5 +1,5 @@
 # Sumika 配置。复制成 sumika.yml 再改；没有 sumika.yml 时全部用这里的默认值。
-# 默认值以 native/internal/config 为准（check:docs 不再对账，见待办"示例配置和 Go 的默认值对账"）；Go 专用的 projectContext 照 native/internal/config/。
+# 默认值以 native/internal/config 为准（check:docs 不再对账，见待办"示例配置和 Go 的默认值对账"）。
 
 console:
   host: 127.0.0.1   # 只能是本机地址（127.0.0.0/8、::1、localhost）；改成别的地址后台会拒绝启动（ADR-106，没有令牌前不开放到局域网 / 公网）
@@ -22,7 +22,7 @@ magpie:
 #     compat: { cacheKey: false }      # 兼容开关，按服务商单独开
 # defaultProvider: magpie              # 裸模型引用归哪个服务商；不写 = magpie
 # 模型引用（下面各处的 model / background / topic / fallbackModels、defaults.backgroundModel、defaults.fallbackModels、
-# agent.advisor.model、agent.verify.model、subagents.model、vision.model 都一样）：写 服务商ID/模型ID，按第一个斜杠切；
+# vision.model 都一样）：写 服务商ID/模型ID，按第一个斜杠切；
 # 不带已声明服务商前缀的裸字符串整串当模型 ID、归 defaultProvider（Magpie 自己的 group/auto-xxx 就是这样）；
 # 也可以写对象 { provider: 服务商ID, model: 模型ID }，读进来等价于字符串；老配置不用改，也不会被自动改写。
 # 现在只有 magpie 接了连接和模型列表，别的服务商的引用会在发请求时明确报"还没有可用的连接"，不会落到 magpie
@@ -268,7 +268,6 @@ proactive:
 notifications:
   goal: true               # 目标达成，或暂停了要你看一眼
   loop: true               # 定期任务有内容要看或出错（每个任务自己的通知档仍有效）
-  approval: true           # 有操作等你批准
   question: true           # 她有问题想问你
   reminder: true           # 提醒到点
 
@@ -359,38 +358,6 @@ expression:
   reviewHours: 3      # 每隔几小时把候选交给 AI 审一批，过了的进"等审核"（ADR-097）；0 = 不自动审
   reviewBatches: 10   # 自动审一次最多几批（一批 10 条）
 
-tools:
-  # workdir: D:\Work   # 读写文件、跑命令的默认工作目录；不写就是用户目录
-  approvalMinutes: 10
-  approvalMode: manual   # manual 每次问 / auto 低风险自动放行 / yolo 全部放行（极危险的仍然问，ADR-021）；设置里改了当场生效，输入框能按会话单独切
-  autoApproveDirs: []    # 自动模式下写文件也能直接放行的目录（工作目录本身总是算在内）
-  lineEnding: auto      # write 新建文件的换行兜底：auto 跟系统（Windows CRLF、别处 LF）/ lf / crlf；已有文件、.editorconfig、Git 检出规则排在它前面，设置里改了当场生效
-  checkpoints:
-    enabled: true  # write/edit/PowerShell 执行前留本地检查点；仅主人主窗口私聊能单次审批回退
-  # find 在范围大（驱动器根、用户目录，或工作目录之外又不在 git 仓库里）时用 Everything 的命令行 es.exe 加速，用不了就静默退回 fd（规格-Bun本地工具补齐）。
-  # 只有 Bun 后台读这一段，Go 后台不认；起点照旧过审批，结果里受保护目录和起点之外的会被丢掉。
-  everything:
-    enabled: true     # false = find 一律用 fd
-    path: ""          # es.exe 的路径；不写就自动找（PATH，再看 Program Files\Everything、D:\Programs\Everything）。写了但文件不存在 = 不用，不悄悄换成别的 es
-    timeoutMs: 3000   # es 最多等多久（100～60000），到点杀掉、退回 fd
-
-# 用户钩子（规格-用户钩子）：工具改完文件后跑 gofmt、回合要结束时跑 go vet 之类，把结果告诉她。
-# 钩子本身写在数据目录的 config/hooks.json（全局）和工作区的 .sumika/hooks.json（项目级，工作区要在下面 projectContext 的可信目录里才跑），
-# 格式和 Claude Code 的 hooks 一样，只认 PostToolUse、Stop；没写文件时什么也不跑。只在本地私聊、本地群聊生效，QQ 不跑。这里只放参数。
-hooks:
-  enabled: true
-  timeoutSeconds: 60     # 命令没写 timeout 时的时限，1～600
-  maxOutputBytes: 8192   # 每条命令的输出最多给她多少字节
-  maxParallel: 4         # 同时跑几条
-  stopMaxContinues: 3    # 结束前钩子没通过时，一轮最多让她接着修几次；0 只跑不续
-
-# Go 后台的项目说明（AGENTS.md 等）；默认开着，但不信任的目录一个都不读：本地聊天里发现说明文件时问一次，答“记住”就不再问（设置 · 工具与审批里能撤）。
-# trustedRoots 是手写预先信任的目录，须为本机存在的绝对真实路径，可以不写。
-projectContext:
-  enabled: true
-  trustedRoots: []
-  userContext: false  # 用户说明根单独启用；受保护路径目前仍按审批未通过处理
-
 # 备份（ADR-069，规格-数据目录与备份第十节）：库、角色卡、配置、草稿、回放样本；放在 dir 下，一份一个文件夹（带 manifest.json）。
 # 每天自动备份启动 2 分钟后、之后每小时看一次：最近 20 小时没有校验通过的每天备份、并且没有角色在回复，就做一份；
 # 保留最近 7 天每天一份加 4 个日历周每周一份，改动前的 30 天，手动的不删。sumika-ctl backup now|list 手动做、看总览
@@ -439,23 +406,6 @@ agent:
     stopGraceMs: 5000             # 已派发工具的宽限期；0 为立即取消，须小于 drainTimeoutMs
     snapshotIntervalMs: 50        # 累计草稿唤醒间隔，终态立即通知
     recoverInputs: hold          # 重启不自动续跑或补发
-  # 独立审阅只用于显式工作；关闭时普通聊天不增加模型请求。开启须先接齐 K1/K2/K3 端口。
-  advisor:
-    enabled: false
-    model: ""              # 开启时必填当前模型列表里的路由，不自动换贵模型
-    mode: checkpoint
-    maxActive: 2            # 全局最多 2，同根同时 1；另合并一份未开始检查点
-    timeoutMs: 30000        # 包括等槽，仍受原根 deadline 限制
-    maxInputTokens: 12000   # 包含固定提示；UTF-8 字节保守计数，整组装入
-    maxOutputTokens: 1024
-    maxFindings: 4          # blocker 也计入
-    maxReviewsPerRoot: 3
-  verify:
-    enabled: false
-    model: ""
-    timeoutMs: 30000
-    maxOutputTokens: 2048
-    maxContinuations: 1     # 停止/失权/预算不足不续；证据未变不重复核验
   maxLive: 8          # 同时保留的对话实例上限
   idleMinutes: 45     # 闲置多久释放（ADR-109：跟缓存寿命对齐，释放后缓存从头算）
   recentMessages: 30  # 重建上下文时至少带最近多少条聊天消息、最多不到两倍：起点锚定在这个数的整数倍上，攒够才整体往后跳，重建前后缓存前缀接得上（通知、她没说出口的不算数，也不进历史）。本地私聊和主人 QQ 私聊不看这个值，从上下文起点读（新话题分隔或会话第一条）
@@ -529,24 +479,12 @@ qq:
     ffprobe: ""             # 视频时长和宽高：先找配置路径，再找 PATH
   forward:
     fetch: true              # 收到的合并转发自动取回（含陌生人），只读查询；她的上下文仍只写占位
-  remoteApproval:            # 主人 QQ 私聊审批（规格-主人QQ私聊审批）；QQ 账号被盗就能执行，默认关；群里不开放
-    enabled: false           # 打开后：本地审批主人离开时发到私聊、回复“同意”就批；主人私聊发起的这一轮能申请执行和写文件
-    awayAfterSeconds: 60     # 本地审批等多少秒、主人又不在才发 QQ（0～600，0 是一出单就发）
   # qqDir、qqDataDir、protocolDir、protocolLogDir：Go 版不读这四项（尚未生效），不用写；旧版“启动时自己找、找到了写回”的做法已经没有
   backfill:
     enabled: true            # 重连后补录空档，只存历史、不触发回复
     groups: true             # 白名单群和私聊一起补（ADR-239）；起点取 qq_sync 水位减 60 秒
 
-# 内核生态来源（均默认关；启用还须宿主身份、来源授权和审批端口）
-skills:
-  enabled: false
-  indexBytes: 8192
-  pageItems: 20
-  readBytes: 32768
-  fileMaxBytes: 1048576
-  contextMaxBytes: 131072
-  scanTimeoutMs: 5000
-  roots: []                  # 宿主绑定稳定 id、path、scope；不自动加载候选产物
+# 联网搜索与百科（默认关；仅所有者本地私聊可用）
 web:
   enabled: false
   search_provider: auto      # auto：按下面的 searchOrder 选第一个可用的（有 key 且没用完；searxng 要配地址；duckduckgo 免 key）；也可直接写其中一家
@@ -575,16 +513,3 @@ web:
     url: ""                  # 自己的 SearXNG 实例地址（实例要启用 json 格式）；不填就不用 searxng
   timezone: Asia/Shanghai
   # dailySearch、dailyFetch、monthlyMicroCredits：本地额度，可选；不写就不限（搜索服务能查到余额时按服务商的真实余额），写了照办，0 表示禁止
-subagents:
-  enabled: false
-  model: ""                  # 必须显式选模型，不隐式使用更贵的模型
-  maxDepth: 1
-  maxActivePerRoot: 4
-  maxActiveGlobal: 8
-  maxActivePerRequester: 2
-  researchTimeoutMs: 120000
-  localTimeoutMs: 900000
-  softRequestBudget: 200      # 一个子代理请求到这个次数时给它一句收尾提示，到 1.5 倍强停（照 omp 的 task.softRequestBudget）；0 = 不设
-  createTimeoutMs: 5000
-  resultTimeoutMs: 5000
-# MCP 另读 config/mcp.json：可以直接贴 Claude Desktop、Claude Code 的 mcpServers 片段（总开关、服务开关、include 不写就是开、全部工具；写了 false 或名单照旧生效）。

@@ -46,7 +46,6 @@ func prepare(ctx context.Context, o options, dir, peerURL, gateway string) (path
 	cfg.Memory.Write.Summarize = []string{}
 	cfg.Backup.Dir = filepath.Join(p.Root, "backups")
 	cfg.Backup.Daily = false
-	cfg.Tools.Workdir = p.Root
 	b, err := yaml.Marshal(cfg)
 	if err != nil {
 		return p, err

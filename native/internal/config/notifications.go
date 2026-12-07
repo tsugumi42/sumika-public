@@ -7,8 +7,6 @@ type Notifications struct {
 	Goal bool `yaml:"goal"`
 	// Loop 定期任务有内容要看或出错（任务自己的“通知档”仍然管得更细）
 	Loop bool `yaml:"loop"`
-	// Approval 有操作等你批准
-	Approval bool `yaml:"approval"`
 	// Question 她有问题想问你
 	Question bool `yaml:"question"`
 	// Reminder 提醒到点了
@@ -17,5 +15,5 @@ type Notifications struct {
 
 // DefaultNotifications 全开
 func DefaultNotifications() Notifications {
-	return Notifications{Goal: true, Loop: true, Approval: true, Question: true, Reminder: true}
+	return Notifications{Goal: true, Loop: true, Question: true, Reminder: true}
 }

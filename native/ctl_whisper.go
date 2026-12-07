@@ -20,7 +20,7 @@ var _ ctlserver.WhisperBackend = (*ctlBackend)(nil)
 var _ ctlserver.WhisperLogBackend = (*ctlBackend)(nil)
 
 func (b *ctlBackend) WhisperCreate(ctx context.Context, req ctlserver.WhisperCreateRequest) (ctlproto.WhisperResult, error) {
-	r, err := b.checkpointReader()
+	r, err := b.desktopReader()
 	if err != nil {
 		return ctlproto.WhisperResult{}, err
 	}
@@ -29,7 +29,7 @@ func (b *ctlBackend) WhisperCreate(ctx context.Context, req ctlserver.WhisperCre
 }
 
 func (b *ctlBackend) WhisperStatus(ctx context.Context, batch string) (ctlproto.WhisperResult, error) {
-	r, err := b.checkpointReader()
+	r, err := b.desktopReader()
 	if err != nil {
 		return ctlproto.WhisperResult{}, err
 	}
@@ -38,7 +38,7 @@ func (b *ctlBackend) WhisperStatus(ctx context.Context, batch string) (ctlproto.
 }
 
 func (b *ctlBackend) WhisperCancel(ctx context.Context, batch string) (ctlproto.WhisperResult, error) {
-	r, err := b.checkpointReader()
+	r, err := b.desktopReader()
 	if err != nil {
 		return ctlproto.WhisperResult{}, err
 	}
@@ -85,7 +85,7 @@ func whisperReply(o backend.WhisperOutcome, err error, create bool) (ctlproto.Wh
 
 // WhisperLog 读对话日志的同一份投影（界面看到的那份）；后端只认自检来源。
 func (b *ctlBackend) WhisperLog(ctx context.Context, args ctlproto.WhisperLogArgs) (ctlproto.WhisperLogResult, error) {
-	r, err := b.checkpointReader()
+	r, err := b.desktopReader()
 	if err != nil {
 		return ctlproto.WhisperLogResult{}, err
 	}
@@ -95,7 +95,7 @@ func (b *ctlBackend) WhisperLog(ctx context.Context, args ctlproto.WhisperLogArg
 
 // WhisperList 列悄悄话的批号和状态，不带正文。
 func (b *ctlBackend) WhisperList(ctx context.Context, selftest bool) (ctlproto.WhisperLogResult, error) {
-	r, err := b.checkpointReader()
+	r, err := b.desktopReader()
 	if err != nil {
 		return ctlproto.WhisperLogResult{}, err
 	}

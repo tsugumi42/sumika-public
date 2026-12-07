@@ -318,7 +318,7 @@ func anyLive(a *app) bool {
 func TestLiveProcessEndToEnd(t *testing.T) {
 	release := make(chan struct{})
 	h := wbUI(t, llmtest.Script{Replies: []llmtest.Reply{
-		{Reasoning: []string{"先", "想想"}, ToolCalls: []llmtest.ToolCall{{ID: "c1", Name: "ls", Args: []string{`{"path":"."}`}}}, Usage: json.RawMessage(`{"prompt_tokens":100,"completion_tokens":10}`)},
+		{Reasoning: []string{"先", "想想"}, ToolCalls: []llmtest.ToolCall{{ID: "c1", Name: "clipboard", Args: []string{`{"action":"read"}`}}}, Usage: json.RawMessage(`{"prompt_tokens":100,"completion_tokens":10}`)},
 		llmtest.Text("看完了"),
 	}}, release)
 	h.tt.Frame()

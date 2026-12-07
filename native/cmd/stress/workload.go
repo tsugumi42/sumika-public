@@ -17,7 +17,6 @@ import (
 	"sync"
 	"time"
 
-	"sumika-native/internal/approval"
 	"sumika-native/internal/config"
 	"sumika-native/internal/llm"
 	"sumika-native/internal/llm/llmtest"
@@ -43,7 +42,6 @@ type kernel struct {
 	records  []requestRecord
 	sessions []*session
 	tools    int
-	gate     *approval.Gate
 }
 
 func newKernel(dir string, n, characters, tools int) (_ *kernel, err error) {
@@ -132,8 +130,7 @@ func newKernel(dir string, n, characters, tools int) (_ *kernel, err error) {
 	if maxLive < 1 {
 		maxLive = 1
 	}
-	k.gate = approval.NewGate(p.Root)
-	cfg := turn.Config{Root: factory, Data: p, Models: modelsByCharacter, Workdir: work, Thinking: "off", RecentMessages: 1000, Now: time.Now, Gate: k.gate, MaxLive: maxLive, IdleAfter: time.Hour, Context: turn.ContextLimits{KeepTokens: 50}, CompactTimeout: 30 * time.Second}
+	cfg := turn.Config{Root: factory, Data: p, Models: modelsByCharacter, Workdir: work, Thinking: "off", RecentMessages: 1000, Now: time.Now, MaxLive: maxLive, IdleAfter: time.Hour, Context: turn.ContextLimits{KeepTokens: 50}, CompactTimeout: 30 * time.Second}
 	k.hub = turn.NewHub(ctx, cfg, k.set, client, models)
 	return k, nil
 }
@@ -143,10 +140,6 @@ func (k *kernel) close() {
 	}
 	if k.hub != nil {
 		k.hub.Idle()
-	}
-	// 审批门的常驻解析器由本次装配创建，和 Hub 一起回收，不能等十分钟闲置超时。
-	if k.gate != nil {
-		k.gate.Analyzer.Close()
 	}
 	if k.server != nil {
 		k.server.CloseClientConnections()

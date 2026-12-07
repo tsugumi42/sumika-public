@@ -39,7 +39,6 @@ var settingLabels = []settingLabel{
 	{key: "appearance.layout", name: "界面布局", help: "几栏、栏宽这些排法"},
 	{key: "occupation", name: "职业", help: "角色在本地干活时的身份"},
 	{key: "models.capabilities", name: "模型能力", help: "模型能不能看图、想多深，要连上网关才知道"},
-	{key: "tools.execution", name: "执行类工具", help: "能不能在这台电脑上跑命令、改文件"},
 	{key: "tools.uiApproval", name: "在窗口里批准", help: "审批请求能不能直接在窗口里点"},
 	{key: "platform.selectedAccount", name: "当前选中的小号", help: "平台账号页现在看的是哪个号"},
 	{key: "platform.connection", name: "平台连接", help: "和 QQ 协议端连上没有"},

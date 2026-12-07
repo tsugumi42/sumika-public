@@ -10,7 +10,6 @@ import (
 	"sumika-native/internal/audience"
 	"sumika-native/internal/lifetools"
 	"sumika-native/internal/linkplugin"
-	"sumika-native/internal/userhooks"
 )
 
 func TestSamplePluginsManifestToggleAndTools(t *testing.T) {
@@ -41,7 +40,7 @@ func TestSamplePluginsManifestToggleAndTools(t *testing.T) {
 
 	for _, s := range a.hub.PluginStatuses() {
 		switch s.ID {
-		case lifetools.ID, linkplugin.ID, userhooks.ID:
+		case lifetools.ID, linkplugin.ID:
 			if s.Name == "" || s.Sub == "" {
 				t.Errorf("%s 的清单应该有名字和说明：%+v", s.ID, s)
 			}
@@ -93,9 +92,4 @@ func TestSamplePluginsManifestToggleAndTools(t *testing.T) {
 		t.Fatal("链接解析关掉以后，详情工具应该消失")
 	}
 	a.hub.SetEnabled(linkplugin.ID, true)
-
-	// 用户钩子：hooks.enabled 默认开，插件开着
-	if got := state(userhooks.ID); got != "active" {
-		t.Fatalf("用户钩子默认开，实际 %s", got)
-	}
 }

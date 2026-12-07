@@ -18,7 +18,7 @@ const ARCH = `${MODULE}/internal/archcheck`
 // 改了这些就整套跑：Go 的测试会读它们（对拍现读提示词和示例卡、bench 读任务），或者是挑包的逻辑本身。
 // web/ 原来也在（2026-10-31），查下来 Go 的测试不读它；2026-11-01 分仓以后它在 sumika-bun 仓库，去掉了
 // sumika.example.yml 原来也在：每加一个配置键都要同步改它，每次都整套 179 个包十来分钟（2026-11-13 主人嫌慢），改成下面 EXAMPLE_READERS 只测读它的包
-export const FULL = [/^native\/go\.(mod|sum)$/, /^prompts\//, /^characters\//, /^scripts\/bench-t2\//, /^scripts\/(pre-push|go-affected|go-verify|server-verify|merge-queue|go-shard|nightly)\.ts$/, /^scripts\/(go-shard\.cmd|run-low\.ps1)$/]
+export const FULL = [/^native\/go\.(mod|sum)$/, /^prompts\//, /^characters\//, /^scripts\/(pre-push|go-affected|go-verify|server-verify|merge-queue|go-shard|nightly)\.ts$/, /^scripts\/(go-shard\.cmd|run-low\.ps1)$/]
 
 // 示例配置由哪些 Go 包的测试读（'' 是根包）：config、desktopread 读内容，app、根包、cmd/sumika-go 认它在不在来找项目根。
 // 2026-11-13 grep 全部 _test.go 得出；go-affected.test.ts 的守卫测试每次重扫，有包的测试提到它却不在这里就红，免得新读者漏测

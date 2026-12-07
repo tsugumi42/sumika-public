@@ -548,7 +548,7 @@ func TestStartNewTopicStopsWhenHubClosing(t *testing.T) {
 	entered, toolRelease := make(chan struct{}, 1), make(chan struct{})
 	barrier, release := make(chan struct{}), make(chan struct{})
 	h, _ := newStartHarness(t, harnessOpts{
-		replies: `[{"toolCalls":[{"id":"t1","name":"ls","args":["{\"path\":\".\"}"]}],` + usage + `},` + textReply + `]`,
+		replies: `[{"toolCalls":[{"id":"t1","name":"clipboard","args":["{\"action\":\"read\"}"]}],` + usage + `},` + textReply + `]`,
 		mutate: func(c *Config) {
 			c.ExecTool = func(context.Context, string, string, jsjson.Value) (tools.Result, error) {
 				entered <- struct{}{}
@@ -590,7 +590,7 @@ func TestStartNewTopicTimeoutReleasesMaintenance(t *testing.T) {
 	t.Parallel()
 	entered, toolRelease := make(chan struct{}, 1), make(chan struct{})
 	h, _ := newStartHarness(t, harnessOpts{
-		replies: `[{"toolCalls":[{"id":"t1","name":"ls","args":["{\"path\":\".\"}"]}],` + usage + `},` + textReply + `]`,
+		replies: `[{"toolCalls":[{"id":"t1","name":"clipboard","args":["{\"action\":\"read\"}"]}],` + usage + `},` + textReply + `]`,
 		mutate: func(c *Config) {
 			c.ExecTool = func(context.Context, string, string, jsjson.Value) (tools.Result, error) {
 				entered <- struct{}{}

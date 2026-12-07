@@ -79,7 +79,7 @@ test('删掉的子目录往上找包', () => expect(names(['native/internal/leaf
 test('模块根的文件算根包', () => expect(names(['native/main.go'])).toBe('根 internal/archcheck'))
 test('只改架构测试包不重复带', () => expect(names(['native/internal/archcheck/x_test.go'])).toBe('internal/archcheck'))
 test('模块根不是包时，不属于任何包的文件整套跑', () => expect(pick(['native/README.md'], { ...g, pkgs: pkgs.filter((p) => p !== M) }).full).toBe(true))
-for (const f of ['native/go.mod', 'native/go.sum', 'prompts/core.md', 'characters/x/card.yml', 'scripts/bench-t2/tasks/a.json','scripts/pre-push.ts', 'scripts/go-affected.ts', 'scripts/go-verify.ts', 'scripts/nightly.ts']) {
+for (const f of ['native/go.mod', 'native/go.sum', 'prompts/core.md', 'characters/x/card.yml', 'scripts/pre-push.ts', 'scripts/go-affected.ts', 'scripts/go-verify.ts', 'scripts/nightly.ts']) {
   test(`改 ${f} 整套跑`, () => expect(names(['docs/x.md', f])).toBe('整套'))
 }
 // 示例配置只测读它的包（2026-11-13）：编的图里有 app 和根包，读它的包不往外带导入方（改 app 源码会带 cmd/main，这里不该带）

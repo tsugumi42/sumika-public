@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 func TestHandleFiles(t *testing.T) {
@@ -67,15 +66,6 @@ func TestKernelHandles(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(k.close)
-		// 等真实解析进程创建完再关闭，防止只测到尚未预热的空壳。等待用生产预热自己的一分钟时限
-		// （Analyzer.Warmup），不另设更短的：整套并行时 pwsh 冷启动会超过十秒，那是负载，不是这个测试要查的泄漏。
-		// 预热结束后再真问一句，拿不到结果就说明进程没起来，照样报红。
-		start := time.Now()
-		<-k.gate.Analyzer.Warmup()
-		if a := k.gate.Analyzer.Analyze("Get-Date", time.Minute); a == nil {
-			t.Fatalf("第 %d 次：解析器预热 %v 后仍问不出结果，进程没起来", repeat+1, time.Since(start))
-		}
-		t.Logf("第 %d 次：解析器就绪用了 %v", repeat+1, time.Since(start))
 		k.close()
 		after, err := snapshotHandles()
 		if err != nil {

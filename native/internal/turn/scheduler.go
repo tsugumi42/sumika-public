@@ -5,14 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 	"time"
 
 	"sumika-native/internal/audience"
 	"sumika-native/internal/jsjson"
 	"sumika-native/internal/kernel"
-	"sumika-native/internal/policy"
 	"sumika-native/internal/store"
 	"sumika-native/internal/tools"
 	"sumika-native/internal/turnbudget"
@@ -41,7 +39,7 @@ type scheduledResult struct {
 // invalidText 是执行前发现工具绑定或授权失效时交回模型的话
 const invalidText = "工具绑定或授权已失效，没有执行。"
 
-func runTools(ctx context.Context, cfg Config, workspace Workspace, contextID string, st *store.Store, plugs *plugins, a Msg, stop, characterID, conversation string, full audience.Audience, decls []tools.Declaration, regs map[string]*toolReg, turnID string, guard *repeatGuard, inputSeqs []int64) ([]Msg, error) {
+func runTools(ctx context.Context, cfg Config, contextID string, st *store.Store, plugs *plugins, a Msg, stop, characterID, conversation string, full audience.Audience, decls []tools.Declaration, regs map[string]*toolReg, turnID string, guard *repeatGuard, inputSeqs []int64) ([]Msg, error) {
 	scheduler := cfg.Scheduler
 	batch, stopBatch := context.WithCancel(ctx)
 	execution, stopExecution := executionContext(ctx)
@@ -117,15 +115,6 @@ func runTools(ctx context.Context, cfg Config, workspace Workspace, contextID st
 			toolStarted[c.ID] = now
 			cfg.OnProcess(ProcessStep{ID: c.ID, Kind: "tool", Tool: c.Name, Target: tools.CallTarget(c.Name, c.Args), State: "running", Started: now.UnixMilli()})
 		}
-		if cfg.internal != nil {
-			if cfg.internal.tools >= cfg.internal.limits.MaxTools {
-				firstErr = turnbudget.ErrExhausted
-				cancel()
-				immediate(tools.Result{Text: firstErr.Error(), IsError: true})
-				continue
-			}
-			cfg.internal.tools++
-		}
 		if cfg.Budget != nil {
 			if err := cfg.Budget.Reserve(batch, kernel.Reservation{ID: in.ToolID, Invocation: in, Tools: 1}); err != nil {
 				firstErr = err
@@ -137,8 +126,8 @@ func runTools(ctx context.Context, cfg Config, workspace Workspace, contextID st
 				continue
 			}
 		}
-		endPrepare := cfg.timeline.begin("tool.prepare", c.Name) // 等审批算在这里，不算进执行
-		prepared, imm, err := prepareCall(batch, cfg, workspace, contextID, plugs, c, stop, characterID, conversation, turnID, full, decls, regs, in, inputSeqs)
+		endPrepare := cfg.timeline.begin("tool.prepare", c.Name) // 等确认算在这里，不算进执行
+		prepared, imm, err := prepareCall(batch, cfg, contextID, plugs, c, stop, characterID, conversation, turnID, full, decls, regs, in, inputSeqs)
 		endPrepare(err != nil)
 		pc = prepared
 		if err == nil && imm == nil && pc.Rule != "" && cfg.OnProcess != nil {
@@ -192,11 +181,6 @@ func runTools(ctx context.Context, cfg Config, workspace Workspace, contextID st
 				continue
 			}
 		}
-		if in.Kind == kernel.KindChild && cfg.InternalAuthorize(batch, in, c.Name) != nil {
-			<-scheduler.global
-			immediate(tools.Result{Text: "子任务授权已失效，没有执行。", IsError: true})
-			continue
-		}
 		workerCtx := kernel.WithInvocation(execution, in)
 		if stopsAtOnce(pc.Name) {
 			workerCtx = kernel.WithInvocation(batch, in) // 点了停止，正在跑的命令马上杀，不给宽限
@@ -235,7 +219,7 @@ func runTools(ctx context.Context, cfg Config, workspace Workspace, contextID st
 				defer func() { activity.End(finalErr) }()
 			}
 			endExec := cfg.timeline.begin("tool.exec", pc.Name)
-			r, err, aborted, exited := executeTracked(withEditHintsIfAllowed(workerCtx, cfg, workspace, pc), cfg, pc)
+			r, err, aborted, exited := executeTracked(workerCtx, cfg, pc)
 			endExec(err != nil || aborted || r.IsError)
 			// 事实立即通知；repeatGuard 和模型投影在下面按 ordinal 提交。
 			endSave := cfg.timeline.begin("tool.save", pc.Name)
@@ -281,22 +265,9 @@ func runTools(ctx context.Context, cfg Config, workspace Workspace, contextID st
 func executeTracked(ctx context.Context, cfg Config, pc PreparedCall) (tools.Result, error, bool, <-chan struct{}) {
 	exited := make(chan struct{})
 	tctx, cancel := context.WithCancel(ctx)
-	var committed *tools.EditCommit
-	if pc.Name == "edit" {
-		committed = &tools.EditCommit{}
-		tctx = tools.WithEditCommit(tctx, committed)
-	}
 	out := make(chan toolOutcome)
 	go func() {
-		executionCfg := cfg
-		executionCfg.invocation = pc.Invocation
-		var r tools.Result
-		var err error
-		if tools.Builtin(pc.Name) {
-			r, err = captureTool(tctx, executionCfg, Call{ID: pc.Invocation.ProviderCallID, ToolID: pc.Invocation.ToolID, Name: pc.Name, Args: pc.Args}, pc.Execute)
-		} else {
-			r, err = pc.Execute(tctx)
-		}
+		r, err := pc.Execute(tctx)
 		select {
 		case out <- toolOutcome{r, err}:
 		case <-tctx.Done():
@@ -307,7 +278,7 @@ func executeTracked(ctx context.Context, cfg Config, pc PreparedCall) (tools.Res
 		cancel()
 		close(exited)
 	}()
-	limit := time.Duration(pc.Spec.TimeoutMs) * time.Millisecond
+	limit := pc.Spec.timeout()
 	if cfg.ToolTimeout != nil {
 		limit = cfg.ToolTimeout(pc.Name, limit)
 	}
@@ -317,15 +288,15 @@ func executeTracked(ctx context.Context, cfg Config, pc PreparedCall) (tools.Res
 	case x := <-out:
 		return x.r, x.err, false, exited
 	case <-ctx.Done():
-		if x, ok := toolResultAtTimeout(out, committed, cancel); ok {
+		if x, ok := toolResultAtTimeout(out); ok {
 			return x.r, x.err, false, exited
 		}
 		cancel()
 		r := interruptedTool(pc, "Operation aborted", false)
-		r.Details = map[string]any{"interrupted": store.InterruptedByStop} // 记在 steps 上：程序退出时被切断的，退出收尾再改成“程序退出时中断”
+		r.Details = map[string]any{"interrupted": store.InterruptedByStop}
 		return r, nil, true, exited
 	case <-timer.C:
-		if x, ok := toolResultAtTimeout(out, committed, cancel); ok {
+		if x, ok := toolResultAtTimeout(out); ok {
 			return x.r, x.err, false, exited
 		}
 	}
@@ -334,24 +305,58 @@ func executeTracked(ctx context.Context, cfg Config, pc PreparedCall) (tools.Res
 }
 
 func interruptedTool(pc PreparedCall, text string, retryHint bool) tools.Result {
-	effects := pc.Spec.Effects
-	if pc.Spec.Classify != nil {
-		effects = pc.Spec.Classify(pc.Args)
-	}
-	if slices.ContainsFunc(effects, func(e string) bool { return e == "write" || e == "exec" || e == "net" }) {
-		text += "这一步可能已经执行了一部分：先确认现在的状态（读一下文件、看一下结果），再决定要不要重做，别直接再来一遍。"
+	if pc.Spec.Mutating {
+		text += "这一步可能已经执行了一部分：先确认现在的状态，再决定要不要重做，别直接再来一遍。"
 	} else if retryHint {
-		text += "可以缩小范围再试（少读一点、换更具体的条件），或者分几步做。"
+		text += "可以缩小范围再试，或者分几步做。"
 	}
 	return tools.Result{Text: text, IsError: true}
 }
 
-// within 供单次执行使用；调度器必须同时等待 executeTracked 的真实退出信号。
-func within(ctx context.Context, cfg Config, name string, args jsjson.Value, run func(context.Context) (tools.Result, error)) (tools.Result, error) {
-	spec, ok := policy.Specs[name]
-	if !ok {
-		spec = policy.Undeclared
+func invocationFor(cfg Config, run string, c Call) kernel.Invocation {
+	inv := cfg.invocation
+	inv.RunID = run
+	inv.ToolID = c.ToolID
+	if inv.ToolID == "" {
+		inv.ToolID = c.ID
 	}
-	r, err, _, _ := executeTracked(ctx, cfg, PreparedCall{Name: name, Args: args, Spec: spec, Execute: run})
+	inv.ProviderCallID = c.ID
+	return inv
+}
+
+func toolStepID(c Call) string {
+	if c.ToolID != "" {
+		return c.ToolID
+	}
+	return c.ID
+}
+
+// finalizeTool 将工具执行结果落入 steps 表并构造返回给模型的 toolResult 消息。
+func finalizeTool(_ context.Context, cfg Config, st *store.Store, c Call, r tools.Result) (Msg, error) {
+	retained := false
+	defer func() {
+		if !retained && r.Disposition != nil {
+			r.Disposition.Discard()
+		}
+	}()
+	id := toolStepID(c)
+	inv := invocationFor(cfg, cfg.invocation.RunID, c)
+	if err := st.StepEnd(id, r.Text, r.IsError, cfg.Now().UnixMilli(), r.Details); err != nil {
+		return Msg{}, err
+	}
+	m := toolMessage(c.ID, r)
+	m.Kind, m.Scope, m.ToolName, m.IsError = KindTool, inv.Scope.ScopeID, c.Name, r.IsError
+	m.WorkStepID, m.ToolID = inv.StepID, inv.ToolID
+	m.GroupEnd = c.GroupEnd
+	retained = true
+	return m, nil
+}
+
+// within 供单次执行使用；调度器必须同时等待 executeTracked 的真实退出信号。
+func within(ctx context.Context, cfg Config, name string, spec ToolSpec, run func(context.Context) (tools.Result, error)) (tools.Result, error) {
+	if spec.Timeout == 0 && !spec.Parallel && !spec.Mutating {
+		spec = builtinSpec(name, jsjson.Value{})
+	}
+	r, err, _, _ := executeTracked(ctx, cfg, PreparedCall{Name: name, Spec: spec, Execute: run})
 	return r, err
 }

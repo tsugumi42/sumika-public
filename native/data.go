@@ -8,7 +8,6 @@ package main
 import (
 	"encoding/json"
 	"math"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -256,9 +255,6 @@ func convKind(k api.ConversationKey) string {
 
 func convFromView(v api.ConversationView) conv {
 	c := conv{Key: v.Key, Kind: convKind(v.Key), Title: v.Title, Unread: v.Unread, HasUnread: v.HasUnread, Observers: v.Observers, CreatedAt: v.CreatedAt}
-	if v.WorkspaceRoot != "" {
-		c.Project = filepath.Base(v.WorkspaceRoot)
-	}
 	if id := charOfConv(v.Key); len(c.Observers) == 0 && id != "" {
 		c.Observers = []string{id} // 本地私聊后台不给观察者，角色在会话键里；右栏成员、背景光晕都靠这一份
 	}

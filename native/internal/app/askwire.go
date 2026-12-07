@@ -6,7 +6,6 @@ package app
 import (
 	"context"
 	"sumika-native/internal/applog"
-	"time"
 
 	"sumika-native/internal/api"
 	"sumika-native/internal/askowner"
@@ -22,7 +21,7 @@ func (a *App) openAskOwner() error {
 		Allowed:      askAllowed,
 		Unattended:   a.askUnattended,
 		SteerPending: func(c turn.ToolCall) bool { return a.hub.SteerPending(c.TurnID) },
-		WaitFor:      func() time.Duration { return time.Duration(a.approvalGate.ApprovalMinutes * float64(time.Minute)) },
+		WaitFor:      a.approvalWaitDuration,
 		Said: func(c turn.ToolCall, text string) error {
 			return a.askEvent(c, "character", c.CharacterID, text)
 		},

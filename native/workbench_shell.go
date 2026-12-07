@@ -35,7 +35,6 @@ const (
 type wbShell struct {
 	kit          *winshell.Kit
 	tools        wbToolsState // 输入框底行的药丸
-	cwd          wbCwdState   // 输入框底行的工作目录药丸
 	railSel      [2]string    // 本地、QQ 两页各自上次看的会话
 	st           winshell.State
 	seg          [2]int // 本地、QQ 各自当前的分段：私聊或群聊

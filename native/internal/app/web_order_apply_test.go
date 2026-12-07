@@ -11,7 +11,7 @@ import (
 func TestApplyWebOrderUpdatesRunningOrder(t *testing.T) {
 	t.Parallel()
 	order := web.NewOrder([]string{"tavily", "deepseek"}, []string{"http", "deepseek"})
-	a := &App{ecosystem: &Ecosystem{WebOrder: order}}
+	a := &App{webOrder: order}
 	a.applyWebOrder("web.searchOrder", json.RawMessage(`["deepseek","tavily","duckduckgo"]`))
 	a.applyWebOrder("web.fetchOrder", json.RawMessage(`["deepseek","http"]`))
 	if !slices.Equal(order.Search(), []string{"deepseek", "tavily", "duckduckgo"}) || !slices.Equal(order.Fetch(), []string{"deepseek", "http"}) {
@@ -26,5 +26,5 @@ func TestApplyWebOrderUpdatesRunningOrder(t *testing.T) {
 	}
 	// 联网没开（没有 Order）时不能 panic
 	(&App{}).applyWebOrder("web.searchOrder", json.RawMessage(`["tavily"]`))
-	(&App{ecosystem: &Ecosystem{}}).applyWebOrder("web.fetchOrder", json.RawMessage(`["http"]`))
+	(&App{}).applyWebOrder("web.fetchOrder", json.RawMessage(`["http"]`))
 }

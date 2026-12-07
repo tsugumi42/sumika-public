@@ -21,9 +21,6 @@ import (
 const linkOrigin = "automation:link-reader"
 
 func (a *App) outletMode(character, origin string, conv types.Conversation) string {
-	if origin == remoteApprovalOrigin {
-		return a.remoteMode(character, conv)
-	}
 	if origin != linkOrigin {
 		return a.modeOf(conv)
 	}

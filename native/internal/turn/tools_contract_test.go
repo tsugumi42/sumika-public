@@ -57,7 +57,7 @@ func TestParallelToolsRunTogether(t *testing.T) {
 	ended := -1
 	var h *harness
 	h = newHarnessOpts(t, harnessOpts{
-		replies: `[{"toolCalls":[{"id":"a","name":"ls","args":["{\"path\":\"d1\"}"]},{"id":"b","name":"ls","args":["{\"path\":\"d2\"}"]},{"id":"c","name":"ls","args":["{\"path\":\"d3\"}"]}],` + usage + `},
+		replies: `[{"toolCalls":[{"id":"a","name":"clipboard","args":["{\"action\":\"read\",\"path\":\"d1\"}"]},{"id":"b","name":"clipboard","args":["{\"action\":\"read\",\"path\":\"d2\"}"]},{"id":"c","name":"clipboard","args":["{\"action\":\"read\",\"path\":\"d3\"}"]}],` + usage + `},
 			{"content":["好了"],` + usage + `}]`,
 		onRequest: func(n int) {
 			if n == 2 {
@@ -119,7 +119,7 @@ func TestParallelGuardCountsByCallOrder(t *testing.T) {
 	n := 0
 	// purpose 不算进"一样的调用"（guard.go），假工具靠它认出自己是哪个调用：c 先跑完，再 b、a
 	h := newHarnessOpts(t, harnessOpts{
-		replies: `[{"toolCalls":[{"id":"a","name":"ls","args":["{\"path\":\"same\",\"purpose\":\"a\"}"]},{"id":"b","name":"ls","args":["{\"path\":\"same\",\"purpose\":\"b\"}"]},{"id":"c","name":"ls","args":["{\"path\":\"same\",\"purpose\":\"c\"}"]}],` + usage + `},
+		replies: `[{"toolCalls":[{"id":"a","name":"clipboard","args":["{\"action\":\"read\",\"path\":\"same\",\"purpose\":\"a\"}"]},{"id":"b","name":"clipboard","args":["{\"action\":\"read\",\"path\":\"same\",\"purpose\":\"b\"}"]},{"id":"c","name":"clipboard","args":["{\"action\":\"read\",\"path\":\"same\",\"purpose\":\"c\"}"]}],` + usage + `},
 			{"content":["好了"],` + usage + `}]`,
 		mutate: func(c *Config) {
 			c.ExecTool = func(ctx context.Context, _, _ string, args jsjson.Value) (tools.Result, error) {
@@ -160,7 +160,7 @@ func TestBadToolCallsNotExecuted(t *testing.T) {
 	var h *harness
 	ended := -1
 	h = newHarnessOpts(t, harnessOpts{
-		replies: `[{"toolCalls":[{"id":"x","name":"ls","args":["{\"path\": "]},{"id":"y","name":"nope","args":["{}"]},{"id":"z","name":"ls","args":["{\"path\":\"sub\\dir\"}"]}],` + usage + `},
+		replies: `[{"toolCalls":[{"id":"x","name":"clipboard","args":["{\"path\": "]},{"id":"y","name":"nope","args":["{}"]},{"id":"z","name":"clipboard","args":["{\"action\":\"read\",\"path\":\"sub\\dir\"}"]}],` + usage + `},
 			{"content":["好了"],` + usage + `}]`,
 		onRequest: func(n int) {
 			if n == 2 {
@@ -172,19 +172,19 @@ func TestBadToolCallsNotExecuted(t *testing.T) {
 				mu.Lock()
 				ran = append(ran, name+":"+args.Obj["path"].Str)
 				mu.Unlock()
-				return tools.Result{Text: "列好了"}, nil
+				return tools.Result{Text: "读好了"}, nil
 			}
 		},
 	})
 	h.send("列一下")
 	byID, _ := h.toolMsgs(1)
-	if !strings.HasPrefix(byID["x"], `Invalid arguments for tool "ls": `) || !strings.Contains(byID["x"], "Received arguments:\n{\"path\": ") {
+	if !strings.HasPrefix(byID["x"], `Invalid arguments for tool "clipboard": `) || !strings.Contains(byID["x"], "Received arguments:\n{\"path\": ") {
 		t.Errorf("解析不了的参数应该报出原文：%q", byID["x"])
 	}
 	if byID["y"] != "Tool nope not found" {
 		t.Errorf("没有这个工具：%q", byID["y"])
 	}
-	if strings.Join(ran, ";") != `ls:sub\dir` {
+	if strings.Join(ran, ";") != `clipboard:sub\dir` {
 		t.Fatalf("应该只执行修好参数的那一个、一次：%v", ran)
 	}
 	if ended != 3 {
@@ -197,7 +197,7 @@ func TestTruncatedToolCallsNotExecuted(t *testing.T) {
 	t.Parallel()
 	ran := 0
 	h := newHarnessOpts(t, harnessOpts{
-		replies: `[{"toolCalls":[{"id":"t1","name":"ls","args":["{\"path\":\".\"}"]}],"finish":"length",` + usage + `},
+		replies: `[{"toolCalls":[{"id":"t1","name":"clipboard","args":["{\"action\":\"read\"}"]}],"finish":"length",` + usage + `},
 			{"content":["好了"],` + usage + `}]`,
 		mutate: func(c *Config) {
 			c.ExecTool = func(context.Context, string, string, jsjson.Value) (tools.Result, error) {

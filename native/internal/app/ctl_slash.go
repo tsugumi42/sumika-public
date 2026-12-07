@@ -89,10 +89,6 @@ func checkSlash(req SlashCommandRequest) error {
 		if req.ID != 0 && c.ID != req.ID {
 			return slashInvalid("任务编号对不上")
 		}
-	case "trust":
-		if req.Text != "/trust" || req.Sub != "" {
-			return slashInvalid("trust 不带参数")
-		}
 	default:
 		return slashInvalid("不认识的命令")
 	}

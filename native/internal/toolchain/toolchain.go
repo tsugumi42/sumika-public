@@ -59,30 +59,19 @@ type entry struct {
 	find     func(Env) (string, Source)
 }
 
-// 登记顺序固定，报告按这个顺序。pwsh 给命令分析器（PowerShell 7）；powershell 是执行工具的完整退路（先 7 后 5.1）。
-// 每个程序都按“自带 → 配置 → PATH → 系统安装目录”找；taskkill、rundll32 只认 System32。
+// 登记顺序固定，报告按这个顺序。每个程序都按“自带 → 配置 → PATH → 系统安装目录”找；taskkill、rundll32、powershell51 只认 System32。
 var registry = []entry{
-	{name: "pwsh", purpose: "命令分析器", find: findPwsh},
-	{name: "powershell", purpose: "执行工具的 PowerShell", find: findWindowsPowerShell},
-	{name: "powershell51", purpose: "系统通知（Windows PowerShell 5.1 的应用标识）", find: findSystemPowerShell51},
-	{name: "rg", required: true, purpose: "搜索", find: func(env Env) (string, Source) { return findBundledOrPath(env, "rg") }},
-	{name: "fd", required: true, purpose: "找文件", find: findFd},
 	{name: "ffmpeg", purpose: "收视频和链接展开", find: func(env Env) (string, Source) { return findMedia(env, env.FFmpeg, "ffmpeg") }},
 	{name: "ffprobe", purpose: "探测视频", find: func(env Env) (string, Source) { return findMedia(env, env.FFprobe, "ffprobe") }},
-	{name: "git", purpose: "Git Bash 钩子", find: findGit},
-	{name: "taskkill", purpose: "结束进程树（商店版 PowerShell 的兜底）", find: func(env Env) (string, Source) { return findSystemProgram(env, "taskkill") }},
+	{name: "powershell51", purpose: "系统通知（Windows PowerShell 5.1 的应用标识）", find: findSystemPowerShell51},
+	{name: "taskkill", purpose: "结束进程树", find: func(env Env) (string, Source) { return findSystemProgram(env, "taskkill") }},
 	{name: "rundll32", purpose: "用系统默认程序打开链接", find: func(env Env) (string, Source) { return findSystemProgram(env, "rundll32") }},
 }
 
-// 取版本的命令；表里没有的程序（taskkill、powershell51）不取版本。测试会临时换掉。
+// 取版本的命令；表里没有的程序（taskkill、rundll32、powershell51）不取版本。测试会临时换掉。
 var versionCommands = map[string][]string{
-	"pwsh":       {"-NoProfile", "-Command", "$PSVersionTable.PSVersion.ToString()"},
-	"powershell": {"-NoProfile", "-Command", "$PSVersionTable.PSVersion.ToString()"},
-	"rg":         {"--version"},
-	"fd":         {"--version"},
-	"ffmpeg":     {"-version"},
-	"ffprobe":    {"-version"},
-	"git":        {"--version"},
+	"ffmpeg":  {"-version"},
+	"ffprobe": {"-version"},
 }
 
 // SetVersionCommandsForTests 换掉取版本命令，只给测试用；返回恢复函数。
@@ -323,29 +312,6 @@ func bundledPath(env Env, name string) (string, bool) {
 	return "", false
 }
 
-func findBundledOrPath(env Env, name string) (string, Source) {
-	if p, ok := bundledPath(env, name); ok {
-		return p, SourceBundled
-	}
-	if p, err := env.lookPath(name); err == nil {
-		return p, SourcePath
-	}
-	return "", ""
-}
-
-func findFd(env Env) (string, Source) {
-	if p, ok := bundledPath(env, "fd"); ok {
-		return p, SourceBundled
-	}
-	// 和 tools.toolPath 一样：有的机器上 fd 装成 fdfind
-	for _, name := range []string{"fd", "fdfind"} {
-		if p, err := env.lookPath(name); err == nil {
-			return p, SourcePath
-		}
-	}
-	return "", ""
-}
-
 func findMedia(env Env, configured, name string) (string, Source) {
 	if p, ok := bundledPath(env, name); ok {
 		return p, SourceBundled
@@ -372,76 +338,18 @@ func (e Env) warnMissingConfig(configured, name string) {
 	e.Warnf("配置里 %s 的路径 %q 找不到，继续按顺序找", name, configured)
 }
 
-// findPwsh 给命令分析器：自带 → PATH → Program Files 的 PowerShell 7。
-// 第三级是 P2-5 的有意变化：以前只认 PATH，Program Files 里的 7 不算（坑 7）。
-func findPwsh(env Env) (string, Source) {
-	if p, ok := bundledPath(env, "pwsh"); ok {
-		return p, SourceBundled
+// FindGit 仅供离线评测工具检查样本路径是否位于未忽略的 git 工作树；不进运行时外部程序登记表。
+func FindGit() (string, bool) {
+	p, err := exec.LookPath(exeName("git"))
+	if err == nil {
+		return p, true
 	}
-	if p, err := env.lookPath(exeName("pwsh")); err == nil {
-		return p, SourcePath
-	}
-	if env.ProgramFiles != "" {
-		if p := filepath.Join(env.ProgramFiles, "PowerShell", "7", "pwsh.exe"); env.exists(p) {
-			return p, SourceSystem
-		}
-	}
-	return "", ""
-}
-
-// findWindowsPowerShell 给执行工具和钩子：先 PowerShell 7（自带 → PATH → Program Files），再 5.1（自带 → PATH → System32）。
-// 行名是 powershell，但可能返回 pwsh；命令分析器能不能用看上面的 pwsh 一行，两件事分开。
-func findWindowsPowerShell(env Env) (string, Source) {
-	if p, ok := bundledPath(env, "pwsh"); ok {
-		return p, SourceBundled
-	}
-	if p, err := env.lookPath(exeName("pwsh")); err == nil {
-		return p, SourcePath
-	}
-	if env.ProgramFiles != "" {
-		if p := filepath.Join(env.ProgramFiles, "PowerShell", "7", "pwsh.exe"); env.exists(p) {
-			return p, SourceSystem
-		}
-	}
-	if p, ok := bundledPath(env, "powershell"); ok {
-		return p, SourceBundled
-	}
-	if p, err := env.lookPath(exeName("powershell")); err == nil {
-		return p, SourcePath
-	}
-	if env.SystemRoot != "" {
-		if p := filepath.Join(env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"); env.exists(p) {
-			return p, SourceSystem
-		}
-	}
-	return "", ""
-}
-
-// findGit 给 Git Bash 钩子：自带 → PATH → Git for Windows 的标准安装根。
-func findGit(env Env) (string, Source) {
-	if p, ok := bundledPath(env, "git"); ok {
-		return p, SourceBundled
-	}
-	if p, err := env.lookPath(exeName("git")); err == nil {
-		return p, SourcePath
-	}
-	// Windows 上裸名还会按 PATHEXT 试 git.cmd / git.bat，留给这种安装；别的系统上面已经是不带扩展名的名字。
 	if runtime.GOOS == "windows" {
-		if p, err := env.lookPath("git"); err == nil {
-			return p, SourcePath
+		if p, err := exec.LookPath("git"); err == nil {
+			return p, true
 		}
 	}
-	for _, root := range []string{env.ProgramFiles, env.ProgramW6432, env.LocalAppData} {
-		if root == "" {
-			continue
-		}
-		for _, rel := range []string{`Git\cmd\git.exe`, `Git\bin\git.exe`, `Programs\Git\cmd\git.exe`, `Programs\Git\bin\git.exe`} {
-			if p := filepath.Join(root, rel); env.exists(p) {
-				return p, SourceSystem
-			}
-		}
-	}
-	return "", ""
+	return "", false
 }
 
 // findSystemPowerShell51 只给系统通知：Windows PowerShell 5.1 的应用标识才弹得出来，PowerShell 7 的 WinRT 类型不全。

@@ -1,12 +1,10 @@
 package turn
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"sumika-native/internal/audience"
 	"sumika-native/internal/kernel"
@@ -130,100 +128,4 @@ func TestKernelRunStateFailureReachesOutcome(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestCompletedInternalRunsBounded(t *testing.T) {
-	t.Parallel()
-	const limit, rounds = 128, 129
-	entered, release := make(chan struct{}, 1), make(chan struct{}, 1)
-	defer close(release)
-	h := newHarnessOpts(t, harnessOpts{
-		replies: `[` + strings.TrimSuffix(strings.Repeat(textReply+",", rounds+2), ",") + `]`,
-		mutate: func(cfg *Config) {
-			cfg.InternalAuthorize = func(context.Context, kernel.Invocation, string) error { return nil }
-		},
-		onBody: func(ctx context.Context, body string) {
-			if strings.Contains(body, "编造阻塞子任务") {
-				entered <- struct{}{}
-				select {
-				case <-release:
-				case <-ctx.Done():
-				}
-			}
-		},
-	})
-	parent := lifecycleSubmission(t, h, consoleConv(h.c.CharacterID), "编造父运行", "parent", kernel.InputStart)
-	rec, err := h.hub.Submit(t.Context(), parent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parentRun := inputRunOf(t, h.hub, rec)
-	if out := recv(t, parentRun.outcome, "父运行完成"); out.Err != nil {
-		t.Fatal(out.Err)
-	}
-	var first InternalRun
-	var holding RunHandle
-	for i := range rounds {
-		inv := parentRun.input.Identity
-		inv.Scope.Conversation = fmt.Sprintf("internal:recycle-%d", i)
-		inv.Scope.AuthorityID, inv.Scope.AuthorityRevision = "made-authority", 1
-		inv.Kind, inv.RunID, inv.ParentRunID = kernel.KindChild, fmt.Sprintf("made-child-%d", i), rec.RunID
-		inv.RootID = inv.RunID
-		limits := h.hub.Cfg.BudgetConfig.Limits(time.Now())
-		if err := AdmitBudgetRoot(t.Context(), h.hub.Cfg.Budget, inv, limits); err != nil {
-			t.Fatal(err)
-		}
-		in := InternalRun{Identity: inv, Goal: "编造子任务", ModelID: h.c.Characters[h.c.CharacterID].Model, Limits: limits}
-		if i == 0 {
-			first = in
-			held := in
-			held.Identity.RunID, held.Identity.RootID = "made-held-child", "made-held-child"
-			held.Identity.Scope.Conversation = "internal:held-child"
-			held.Goal = "编造阻塞子任务"
-			if err := AdmitBudgetRoot(t.Context(), h.hub.Cfg.Budget, held.Identity, limits); err != nil {
-				t.Fatal(err)
-			}
-			holding, err = h.hub.StartInternal(t.Context(), held)
-			if err != nil {
-				t.Fatal(err)
-			}
-			recv(t, entered, "阻塞子任务开始")
-		}
-		handle, err := h.hub.StartInternal(t.Context(), in)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if out := recv(t, handle.Done, "子运行完成"); out.Err != nil {
-			t.Fatal(out.Err)
-		}
-		if _, err := h.hub.StartInternal(t.Context(), in); !errors.Is(err, store.ErrInputConflict) {
-			t.Fatalf("完成后重复子运行未拒绝：%v", err)
-		}
-	}
-	h.hub.lifecycle.mu.Lock()
-	retained := len(h.hub.lifecycle.runs)
-	h.hub.lifecycle.mu.Unlock()
-	if retained > limit+1 {
-		t.Fatalf("完成 %d 个子运行后 lc.runs=%d，超过完成上限 %d 加一个活动运行", rounds, retained, limit)
-	}
-	if releaseMaintenance, err := h.hub.AcquireLocalMaintenance(t.Context(), parent.Input.Identity.Scope); !errors.Is(err, ErrInputBusy) {
-		if releaseMaintenance != nil {
-			releaseMaintenance()
-		}
-		t.Fatalf("父运行淘汰后，活动子任务丢失维护屏障：%v", err)
-	}
-	release <- struct{}{}
-	if out := recv(t, holding.Done, "活动子任务完成"); out.Err != nil {
-		t.Fatal(out.Err)
-	}
-	h.hub.lifecycle.mu.Lock()
-	retained = len(h.hub.lifecycle.runs)
-	h.hub.lifecycle.mu.Unlock()
-	if retained > limit {
-		t.Fatalf("所有子任务完成后 lc.runs=%d，超过保留上限 %d", retained, limit)
-	}
-	if _, err := h.hub.StartInternal(t.Context(), first); !errors.Is(err, store.ErrInputConflict) {
-		t.Fatalf("淘汰后重复子运行未拒绝：%v", err)
-	}
-	t.Logf("子运行完成=%d 保留=%d；重复 RunID 拒绝，父运行淘汰后活动子任务仍阻止维护", rounds+1, retained)
 }

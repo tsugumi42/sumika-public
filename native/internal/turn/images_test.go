@@ -192,7 +192,7 @@ func TestLateImagesJoinTheRunningTurnOnItsNextStep(t *testing.T) {
 	var h *harness
 	var runID string
 	h = newHarnessOpts(t, harnessOpts{
-		replies: `[` + callReply("ls", `{}`) + `,` + textReply + `,` + textReply + `]`,
+		replies: `[` + callReply("clipboard", `{"action":"read"}`) + `,` + textReply + `,` + textReply + `]`,
 		mutate: func(c *Config) {
 			c.PrepareImages = func(_ context.Context, in Input, _ llm.Model) (string, []llm.Image) {
 				runID = in.Identity.RunID

@@ -38,13 +38,13 @@ func TestSettingsTabsStayPaired(t *testing.T) {
 
 // 每个键归哪一页：撤掉的两页的键不归任何一页，也不掉进“认不出前缀就落在数据页”的兜底。
 func TestSettingPageKeepsRemovedKeysOffEveryPage(t *testing.T) {
-	for _, key := range []string{"occupation", "shortcuts.registered", "shortcuts.anything"} {
+	for _, key := range []string{"occupation", "shortcuts.registered", "shortcuts.anything", "tools.workdir"} {
 		if got := settingPage(key); got != noSettingsPage {
 			t.Errorf("%s 应不属于任何一页，实际落在第 %d 页", key, got)
 		}
 	}
 	for key, want := range map[string]int{
-		"appearance.mode": tabLook, "models.chat": tabModels, "memory.topK": tabMemory, "tools.workdir": tabTools,
+		"appearance.mode": tabLook, "models.chat": tabModels, "memory.topK": tabMemory, "web.enabled": tabTools,
 		"qq.owner": tabAccounts, "group.mode": tabAccounts, "notifications.sound": tabNotify,
 		"data.root": tabData, "backup.dir": tabData, "某个认不出的前缀.x": tabData,
 	} {
@@ -71,7 +71,7 @@ func TestShellSettingsEveryCategoryOpensItsOwnPage(t *testing.T) {
 		wbCatAppearance: "主题与文字",
 		wbCatMemory:     "记忆检索用的向量后端",
 		wbCatData:       "备份放在哪",
-		wbCatTools:      "在 QQ 私聊里批准",
+		wbCatTools:      "新建定期任务",
 	}
 
 	a := shellApp()

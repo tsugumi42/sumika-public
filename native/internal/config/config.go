@@ -219,11 +219,11 @@ var WriteKindNames = []string{"fact", "promise", "preference", "boundary"}
 
 // Config 是第 0 步用得到的配置
 type Config struct {
-	Ecosystem `yaml:",inline"`
+	Web Web `yaml:"web"`
 	// Present 只记录显式配置的键，不保存原始 YAML 或秘密值。
 	Present map[string]bool `yaml:"-"`
-	// RemovedKeys 是配置里还写着、但已经删掉的键（现在只有 embed.python、embed.serverDir）。读配置不因此失败，
-	// 启动时由宿主各警告一次（规格-嵌入不依赖外部程序 第 2 条）；未知键照旧静默忽略
+	// RemovedKeys 是配置里还写着、但已经删掉的键。读配置不因此失败，
+	// 启动时由宿主各警告一次；未知键照旧静默忽略
 	RemovedKeys []string `yaml:"-"`
 	// Notices 是读配置时要告诉用户的提示（不影响加载）：现在只有 providers.magpie 和 magpie.baseUrl 并存
 	Notices []string `yaml:"-"`
@@ -276,9 +276,8 @@ type Config struct {
 	// Logs 日志级别和按模块覆盖（规格-日志分级）；默认 info
 	Logs LogSettings `yaml:"logs"`
 	// Selfcheck 运行时自检：数几条守恒和卡住的不变量，每天写一个 data/selfcheck/<日期>.json（规格-运行时自检）
-	Selfcheck      Selfcheck      `yaml:"selfcheck"`
-	ProjectContext ProjectContext `yaml:"projectContext"`
-	Console        struct {
+	Selfcheck Selfcheck `yaml:"selfcheck"`
+	Console   struct {
 		Host string `yaml:"host"`
 		Port int    `yaml:"port"`
 	} `yaml:"console"`
@@ -298,16 +297,6 @@ type Config struct {
 		BackgroundThinking Thinking `yaml:"backgroundThinking"`
 		FallbackModels     []string `yaml:"fallbackModels"`
 	} `yaml:"defaults"`
-	Tools struct {
-		Workdir         string   `yaml:"workdir"` // 读写文件、跑命令的默认工作目录；空 = 用户目录
-		ApprovalMinutes float64  `yaml:"approvalMinutes"`
-		ApprovalMode    string   `yaml:"approvalMode"`
-		LineEnding      string   `yaml:"lineEnding"` // write 新建文件的换行兜底：auto（Windows CRLF、别处 LF）/ lf / crlf；已有文件、.editorconfig、Git 规则排在它前面
-		AutoApproveDirs []string `yaml:"autoApproveDirs"`
-		Checkpoints     struct {
-			Enabled bool `yaml:"enabled"`
-		} `yaml:"checkpoints"`
-	} `yaml:"tools"`
 	// QQ 渠道（规格-QQ渠道）：receive 选中的账号必须填写 URL；archive 不要求账号 URL。
 	// 路径只按配置读取或显式修改，不自动发现。
 	QQ struct {
@@ -337,13 +326,6 @@ type Config struct {
 		Forward struct {
 			Fetch bool `yaml:"fetch"`
 		} `yaml:"forward"`
-		// RemoteApproval 是主人 QQ 私聊审批（规格-主人QQ私聊审批）：默认关，关着时行为和没有这一项一样。
-		// 打开后主人 QQ 私聊回复“同意”就能批准本机操作，也能在私聊里发起执行；账号被盗就能执行，所以默认关、保存后立即生效。
-		RemoteApproval struct {
-			Enabled bool `yaml:"enabled"`
-			// AwayAfterSeconds：本地审批等了这么久主窗口还没人处理、人也不在，才发到 QQ；0 是一出单就发
-			AwayAfterSeconds int `yaml:"awayAfterSeconds"`
-		} `yaml:"remoteApproval"`
 	} `yaml:"qq"`
 	Group Group `yaml:"group"`
 	// 主动联系（规格-主动联系）：默认关，真实配置由主人打开
@@ -362,8 +344,6 @@ type Config struct {
 		// HolidayURL 是法定假日数据的地址模板，<年> 换成年份（默认 holiday-cn 的原始文件）
 		HolidayURL string `yaml:"holidayUrl"`
 	} `yaml:"calendar"`
-	// Hooks 是用户钩子的参数（规格-用户钩子）；钩子本身在数据目录的 config/hooks.json
-	Hooks   Hooks         `yaml:"hooks"`
 	Plugins PluginsConfig `yaml:"plugins"` // plugins.sessions（会话开关）和 plugins.<id>（插件开关、设置，见 plugins.go）
 	Reply   struct {
 		Deny map[string]string `yaml:"deny"` // 平台:号 → ai / bot / blocked；默认空（ADR-116）
@@ -378,8 +358,6 @@ type Config struct {
 		MaxLive        int       `yaml:"maxLive"`
 		IdleMinutes    float64   `yaml:"idleMinutes"`
 		RecentMessages int       `yaml:"recentMessages"`
-		Work           Work      `yaml:"work"`
-		ReviewConfig   `yaml:",inline"`
 		Scheduler      Scheduler `yaml:"scheduler"`
 		Budget         Budget    `yaml:"budget"`
 		// Context 是上下文的几道线（规格-本地话题与压缩第二节、第八节；Go 的 T21）：window 封顶（不写跟着模型自己报的长度）、
@@ -429,9 +407,7 @@ func Defaults() Config {
 	c.Watchdog = DefaultWatchdog()
 	c.Logs = DefaultLogSettings()
 	c.Selfcheck = DefaultSelfcheck()
-	c.Agent.Work = DefaultWork()
-	c.Agent.ReviewConfig = DefaultReviews()
-	c.Ecosystem = EcosystemDefaults()
+	c.Web = DefaultWeb()
 	c.Agent.Scheduler = DefaultScheduler()
 	c.Agent.Budget = DefaultBudget()
 	ctx := &c.Agent.Context
@@ -447,7 +423,6 @@ func Defaults() Config {
 	c.Notifications = DefaultNotifications()
 	c.Calendar.HolidayURL = DefaultHolidayURL
 	c.FreeAPI = DefaultFreeAPI()
-	c.Hooks = DefaultHooks()
 	c.QQ.Media.Download = true
 	c.QQ.Backfill.Enabled, c.QQ.Backfill.Groups = true, true
 	c.QQ.Forward.Fetch = true
@@ -458,10 +433,6 @@ func Defaults() Config {
 	c.Expression.LearnGroups, c.Expression.LearnPrivate = true, true
 	c.Expression.ReviewHours, c.Expression.ReviewBatches = 3, 10
 	c.Vision.Enabled, c.Vision.Concurrency, c.Vision.BackfillLanes, c.Vision.Direct, c.Vision.DirectMax = true, 2, 2, true, 4
-	c.Tools.ApprovalMinutes, c.Tools.ApprovalMode, c.Tools.LineEnding = 10, "manual", "auto"
-	c.Tools.Checkpoints.Enabled = true
-	c.QQ.RemoteApproval.AwayAfterSeconds = 60
-	c.ProjectContext.Enabled = true // 开着，但不信任的目录一个说明文件也不读：发现 AGENTS.md 时问一次，答过记住（规格-审批分级 8.5）
 	c.Backup.Daily, c.Backup.DailyMedia, c.Backup.AlertGB = true, "stickers", 10
 	c.Backup.MinFreeGB, c.Backup.RunMaxHours, c.Backup.CloseWaitSeconds = 5, 6, 30
 	return c
@@ -535,9 +506,6 @@ func Parse(b []byte, file string) (Config, error) {
 	if err := yaml.Unmarshal(b, &raw); err != nil {
 		return c, fmt.Errorf("配置来源无法解析")
 	}
-	if err := validateWorkRaw(raw); err != nil {
-		return c, err
-	}
 	if err := validateSendersRaw(raw); err != nil {
 		return c, err
 	}
@@ -548,11 +516,11 @@ func Parse(b []byte, file string) (Config, error) {
 	if err := validateLifecycleRaw(raw); err != nil {
 		return c, err
 	}
-	ec, err := ParseEcosystem(b)
+	webCfg, err := ParseWeb(b)
 	if err != nil {
 		return c, err
 	}
-	c.Ecosystem = ec
+	c.Web = webCfg
 	c.Present = map[string]bool{}
 	var present func(any, string)
 	present = func(value any, path string) {
@@ -585,7 +553,11 @@ func Parse(b []byte, file string) (Config, error) {
 		c.Memory.Write.Summarize = []string{}
 	}
 	// 删掉的旧键：读得进来、不用；宿主启动时警告一次，别让主人以为还在用
-	for _, k := range []string{"embed.python", "embed.serverDir", "backend.local", "backend.bun", "backend.server"} {
+	for _, k := range []string{
+		"embed.python", "embed.serverDir", "backend.local", "backend.bun", "backend.server",
+		"hooks", "projectContext", "skills", "subagents", "agent.advisor", "agent.verify",
+		"agent.work", "tools", "mcp", "qq.remoteApproval", "notifications.approval",
+	} {
 		if c.Present[k] {
 			c.RemovedKeys = append(c.RemovedKeys, k)
 		}
@@ -619,9 +591,6 @@ func explicitNull(raw map[string]any, path ...string) bool {
 // providers.magpie 是配置里写的还是内存里合成的、以及看有没有明文 key 这类不认识的字段
 func (c Config) check(raw map[string]any) error {
 	var bad []string
-	if err := c.Agent.ReviewConfig.Check(); err != nil {
-		bad = append(bad, err.Error())
-	}
 	if c.Console.Port < 1 || c.Console.Port > 65535 {
 		bad = append(bad, fmt.Sprintf("console.port：%d 不在 1～65535", c.Console.Port))
 	}
@@ -682,7 +651,6 @@ func (c Config) check(raw map[string]any) error {
 		{c.Group.Frequency >= 0 && c.Group.Frequency <= 1, fmt.Sprintf("group.frequency：%v 不在 0～1", c.Group.Frequency)},
 		{c.Group.Jitter >= 0 && c.Group.Jitter <= 0.2, fmt.Sprintf("group.jitter：%v 不在 0～0.2", c.Group.Jitter)},
 		{groupModes[c.Group.Mode], fmt.Sprintf("group.mode：%q 不是 off / dry / speak", c.Group.Mode)},
-		{lineEndings[c.Tools.LineEnding], fmt.Sprintf("tools.lineEnding：%q 不是 auto / lf / crlf", c.Tools.LineEnding)},
 		// 嵌入后端（规格-嵌入不依赖外部程序）：只有 go-models；legacy 已删，但旧配置要读得进来，交给 embed.Local 报明白原因。
 		// K 的上限是本地模型服务一次请求的条数上限（64）
 		{c.Embed.Backend == "" || c.Embed.Backend == BackendGoModels || c.Embed.Backend == "legacy", fmt.Sprintf("embed.backend：%q 不认识，只有 go-models（legacy 已移除）", c.Embed.Backend)},
@@ -700,15 +668,11 @@ func (c Config) check(raw map[string]any) error {
 	bad = append(bad, c.Reminders.check()...)
 	bad = append(bad, c.checkLife()...)
 	bad = append(bad, c.FreeAPI.check()...)
-	bad = append(bad, c.Hooks.check()...)
 	bad = append(bad, c.checkBot()...)
 	bad = append(bad, c.Agent.Lifecycle.check()...)
 	bad = append(bad, c.Watchdog.check()...)
 	bad = append(bad, c.Logs.check()...)
 	bad = append(bad, c.Selfcheck.check()...)
-	if n := c.QQ.RemoteApproval.AwayAfterSeconds; n < 0 || n > 600 {
-		bad = append(bad, fmt.Sprintf("qq.remoteApproval.awayAfterSeconds：%d 超出 0～600", n))
-	}
 	// QQ 渠道（规格-QQ渠道）：号必须是数字串、同一个号不能出现两次、账号绑的角色不能为空
 	if c.QQ.Owner != "" && !digitsOf(string(c.QQ.Owner)) {
 		bad = append(bad, fmt.Sprintf("qq.owner：%q 不是 QQ 号（数字串）", MaskID(string(c.QQ.Owner))))
@@ -743,9 +707,6 @@ func (c Config) check(raw map[string]any) error {
 
 // groupModes 是群聊闸门的三个档位（daemon/config.ts 的 group.mode）
 var groupModes = map[string]bool{"off": true, "dry": true, "speak": true}
-
-// lineEndings 是 tools.lineEnding 的三个取值
-var lineEndings = map[string]bool{"auto": true, "lf": true, "crlf": true}
 
 // check：只查取值认不认、有没有重复；"summarize 里的角色不在 characters 里""没选 catchUp"这类前提不在这里拒绝，
 // 启动时每个角色各查一遍、保持只读并写明原因（app 的 memory write 前提检查），不让一个记忆的键挡住整个后台起不来

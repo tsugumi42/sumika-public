@@ -11,7 +11,7 @@ import (
 )
 
 // notifyKeys 是这页的开关，顺序就是显示顺序
-var notifyKeys = []string{"notifications.goal", "notifications.loop", "notifications.approval", "notifications.question", "notifications.reminder"}
+var notifyKeys = []string{"notifications.goal", "notifications.loop", "notifications.question", "notifications.reminder"}
 
 func isNotifyKey(key string) bool {
 	for _, k := range notifyKeys {

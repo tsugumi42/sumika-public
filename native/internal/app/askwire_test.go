@@ -4,17 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"sumika-native/internal/api"
 	"sumika-native/internal/askowner"
 	"sumika-native/internal/audience"
+	"sumika-native/internal/jsjson"
 	"sumika-native/internal/kernel"
 	"sumika-native/internal/llm/llmtest"
+	"sumika-native/internal/tools"
 	"sumika-native/internal/turn"
 )
 
@@ -146,7 +147,7 @@ func TestAskOwnerExpiresAndSecondDoesNotWait(t *testing.T) {
 	e := newEnv(t)
 	a, d := localDesktop(t, e, llmtest.Script{Replies: []llmtest.Reply{
 		llmtest.Call("ask1", "ask_owner", askArgs), llmtest.Call("ask2", "ask_owner", askArgs), llmtest.Text("没人回，我先停在这")}})
-	a.approvalGate.ApprovalMinutes = 0.002
+	a.approvalWait = 120 * time.Millisecond
 	key := localKey("console:" + testChar)
 	if err := localRecv(t, sendAsync(d, key, "编的任务")); err != nil {
 		t.Fatal(err)
@@ -193,15 +194,19 @@ func TestAskOwnerStopWithdrawsCard(t *testing.T) {
 	}
 }
 
-// 回答不是批准：答“允许”以后写文件照样弹审批；问题不在审批快照里。
+// 回答不是批准：答“允许”以后 open 照样弹审批；问题不在审批快照里。
 func TestAskOwnerAnswerIsNotApproval(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	writeArgs, _ := json.Marshal(map[string]string{"purpose": "写编的文件", "path": "编的文件.txt", "content": "没批就不写"})
-	args := `{"question":"可以写文件吗","options":[{"label":"允许"},{"label":"不允许"}]}`
+	openArgs, _ := json.Marshal(map[string]string{"target": "https://example.test/ask"})
+	args := `{"question":"可以打开链接吗","options":[{"label":"允许"},{"label":"不允许"}]}`
 	a, d := localDesktop(t, e, llmtest.Script{Replies: []llmtest.Reply{
-		llmtest.Call("ask1", "ask_owner", args), llmtest.Call("w1", "write", string(writeArgs)), llmtest.Text("结束")}})
-	target := filepath.Join(a.workdir(), "编的文件.txt")
+		llmtest.Call("ask1", "ask_owner", args), llmtest.Call("o1", "open", string(openArgs)), llmtest.Text("结束")}})
+	var opened atomic.Int32
+	a.hub.Cfg.ExecTool = func(_ context.Context, _, _ string, _ jsjson.Value) (tools.Result, error) {
+		opened.Add(1)
+		return tools.Result{Text: "已打开"}, nil
+	}
 	ctx := context.Background()
 	key := localKey("console:" + testChar)
 	asub, err := d.Reader.WatchLocalApprovals(ctx)
@@ -220,18 +225,18 @@ func TestAskOwnerAnswerIsNotApproval(t *testing.T) {
 			card = snap.Value[0]
 		}
 	}
-	if card.Tool != "write" {
-		t.Fatalf("答完“允许”以后写文件应照常弹审批：%+v", card)
+	if card.Tool != "open" {
+		t.Fatalf("答完“允许”以后 open 应照常弹审批：%+v", card)
 	}
-	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("没批准就写了：%v", err)
+	if opened.Load() != 0 {
+		t.Fatalf("没批准就执行了：%d", opened.Load())
 	}
 	if err := d.Reader.DecideLocal(ctx, key, card.ID, api.ApproveDeny); err != nil {
 		t.Fatal(err)
 	}
 	localRecv(t, done)
-	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("拒绝后仍写了：%v", err)
+	if opened.Load() != 0 {
+		t.Fatalf("拒绝后仍执行了：%d", opened.Load())
 	}
 }
 

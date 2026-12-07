@@ -7,7 +7,6 @@ import (
 	"sumika-native/internal/jsjson"
 	"sumika-native/internal/store"
 	"sumika-native/internal/tools"
-	"sumika-native/internal/turn"
 )
 
 // processOf 读这条回复之前的思考和工具（规格-本地回合显示）。只有本地会话有；读不到就当没有，消息照常显示。
@@ -41,7 +40,7 @@ func (s *Service) processOf(k api.ConversationKey, r store.DisplayRow) []api.Loc
 		} else if d.Kind == "thinking" {
 			step.Kind, step.Thought = "think", d.Preview
 		} else {
-			step.Kind, step.Output, step.Rule = "tool", d.Preview, turn.StepRule(d.Approval)
+			step.Kind, step.Output, step.Rule = "tool", d.Preview, stepApprovalLabel(d.Approval)
 			if exit { // 状态写清是程序退出时被切断的：不是转圈，也不是成功；已有的输出（旧版本留下的结果文字）跟在后面
 				step.Output = ExitInterruptedNote
 				if d.Preview != "" && d.Preview != store.InterruptedPreview() {
@@ -80,4 +79,15 @@ func stepState(d store.DisplayStep) string {
 		return "failed"
 	}
 	return "done"
+}
+
+func stepApprovalLabel(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	var a struct{ Decision string }
+	if json.Unmarshal([]byte(raw), &a) == nil && a.Decision == "approved" {
+		return "允许一次"
+	}
+	return ""
 }

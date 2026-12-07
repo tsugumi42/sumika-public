@@ -25,11 +25,7 @@
       "docs/路线图-1.0.md": 2
     },
     "出门": {
-      "docs/信息架构.md": 2,
-      "scripts/bench-t2/tasks/b2-05-notes-archive/files/notes/budget-notes.md": 1,
-      "scripts/bench-t2/tasks/b2-05-notes-archive/files/notes/packing-list.md": 1,
-      "scripts/bench-t2/tasks/b3-05-notes-archive/files/notes/budget-notes.md": 1,
-      "scripts/bench-t2/tasks/b3-05-notes-archive/files/notes/packing-list.md": 1
+      "docs/信息架构.md": 2
     },
     "控制台": {
       "docs/archive/规格/规格-交互原型.md": 36

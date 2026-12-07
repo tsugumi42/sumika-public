@@ -20,7 +20,7 @@ export type Verified = { tree: string; commit: string; pkgs: string[]; go: strin
 // 后半是执行测试的脚本：挑哪些包、带什么参数、怎么分进程都由它们定，改了它们，旧的绿记录就不能当成新跑法也绿（2026-11-12 研究铃音指出；
 // 以前改 go-verify.ts 会被 go-affected 判成整套，但指纹没变，整套又全被记录认成验过、一个包也没跑）。和 go-affected.ts 的 FULL 里的脚本对应
 export const RUNNERS = ['scripts/go-verify.ts', 'scripts/go-affected.ts', 'scripts/go-shard.ts', 'scripts/go-shard.cmd', 'scripts/run-low.ps1', 'scripts/server-verify.ts', 'scripts/pre-push.ts', 'scripts/merge-queue.ts', 'scripts/nightly.ts']
-const BASE = ['native', 'prompts', 'characters', 'sumika.example.yml', '.github/workflows/race.yml', 'scripts/bench-t2', 'testdata/shared']
+const BASE = ['native', 'prompts', 'characters', 'sumika.example.yml', '.github/workflows/race.yml', 'testdata/shared']
 export const WATCH = [...BASE, ...RUNNERS]
 const KEEP = 200
 

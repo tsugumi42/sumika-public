@@ -345,10 +345,10 @@ func TestInertKeysAreHonest(t *testing.T) {
 		"vision.enabled", "vision.concurrency", "vision.backfillLanes", "vision.model", // vision.model 只在模型页作只读展示（app/models.go:266）
 		"console.host", "console.port", "charactersDir", "characters.*.groupReminder", "characters.*.topic",
 		"qq.qqDir", "qq.qqDataDir", "qq.protocolDir", "qq.protocolLogDir",
-		"agent.lifecycle.recoverInputs", "agent.advisor.mode", "agent.budget.maxCostMicros", "agent.context.topicCompactAt",
+		"agent.lifecycle.recoverInputs", "agent.budget.maxCostMicros", "agent.context.topicCompactAt",
 		"trace.debug", "desktop.autostart", "desktop.closeBehavior", "card.*.avatar", "desktop.newInterface", "platform.connection",
 		"characters.*.adultPreset", "notifications.alerts", "notifications.autostart", "occupation", "platform.selectedAccount",
-		"shortcuts.registered", "plugins.builtins", "backup.mediaRetention", "tools.rules",
+		"shortcuts.registered", "plugins.builtins", "backup.mediaRetention",
 	}
 	for _, key := range inert {
 		e, ok := byKey[key]
@@ -364,7 +364,6 @@ func TestInertKeysAreHonest(t *testing.T) {
 	live := []string{
 		"backup.dir", "backup.daily", "backup.dailyMedia", "backup.alertGB", "backup.minFreeGB", "backup.runMaxHours", "backup.closeWaitSeconds", // app/backup.go:68-77
 		"vision.direct", "vision.directMax", // app/images.go:130,134
-		"tools.workdir", "tools.approvalMinutes", "tools.approvalMode", "tools.lineEnding", "tools.autoApproveDirs", // app/app.go:476-489、974
 		"memory.write.characters", "memory.write.places", "memory.write.quarantineSince", "memory.rerank.model", "memory.rerank.k", "memory.rerank.timeoutSeconds",
 		"embed.backend", "embed.enabled", "dataDir", "group.frequency", "agent.maxLive",
 	}
@@ -411,8 +410,8 @@ func TestLookupMatchesWildcardEntries(t *testing.T) {
 	if e, ok := Lookup("characters.anne.topic"); !ok || !e.Inert() {
 		t.Fatalf("角色话题模型：%+v %v", e, ok)
 	}
-	if e, ok := Lookup("tools.approvalMode"); !ok || e.Effect != "立即" {
-		t.Fatalf("审批方式：%+v %v", e, ok)
+	if e, ok := Lookup("web.searchOrder"); !ok || e.Effect != "立即" {
+		t.Fatalf("搜索顺序：%+v %v", e, ok)
 	}
 	if _, ok := Lookup("no.such.key"); ok {
 		t.Fatal("不存在的键被认成了登记项")

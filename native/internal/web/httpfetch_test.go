@@ -52,7 +52,7 @@ func newFetchHarness(t *testing.T, resolver hostResolver, handler http.HandlerFu
 		h.mu.Unlock()
 		return (&net.Dialer{}).DialContext(ctx, network, strings.TrimPrefix(site.URL, "http://"))
 	}}
-	journal, grant, inv := webFixture(t)
+	journal, inv := webFixture(t)
 	limit := int64(100)
 	credits := int64(10 * 1_000_000)
 	opts := web.Options{Enabled: true, Lifetime: webLifetime{}, Policy: policy, Journal: journal, DailySearch: &limit, DailyFetch: &limit, MonthlyMicroCredits: &credits}
@@ -65,7 +65,7 @@ func newFetchHarness(t *testing.T, resolver hostResolver, handler http.HandlerFu
 	}
 	t.Cleanup(func() { service.Close(context.Background()) })
 	h.service = service
-	h.access, err = web.NewAccess(grant, inv)
+	h.access, err = web.NewAccess(inv, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

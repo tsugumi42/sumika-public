@@ -376,9 +376,6 @@ func (s *Server) route(req ctlproto.Request) (ctlproto.Reply, func()) {
 	if req.Backup != nil && req.Cmd != ctlproto.CmdBackup {
 		return invalid("--media、--to 只用于 backup")
 	}
-	if req.MCP != nil && req.Cmd != ctlproto.CmdMCP {
-		return invalid("--reason、--accept-unknown-risk 只用于 mcp release")
-	}
 	if req.Artist != nil && req.Cmd != ctlproto.CmdArtist {
 		return invalid("--platform、--status、--undo 只用于 artist")
 	}
@@ -394,9 +391,9 @@ func (s *Server) route(req ctlproto.Request) (ctlproto.Reply, func()) {
 	if req.Secrets != nil && req.Cmd != ctlproto.CmdSecrets {
 		return invalid("值、主密码、恢复码只用于 secrets")
 	}
-	isSlash := req.Cmd == ctlproto.CmdGoal || req.Cmd == ctlproto.CmdLoop || req.Cmd == ctlproto.CmdTrust
+	isSlash := req.Cmd == ctlproto.CmdGoal || req.Cmd == ctlproto.CmdLoop
 	if (req.Text != "" || req.New || (req.Character != "" && !isSlash)) && req.Cmd != ctlproto.CmdChat && !(req.Cmd == ctlproto.CmdWhisper && req.Text == "" && !req.New) {
-		return invalid("--character、--new 和要说的话只用于 chat（--character 也用于 goal、loop、trust）")
+		return invalid("--character、--new 和要说的话只用于 chat（--character 也用于 goal、loop）")
 	}
 	if req.N != 0 && req.Cmd != ctlproto.CmdLogs && req.Cmd != ctlproto.CmdProactive && req.Cmd != ctlproto.CmdArtist && !(req.Cmd == ctlproto.CmdBackfill && len(req.Args) == 1 && req.Args[0] == "gaps") {
 		return invalid("-n 只用于 logs、proactive log、artist list 或 backfill gaps")
@@ -408,13 +405,11 @@ func (s *Server) route(req ctlproto.Request) (ctlproto.Reply, func()) {
 	switch req.Cmd {
 	case ctlproto.CmdDoctor:
 		return s.doctor(req)
-	case ctlproto.CmdCheckpoint:
-		return s.checkpoint(req.Args)
 	case ctlproto.CmdChat:
 		return s.chat(req)
 	case ctlproto.CmdWhisper:
 		return s.whisper(req)
-	case ctlproto.CmdGoal, ctlproto.CmdLoop, ctlproto.CmdTrust:
+	case ctlproto.CmdGoal, ctlproto.CmdLoop:
 		return s.slash(req)
 	case ctlproto.CmdStats:
 		return s.stats(req)
@@ -428,8 +423,6 @@ func (s *Server) route(req ctlproto.Request) (ctlproto.Reply, func()) {
 		return s.backup(req)
 	case ctlproto.CmdKernel:
 		return s.kernel(req)
-	case ctlproto.CmdMCP:
-		return s.mcp(req)
 	case ctlproto.CmdDB:
 		return s.db(req)
 	case ctlproto.CmdSecrets:
@@ -592,8 +585,6 @@ func readOnly(req ctlproto.Request) bool {
 		return len(req.Args) == 1 && req.Args[0] == "list" // backup now 会写备份目录
 	case ctlproto.CmdKernel:
 		return len(req.Args) == 1 && req.Args[0] == "faults" // kernel retry 会改库
-	case ctlproto.CmdMCP:
-		return len(req.Args) == 1 && req.Args[0] == "status" // mcp release 会改隔离记录
 	case ctlproto.CmdDB:
 		return len(req.Args) == 1 && req.Args[0] == ctlproto.DBStatusCmd // db status 只读
 	case ctlproto.CmdSecrets:
@@ -603,8 +594,6 @@ func readOnly(req ctlproto.Request) bool {
 		return len(req.Args) == 1 && req.Args[0] == "list"
 	case ctlproto.CmdBackfill:
 		return len(req.Args) == 1 && (req.Args[0] == "status" || req.Args[0] == "gaps")
-	case ctlproto.CmdCheckpoint:
-		return len(req.Args) > 0 && (req.Args[0] == "list" || req.Args[0] == "preview" || req.Args[0] == "status")
 	case ctlproto.CmdWhisper:
 		return len(req.Args) == 2 && req.Args[0] == "status"
 	case ctlproto.CmdGoal:
@@ -620,7 +609,7 @@ func readOnly(req ctlproto.Request) bool {
 func describe(req ctlproto.Request) string {
 	switch req.Cmd {
 	case ctlproto.CmdStatus, ctlproto.CmdDoctor, ctlproto.CmdReceive, ctlproto.CmdWindow, ctlproto.CmdLogs, ctlproto.CmdGate,
-		ctlproto.CmdAutoReceive, ctlproto.CmdAutostart, ctlproto.CmdQuit, ctlproto.CmdBackfill, ctlproto.CmdCheckpoint, ctlproto.CmdChat, ctlproto.CmdWhisper, ctlproto.CmdStats, ctlproto.CmdGoal, ctlproto.CmdLoop, ctlproto.CmdTrust, ctlproto.CmdLink, ctlproto.CmdProactive, ctlproto.CmdArtist, ctlproto.CmdBackup, ctlproto.CmdMCP, ctlproto.CmdDB, ctlproto.CmdKernel, ctlproto.CmdSecrets:
+		ctlproto.CmdAutoReceive, ctlproto.CmdAutostart, ctlproto.CmdQuit, ctlproto.CmdBackfill, ctlproto.CmdChat, ctlproto.CmdWhisper, ctlproto.CmdStats, ctlproto.CmdGoal, ctlproto.CmdLoop, ctlproto.CmdLink, ctlproto.CmdProactive, ctlproto.CmdArtist, ctlproto.CmdBackup, ctlproto.CmdDB, ctlproto.CmdKernel, ctlproto.CmdSecrets:
 	default:
 		return "收到不认识的命令"
 	}

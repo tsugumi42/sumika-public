@@ -33,7 +33,6 @@ func Checks(t Thresholds) []Check {
 		&eventsSeqGap{},
 		backupStale{after: t.BackupStale},
 		kernelFaulted{},
-		mcpQuarantined{},
 		backupDrillStale{after: t.DrillStale},
 		embedUnavailable{},
 		storeUnavailable{},

@@ -7,15 +7,12 @@ import (
 	"path"
 	"path/filepath"
 	"runtime/debug"
-	"strings"
 	"time"
 
 	"sumika-native/internal/applog"
 	"sumika-native/internal/backup"
 	"sumika-native/internal/ctlproto"
 	"sumika-native/internal/mediastore"
-	"sumika-native/internal/paths"
-	"sumika-native/internal/projectcontext"
 	"sumika-native/internal/selfcheck"
 	"sumika-native/internal/sqlitesnap"
 )
@@ -119,57 +116,6 @@ func minFreeBytes(gb float64) int64 {
 	return int64(gb * (1 << 30))
 }
 
-// protectBackupDir 把备份目录并进审批门的受保护目录：备份目录里有数据目录的完整副本（聊天库快照、明文配置、secrets.bin 的副本），
-// 角色在本地私聊里读它不能比读数据目录里的同名文件容易。并进去的有：现在的备份目录（ResolveDir 的结果）、配置里写的原样路径
-// （就算被临时数据目录的规则盖掉了、或者写进了数据目录里被拒绝，也照样保护），每个都连真实路径（联接解析后）一起，不存在也行
-func (a *App) protectBackupDir() {
-	if a.backup == nil || a.approvalGate == nil {
-		return
-	}
-	var dirs []string
-	add := func(dir string) {
-		dirs = append(dirs, dir)
-		// 真实路径明着并进去：卷标识写法（\\?\Volume{GUID}\x）规整不成 D:\x，审批门自己解不了它（不透明路径不解析）
-		if real, err := backup.InspectDir(a.paths, dir); real != "" && (err == nil || errors.Is(err, backup.ErrDirInsideData)) {
-			dirs = append(dirs, real)
-		}
-	}
-	if dir, err := a.backup.Dir(); err == nil {
-		add(dir)
-	}
-	// 设备路径前缀（\\?\D:\x）先还原成 D:\x：带前缀写的路径和审批门里规整过的 D:\x 比不上，保护就漏了
-	if raw := paths.StripDevicePrefix(strings.TrimSpace(a.cfg.Backup.Dir)); raw != "" {
-		if !filepath.IsAbs(raw) {
-			raw = filepath.Join(filepath.Dir(a.paths.Root), raw) // 和 backup.ResolveDir 一样：相对路径按数据目录的上一级解
-		}
-		raw = filepath.Clean(raw)
-		real, err := backup.InspectDir(a.paths, raw)
-		if errors.Is(err, backup.ErrDirTooBroad) {
-			// 盘符根、数据目录的上级整个并进去会让整个盘 / 项目变成每次问，这个路径本来也用不了（ResolveDir 拒绝），不并；
-			// 但它里面本程序以前写的备份文件夹（有聊天库快照和明文配置）逐个并进去
-			a.warnOnce(backupDirWhy(err), "配置里的 backup.dir（%s）%s：备份用不了它，审批门也不把它整个当受保护目录，只保护里面以前写的备份文件夹", a.cfg.Backup.Dir, backupDirWhy(err))
-			scan := raw
-			if real != "" {
-				scan = real
-			}
-			if entries, serr := backup.Scan(scan); serr == nil {
-				for _, e := range entries {
-					add(e.Folder)
-				}
-			}
-		} else {
-			add(raw)
-		}
-	}
-	// 每周抽验的临时目录：里面是数据目录的完整副本，和备份目录同一个待遇；固定在备份目录的上一级里，所以装配时就能并进去
-	// （Gate.Protect 只能在装配时调，每次抽验的子目录是新的，保护它的上级）
-	if root, err := a.backup.DrillRoot(); err == nil {
-		add(root)
-	}
-	add(a.paths.BackupRoot()) // 默认位置也保护：配置以后改回空，或者备份目录算不出来时它还是那个样子
-	a.approvalGate.Protect(dirs...)
-}
-
 // backupDirWhy 把备份目录算不出来的原因说成一句人话：是哪一种，别只说“要改”
 func backupDirWhy(err error) string {
 	switch {
@@ -187,12 +133,6 @@ func (a *App) warnOnce(key, format string, args ...any) {
 	if _, dup := a.backupWarned.LoadOrStore(key, true); !dup {
 		a.warnFor(applog.Backup)(format, args...)
 	}
-}
-
-// projectReadApproval 是项目说明读文件前的读取批准：碰到审批门的受保护目录（数据目录、备份目录……）一律拒。
-// 传的是取清单的函数，每次读都现取门里的受保护目录，不是建它那一刻的快照
-func (a *App) projectReadApproval() func(context.Context, string) error {
-	return projectcontext.ReadApproval(func() []string { return a.approvalGate.ProtectedDirs })
 }
 
 // backupDirForCopies 是备份目录（backup.ResolveDir 的结果）：开写前的 memory.db 副本这类“别处做的备份”放这里，和每天备份在同一个地方。

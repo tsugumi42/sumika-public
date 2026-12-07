@@ -632,27 +632,24 @@ func newPhase3RegFake() *phase3RegFake {
 	return &phase3RegFake{
 		version: 1,
 		values: map[string]any{
-			"qq.owner":                           "",
-			"qq.reply":                           true,
-			"group.mode":                         "dry",
-			"group.frequency":                    0.3,
-			"group.jitter":                       0.03,
-			"qq.groups":                          []string{"90001"},
-			"qq.privateAllow":                    []string{},
-			"qq.media.download":                  true,
-			"qq.backfill.enabled":                true,
-			"qq.backfill.groups":                 true,
-			"qq.forward.fetch":                   true,
-			"qq.goSend":                          false,
-			"qq.media.ffmpeg":                    "",
-			"qq.media.ffprobe":                   "",
-			"qq.remoteApproval.enabled":          true,
-			"qq.remoteApproval.awayAfterSeconds": 60,
-			"notifications.question":             true,
-			"notifications.reminder":             true,
-			"notifications.approval":             true,
-			"notifications.goal":                 true,
-			"notifications.loop":                 true,
+			"qq.owner":               "",
+			"qq.reply":               true,
+			"group.mode":             "dry",
+			"group.frequency":        0.3,
+			"group.jitter":           0.03,
+			"qq.groups":              []string{"90001"},
+			"qq.privateAllow":        []string{},
+			"qq.media.download":      true,
+			"qq.backfill.enabled":    true,
+			"qq.backfill.groups":     true,
+			"qq.forward.fetch":       true,
+			"qq.goSend":              false,
+			"qq.media.ffmpeg":        "",
+			"qq.media.ffprobe":       "",
+			"notifications.question": true,
+			"notifications.reminder": true,
+			"notifications.goal":     true,
+			"notifications.loop":     true,
 		},
 	}
 }
@@ -810,18 +807,14 @@ func TestWorkbenchSettingsQQControlsAndSharedBinder(t *testing.T) {
 		return v && !a.reg.busy
 	})
 
-	// 6. 跨页连续写（工具页 awayAfterSeconds 滑块 + 记忆页通知开关），共享版本号不得产生旧版本碰撞
+	// 6. 跨页连续写（工具页任务通知开关 + 记忆页提醒通知开关），共享版本号不得产生旧版本碰撞
 	clickKey(t, tt, "category-"+wbCatTools)
 	tt.Frame()
-	awaySlider := boxOf(t, tt, "setting-qq.remoteApproval.awayAfterSeconds-ctl-slider")
-	tt.ClickAt(awaySlider.Box.X+2, awaySlider.Box.Y+awaySlider.Box.H/2)
+	clickKey(t, tt, "setting-notifications.loop-switch")
 	drain(func() bool {
-		v, _ := a.reg.intVal("qq.remoteApproval.awayAfterSeconds", 60)
-		return v == 0 && !a.reg.busy
+		v, _ := a.reg.boolVal("notifications.loop", true)
+		return !v && !a.reg.busy
 	})
-	if !tt.HasText("立即") {
-		t.Fatalf("离开电脑时间=0 应显示「立即」：%q", tt.Texts())
-	}
 
 	clickKey(t, tt, "category-"+wbCatMemory)
 	tt.Frame()

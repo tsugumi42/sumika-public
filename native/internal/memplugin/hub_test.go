@@ -17,13 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"sumika-native/internal/approval"
 	"sumika-native/internal/audience"
 	"sumika-native/internal/config"
 	"sumika-native/internal/llm"
 	"sumika-native/internal/memory"
 	"sumika-native/internal/paths"
-	"sumika-native/internal/policy"
 	"sumika-native/internal/store"
 	"sumika-native/internal/turn"
 )
@@ -52,9 +50,6 @@ type kernel struct {
 type message struct{ Role, Text, Raw string }
 
 func newKernel(t *testing.T) *kernel { return newKernelWith(t, nil) }
-
-// analyzer 是这个包的测试共用的命令解析器；没有测试跑命令，它不会真的起 pwsh
-var analyzer = policy.NewAnalyzer()
 
 // newKernelWith：mutate 改内核的配置（压缩测试要把保留的原文调小）
 func newKernelWith(t *testing.T, mutate func(*turn.Config)) *kernel {
@@ -99,7 +94,6 @@ func newKernelWith(t *testing.T, mutate func(*turn.Config)) *kernel {
 	cfg := turn.Config{Root: root, Data: p, Thinking: "low", RecentMessages: 30, Workdir: t.TempDir(), RefScope: memory.ScopeKey,
 		Models: map[string]string{character: "test/plain"}, Now: func() time.Time { return now },
 		Hooks: turn.HookTimeouts{Context: 5 * time.Second, Notify: 5 * time.Second}, Logf: k.logs.logf}
-	cfg.Gate = approval.NewGateWith(p.Root, analyzer) // 这些测试不跑命令：共用一个没预热的解析器，不每建一次就起一个 pwsh
 	if mutate != nil {
 		mutate(&cfg)
 	}

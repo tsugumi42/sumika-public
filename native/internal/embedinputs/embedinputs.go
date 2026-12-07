@@ -93,11 +93,11 @@ func CheckPrivatePath(path string) error {
 		}
 		dir = up
 	}
-	git, ok := toolchain.Lookup("git")
+	gitPath, ok := toolchain.FindGit()
 	if !ok {
 		return nil
 	}
-	out, err := exec.Command(git.Path, "-C", dir, "rev-parse", "--is-inside-work-tree").Output()
+	out, err := exec.Command(gitPath, "-C", dir, "rev-parse", "--is-inside-work-tree").Output()
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) { // 128：不在任何仓库里
@@ -108,7 +108,7 @@ func CheckPrivatePath(path string) error {
 	if string(bytes.TrimSpace(out)) != "true" { // 在 .git 目录里面之类
 		return fmt.Errorf("%s 在 git 目录里，不能放真实样本", abs)
 	}
-	err = exec.Command(git.Path, "-C", dir, "check-ignore", "-q", "--", abs).Run()
+	err = exec.Command(gitPath, "-C", dir, "check-ignore", "-q", "--", abs).Run()
 	if err == nil {
 		return nil // 被忽略
 	}

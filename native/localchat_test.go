@@ -1,14 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -53,11 +56,80 @@ type localUIHarness struct {
 	q        *uiQueue
 	tt       *ui.Tester
 	workdir  string
+	dataDir  string
 	maxFrame time.Duration
 	requests func() []string
 }
 
 func newLocalUI(t *testing.T, script llmtest.Script, gate <-chan struct{}, history int) *localUIHarness {
+	t.Helper()
+	var bodies []string
+	var mu sync.Mutex
+	script.Models = []json.RawMessage{json.RawMessage(`{"id":"test/local","context_length":100000}`)}
+	handler := llmtest.Handler(script, &bodies, &mu)
+	return newLocalUIWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		if gate != nil && r.Method == http.MethodPost {
+			handler(&localGateWriter{ResponseWriter: w, ctx: r.Context(), gate: gate}, r)
+		} else {
+			handler(w, r)
+		}
+	}, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), bodies...)
+	}, history)
+}
+
+var proposalIDPattern = regexp.MustCompile(`proposal_id=([A-Za-z0-9_-]+)`)
+
+// settingApprovalUI 起一套走真实 settingtool（preview → apply 确认卡）的本地界面测试夹具。
+func settingApprovalUI(t *testing.T, reason, finalText string) *localUIHarness {
+	t.Helper()
+	var mu sync.Mutex
+	var bodies []string
+	step := 0
+	models := []json.RawMessage{json.RawMessage(`{"id":"test/local","context_length":100000}`)}
+	previewArgs, _ := json.Marshal(map[string]any{
+		"key":    "linkReader.expand.maxLinks",
+		"value":  7,
+		"reason": reason,
+	})
+	return newLocalUIWithHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			llmtest.Handler(llmtest.Script{Models: models}, &bodies, &mu)(w, r)
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		mu.Lock()
+		step++
+		cur := step
+		mu.Unlock()
+		var reply llmtest.Reply
+		switch cur {
+		case 1:
+			reply = llmtest.Call("ui-preview", "preview_setting_change", string(previewArgs))
+		case 2:
+			m := proposalIDPattern.FindSubmatch(raw)
+			if len(m) != 2 {
+				t.Errorf("preview 结果里没找到 proposal_id：%s", string(raw))
+				reply = llmtest.Text("找不到提案号")
+			} else {
+				applyArgs, _ := json.Marshal(map[string]string{"proposal_id": string(m[1])})
+				reply = llmtest.Call("ui-apply", "apply_setting_change", string(applyArgs))
+			}
+		default:
+			reply = llmtest.Text(finalText)
+		}
+		llmtest.Handler(llmtest.Script{Models: models, Reply: reply}, &bodies, &mu)(w, r)
+	}, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), bodies...)
+	}, 0)
+}
+
+func newLocalUIWithHandler(t *testing.T, handler http.HandlerFunc, requests func() []string, history int) *localUIHarness {
 	t.Helper()
 	root, err := config.FindRoot(".")
 	if err != nil {
@@ -70,7 +142,7 @@ func newLocalUI(t *testing.T, script llmtest.Script, gate <-chan struct{}, histo
 	}
 	workdir := t.TempDir()
 	// freeApi 探测关掉：它用自己的 HTTP 客户端，不走下面的 DialContext，开着会真连外网（2026-11-12 代理反复跑时撞上）
-	cfg := "embed:\n  enabled: false\nfreeApi:\n  probe:\n    enabled: false\ntools:\n  workdir: '" + filepath.ToSlash(workdir) + "'\nqq:\n  accounts:\n    - id: '100'\n      character: char00\n      token: invented-token\n      url: ws://127.0.0.1:1\ncharacters:\n"
+	cfg := "embed:\n  enabled: false\nfreeApi:\n  probe:\n    enabled: false\nqq:\n  accounts:\n    - id: '100'\n      character: char00\n      token: invented-token\n      url: ws://127.0.0.1:1\ncharacters:\n"
 	for i := range 10 {
 		id := fmt.Sprintf("char%02d", i)
 		dir := filepath.Join(data, "characters", id, "card")
@@ -116,7 +188,6 @@ func newLocalUI(t *testing.T, script llmtest.Script, gate <-chan struct{}, histo
 		t.Fatal(err)
 	}
 	set.Close()
-	script.Models = []json.RawMessage{json.RawMessage(`{"id":"test/local","context_length":100000}`)}
 	// 后台自己的协程（例如免费接口探测）可能在测试结束后才吐最后一行日志，直接传 t.Logf 会 panic 整个进程；
 	// 清理开始时先关掉出口，晚到的日志丢弃（后台没等干净的问题记在交回里，不在测试里掩盖行为，只防日志把进程带崩）
 	var logMu sync.Mutex
@@ -128,18 +199,9 @@ func newLocalUI(t *testing.T, script llmtest.Script, gate <-chan struct{}, histo
 			t.Logf(format, args...)
 		}
 	}
-	var bodies []string
-	var mu sync.Mutex
-	handler := llmtest.Handler(script, &bodies, &mu)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if gate != nil && r.Method == http.MethodPost {
-			handler(&localGateWriter{ResponseWriter: w, ctx: r.Context(), gate: gate}, r)
-		} else {
-			handler(w, r)
-		}
-	}))
+	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	b, err := backend.Open(context.Background(), backend.Options{Root: root, DataDir: data, Mode: backend.Receive, Account: "100", SharedAnalyzer: testAnalyzer(), LLM: llm.New(llm.Magpie(srv.URL)), Logf: logf, DialContext: func(context.Context, string, string) (net.Conn, error) {
+	b, err := backend.Open(context.Background(), backend.Options{Root: root, DataDir: data, Mode: backend.Receive, Account: "100", LLM: llm.New(llm.Magpie(srv.URL)), Logf: logf, DialContext: func(context.Context, string, string) (net.Conn, error) {
 		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
 	}})
 	if err != nil {
@@ -154,11 +216,7 @@ func newLocalUI(t *testing.T, script llmtest.Script, gate <-chan struct{}, histo
 	tt := ui.NewTester(a.view, 2048, 1030)
 	tt.SetScale(1.25)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	h := &localUIHarness{a: a, q: q, tt: tt, workdir: workdir, requests: func() []string {
-		mu.Lock()
-		defer mu.Unlock()
-		return append([]string(nil), bodies...)
-	}}
+	h := &localUIHarness{a: a, q: q, tt: tt, workdir: workdir, dataDir: data, requests: requests}
 	t.Cleanup(func() {
 		logMu.Lock()
 		logClosed = true
@@ -296,14 +354,16 @@ func TestLocalChatUIApprovalExecutesOnlyAfterClick(t *testing.T) {
 	for _, choice := range []string{"deny", "approve", "stop"} {
 		t.Run(choice, func(t *testing.T) {
 			allow := choice == "approve"
-			name := "ui-approved.txt"
-			args, _ := json.Marshal(map[string]string{"purpose": "写界面测试文件", "path": name, "content": "真实工具写的编造内容"})
-			h := newLocalUI(t, llmtest.Script{Replies: []llmtest.Reply{llmtest.Call("ui-write", "write", string(args)), llmtest.Text("审批处理完成")}}, nil, 0)
-			target := filepath.Join(h.workdir, name)
-			h.send(t, "写这个临时文件")
+			h := settingApprovalUI(t, "界面确认卡测试修改", "审批处理完成")
+			cfgPath := filepath.Join(h.dataDir, "config", "sumika.yml")
+			h.send(t, "把每条消息最多展开链接改成 7")
 			h.until(t, "真实审批卡", func() bool { return h.tt.HasText("允许一次") })
-			if _, err := os.Stat(target); !os.IsNotExist(err) {
-				t.Fatalf("点击前已执行：%v", err)
+			before, err := os.ReadFile(cfgPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(before), `"maxLinks": 7`) || strings.Contains(string(before), `maxLinks: 7`) {
+				t.Fatalf("点击前已执行：%s", before)
 			}
 			if choice == "stop" {
 				h.click(t, "停止生成")
@@ -315,13 +375,17 @@ func TestLocalChatUIApprovalExecutesOnlyAfterClick(t *testing.T) {
 				h.click(t, map[bool]string{true: "允许一次", false: "拒绝"}[allow])
 				h.until(t, "审批后回复", func() bool { return !h.a.localRun("console:char00").busy && h.tt.HasText("审批处理完成") })
 			}
-			b, err := os.ReadFile(target)
+			after, err := os.ReadFile(cfgPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wrote := strings.Contains(string(after), `"maxLinks": 7`) || strings.Contains(string(after), `maxLinks: 7`)
 			if allow {
-				if err != nil || string(b) != "真实工具写的编造内容" {
-					t.Fatalf("批准没执行：%q %v", b, err)
+				if !wrote {
+					t.Fatalf("批准没执行：%s", after)
 				}
-			} else if !os.IsNotExist(err) {
-				t.Fatalf("拒绝仍执行：%q %v", b, err)
+			} else if wrote {
+				t.Fatalf("拒绝或停止仍执行：%s", after)
 			}
 			h.tt.Frame()
 			h.tt.Frame()

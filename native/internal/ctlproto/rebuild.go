@@ -54,7 +54,6 @@ var RebuildReasons = []struct{ ID, Label string }{
 	{"stale", "会话被标记要重读"},
 	{"speaker", "说话人变了"},
 	{"scope", "身份范围变了"},
-	{"workspace", "工作目录变了"},
 	{"model", "换了模型"},
 	{"persona", "角色设定段变了"},
 	{"scene", "场合提示词变了"},

@@ -67,13 +67,9 @@ func (a *app) ensureReg(reg api.SettingsRegistry) *registryBinder {
 	if a.notifyUI.gen != a.srcGen || a.notifyUI.known == nil {
 		a.notifyUI = notifyToggleUI{gen: a.srcGen, known: map[string]bool{}, enabled: map[string]bool{}, readOnly: map[string]string{}}
 	}
-	if a.remoteUI.gen != a.srcGen {
-		a.remoteUI = remoteApprovalUI{gen: a.srcGen}
-	}
 	if !st.asked && !st.busy {
 		st.asked, st.busy = true, true
 		a.notifyUI.asked, a.notifyUI.busy = true, true
-		a.remoteUI.asked, a.remoteUI.busy = true, true
 		a.loadReg(reg)
 	}
 	return st
@@ -90,11 +86,9 @@ func (a *app) loadReg(reg api.SettingsRegistry) {
 			st := &a.reg
 			st.busy = false
 			a.notifyUI.busy = false
-			a.remoteUI.busy = false
 			if err != nil {
 				st.loadErr = err.Error()
 				a.notifyUI.loadErr = st.loadErr
-				a.remoteUI.loadErr = st.loadErr
 				return
 			}
 			a.applyRegView(v)
@@ -123,13 +117,6 @@ func (a *app) applyRegView(v api.SettingsView) {
 	a.notifyUI.loadErr = ""
 	a.notifyUI.apply(v)
 
-	if a.remoteUI.gen != a.srcGen {
-		a.remoteUI = remoteApprovalUI{gen: a.srcGen}
-	}
-	a.remoteUI.asked = true
-	a.remoteUI.loadErr = ""
-	a.remoteUI.apply(v)
-
 	if a.webUI.gen == a.srcGen && a.webUI.known {
 		a.webUI.version = v.Version
 	}
@@ -154,9 +141,6 @@ func (a *app) writeReg(reg api.SettingsRegistry, key string, val any) {
 	if isNotifyKey(key) {
 		a.notifyUI.busy, a.notifyUI.note = true, ""
 	}
-	if key == remoteApprovalKey {
-		a.remoteUI.busy, a.remoteUI.note = true, ""
-	}
 	ctx, generation, version := a.base(), a.srcGen, st.version
 	go func() {
 		v, err := reg.WriteSetting(ctx, api.SettingChange{Key: key, Value: raw}, version)
@@ -169,9 +153,6 @@ func (a *app) writeReg(reg api.SettingsRegistry, key string, val any) {
 			if isNotifyKey(key) {
 				a.notifyUI.busy = false
 			}
-			if key == remoteApprovalKey {
-				a.remoteUI.busy = false
-			}
 			if err != nil {
 				var saved *api.SavedSettingsError
 				msg := "没有改成：" + strings.TrimSpace(err.Error())
@@ -183,10 +164,6 @@ func (a *app) writeReg(reg api.SettingsRegistry, key string, val any) {
 				if isNotifyKey(key) {
 					a.notifyUI.note = msg
 					a.notifyUI.asked = false
-				}
-				if key == remoteApprovalKey {
-					a.remoteUI.note = msg
-					a.remoteUI.asked = false
 				}
 				return
 			}

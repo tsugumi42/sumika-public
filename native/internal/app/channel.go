@@ -161,7 +161,7 @@ func (a *App) openChannel(responder **channel.Responder) error {
 	// 名册的合法性由闸门、出口、入库一站的构造各查一次（Roster 的 validate 在 channel 包里不对外）
 	a.roster = roster
 
-	outCfg := channel.OutletConfig{Check: a.checkQQSend, GuardFor: a.guardFor, UnguardedOrigins: map[string]bool{linkOrigin: true, remoteApprovalOrigin: true}, Pace: a.opt.OutletPace, Degrade: a.degrade, Selfcheck: a.selfcheck.counters}
+	outCfg := channel.OutletConfig{Check: a.checkQQSend, GuardFor: a.guardFor, UnguardedOrigins: map[string]bool{linkOrigin: true}, Pace: a.opt.OutletPace, Degrade: a.degrade, Selfcheck: a.selfcheck.counters}
 	repCfg := repeat.Config{GuardFor: func(id string) repeat.Guard { return a.guardFor(id) }, Audience: repeatAudience, CanTrigger: roster.CanTrigger}
 	raw := channel.GateModes(a.set, storedMode(cfg.Group.Mode), a.logfFor(applog.Channel))
 	a.hardQQMode = a.qqSendMode(func(types.Conversation) string { return channel.ModeSpeak }, &outCfg)
@@ -324,7 +324,7 @@ func (a *App) openChannel(responder **channel.Responder) error {
 	}
 	pipeline, err := channel.NewPipeline(channel.PipelineConfig{
 		Stores: a.set, Roster: roster, Seen: a.hub, Chain: chain, Gate: a.dispatch, OnMessage: a.onLinkStored, Logf: a.logfFor(applog.Channel),
-		Aliases: aliases, Control: a.remoteControl,
+		Aliases: aliases,
 	})
 	if err != nil {
 		return err
@@ -736,10 +736,6 @@ func (s *sink) Status(ctx context.Context, st types.Status) error {
 		// 连上（重连成功也是）：通道门清零，闸门照常放行（规格-渠道中间件第八节）
 		s.a.gate.Resume(s.channel)
 		s.a.logf("%s 连上了", s.label())
-		// 断线期间主人说的话可能在这之后才被推来：审批回复的歧义窗口重新计时（规格-主人QQ私聊审批第四节）
-		if r := s.a.remote.relay.Load(); r != nil && s.channel == "qq" {
-			r.NoteReconnect()
-		}
 		// 首次连接和重连成功后才补扫；工人启动时协议端尚未可用。
 		if s.a.media != nil && s.channel == "qq" && s.a.backfill == nil {
 			s.a.media.Resweep()

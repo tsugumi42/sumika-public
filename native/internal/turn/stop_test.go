@@ -38,7 +38,7 @@ func TestStopStagesGracePersistsResult(t *testing.T) {
 				}
 				return tools.Result{Text: "fixture committed result"}, nil
 			}
-			name, args := "write", writeCall
+			name, args := "open", writeCall
 			if mode == "plugin" {
 				name, args = "recall_raw", `{"keywords":"fixture"}`
 			}
@@ -122,7 +122,7 @@ func TestStopStagesEscalationKeepsRealExit(t *testing.T) {
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
 	finalized := make(chan tools.Result, 1)
-	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("write", writeCall) + `,` + textReply + `]`, mutate: func(c *Config) {
+	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("open", writeCall) + `,` + textReply + `]`, mutate: func(c *Config) {
 		c.Lifecycle = LifecycleConfig{StopGrace: time.Millisecond, StopGraceSet: true, DrainTimeout: 50 * time.Millisecond}
 		c.ExecTool = func(ctx context.Context, _, _ string, _ jsjson.Value) (tools.Result, error) {
 			close(entered)
@@ -231,7 +231,7 @@ func TestStopStagesDrainDoesNotExtendGrace(t *testing.T) {
 	entered, cancelled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
-	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("write", writeCall) + `,` + textReply + `]`, mutate: func(c *Config) {
+	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("open", writeCall) + `,` + textReply + `]`, mutate: func(c *Config) {
 		c.Lifecycle = LifecycleConfig{StopGrace: time.Hour, StopGraceSet: true, DrainTimeout: time.Hour + time.Second}
 		c.ExecTool = func(ctx context.Context, _, _ string, _ jsjson.Value) (tools.Result, error) {
 			close(entered)
@@ -277,20 +277,23 @@ func TestMarkStoppingKeepsDecidedOutcome(t *testing.T) {
 	}
 }
 
-// 点了停止，正在跑的命令马上取消，不等宽限（TestShellStopMatch 用真实 pwsh 在每日整套里再验一遍）。
+// 点了停止，正在等主人的 ask_owner 马上取消，不等宽限。
 func TestStopCancelsCommandAtOnce(t *testing.T) {
 	t.Parallel()
 	entered := make(chan context.Context, 1)
-	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("powershell", `{"command":"编造的长命令"}`) + `,` + textReply + `]`, mutate: func(c *Config) {
+	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("ask_owner", `{}`) + `,` + textReply + `]`, mutate: func(c *Config) {
 		// 宽限被 DrainTimeout 封顶：只设 StopGrace 实际只有几秒，不马上取消的改法等到宽限也能过，这里两个都放长
 		c.Lifecycle = LifecycleConfig{StopGrace: time.Hour, StopGraceSet: true, DrainTimeout: time.Hour + time.Second}
-		c.ExecTool = func(ctx context.Context, _, _ string, _ jsjson.Value) (tools.Result, error) {
+	}})
+	h.use(toolPlugin{"ask", []Tool{{
+		Decl: tools.Declaration{Name: "ask_owner", Description: "问主人", Parameters: `{"type":"object","properties":{}}`},
+		Exec: func(ctx context.Context, _ ToolCall) (tools.Result, error) {
 			entered <- ctx
 			<-ctx.Done()
 			return tools.Result{}, ctx.Err()
-		}
-	}})
-	s := lifecycleSubmission(t, h, consoleConv(h.c.CharacterID), "停止命令", "command", kernel.InputStart)
+		},
+	}}})
+	s := lifecycleSubmission(t, h, consoleConv(h.c.CharacterID), "停止等待", "command", kernel.InputStart)
 	rec, err := h.hub.Submit(context.Background(), s)
 	if err != nil {
 		t.Fatal(err)

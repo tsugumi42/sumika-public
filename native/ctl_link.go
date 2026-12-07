@@ -22,7 +22,7 @@ func linkErr(err error) error {
 }
 
 func (b *ctlBackend) LinkPreview(ctx context.Context, rawURL string, a ctlproto.LinkArgs) (ctlproto.LinkPreviewResult, error) {
-	r, err := b.checkpointReader() // 取桌面的读入口：只看历史时回 readonly，演示模式回 demo
+	r, err := b.desktopReader() // 取桌面的读入口：只看历史时回 readonly，演示模式回 demo
 	if err != nil {
 		return ctlproto.LinkPreviewResult{}, err
 	}
@@ -34,7 +34,7 @@ func (b *ctlBackend) LinkPreview(ctx context.Context, rawURL string, a ctlproto.
 }
 
 func (b *ctlBackend) LinkTemplates(ctx context.Context, site string) (ctlproto.LinkTemplates, error) {
-	r, err := b.checkpointReader()
+	r, err := b.desktopReader()
 	if err != nil {
 		return ctlproto.LinkTemplates{}, err
 	}

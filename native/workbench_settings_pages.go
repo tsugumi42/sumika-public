@@ -6,7 +6,7 @@ package main
 //   3. 模型与角色（wbModelsPage）：服务商与角色 + 按场合思考 + 进阶上下文阈值与模型参数覆盖折叠
 //   4. 记忆与提醒（wbMemoryPage）：隐藏 14 个死项的记忆与学习 + 陪伴通知与提醒 + 日历与天气（折叠免费接口）
 //   5. 数据与系统（wbDataPage）：数据位置与密钥库 + 备份 + 诊断与开发者折叠（键名开关、调试死项开关、内置插件）
-//   6. 工具与实验（wbToolsPage）：放行规则与审批 + 联网 + 定期任务 + 任务与审批通知
+//   6. 工具与实验（wbToolsPage）：联网 + 定期任务 + 任务通知
 //
 // 本文件严禁直接 import 任何旧组件库（CrychicUI / MewTypeUI / mygo-m3e），全部通过 winshell.Kit 渲染。
 
@@ -593,7 +593,7 @@ func (a *app) wbQQPage(c *ui.Context, kit *winshell.Kit) {
 	kit.SettingGroup(c, "qq-group-access", "接话与名单", func() {
 		wbCardBody(c, kit, "qq-access-body", func() {
 			a.wbSettingItems(c, kit, func(key string) bool {
-				if key == "qq.accounts" || strings.HasPrefix(key, "qq.remoteApproval.") {
+				if key == "qq.accounts" {
 					return false
 				}
 				return strings.HasPrefix(key, "qq.") || strings.HasPrefix(key, "group.") || strings.HasPrefix(key, "reply.") || strings.HasPrefix(key, "plugins.") || strings.HasPrefix(key, "platform.")
@@ -903,20 +903,7 @@ func (a *app) wbDataLocation(c *ui.Context, kit *winshell.Kit) {
 // ── 6. 工具与实验 ─────────────────────────────────────────────────────────────
 
 func (a *app) wbToolsPage(c *ui.Context, kit *winshell.Kit) {
-	// Card 1：放行规则与审批（含 tools.* 有效项 + qq.remoteApproval.*）
-	kit.SettingGroup(c, "tools-group-approval", "放行规则与审批", func() {
-		wbCardBody(c, kit, "tools-approval-body", func() {
-			drawn := a.wbApprovalRules(c, kit)
-			if drawn {
-				kit.Break(c, "")
-			}
-			a.wbSettingItems(c, kit, func(key string) bool {
-				return strings.HasPrefix(key, "tools.") || strings.HasPrefix(key, "qq.remoteApproval.")
-			}, "演示模式：未连接真实工具审批配置")
-		})
-	})
-
-	// Card 2：联网（搜索与网页读取顺序）
+	// Card 1：联网（搜索与网页读取顺序）
 	if _, ok := a.reader.(api.SettingsRegistry); ok {
 		kit.SettingGroup(c, "tools-group-web", "联网", func() {
 			wbCardBody(c, kit, "tools-web-body", func() {
@@ -925,18 +912,18 @@ func (a *app) wbToolsPage(c *ui.Context, kit *winshell.Kit) {
 		})
 	}
 
-	// Card 3：定期任务
+	// Card 2：定期任务
 	kit.SettingGroup(c, "tools-group-loops", "定期任务", func() {
 		wbCardBody(c, kit, "tools-loops-body", func() {
 			a.wbLoops(c, kit)
 		})
 	})
 
-	// Card 4：任务与审批通知（目标 / 定期任务 / 等你批准）
-	kit.SettingGroup(c, "tools-group-notify", "任务与审批通知", func() {
+	// Card 3：任务通知（目标 / 定期任务）
+	kit.SettingGroup(c, "tools-group-notify", "任务通知", func() {
 		wbCardBody(c, kit, "tools-notify-body", func() {
 			a.wbSettingItems(c, kit, func(key string) bool {
-				return key == "notifications.goal" || key == "notifications.loop" || key == "notifications.approval"
+				return key == "notifications.goal" || key == "notifications.loop"
 			}, "演示模式：未连接真实通知开关")
 		})
 	})
@@ -987,12 +974,6 @@ func (a *app) wbSettingItemsOnly(c *ui.Context, kit *winshell.Kit, match func(ke
 			continue
 		}
 		n++
-		if key == remoteApprovalKey && a.remoteApprovalRow(c, it) {
-			continue
-		}
-		if key == remoteApprovalAwayKey && a.remoteApprovalAwayRow(c, kit, it) {
-			continue
-		}
 		if isNotifyKey(key) && a.notifyRow(c, it) {
 			continue
 		}

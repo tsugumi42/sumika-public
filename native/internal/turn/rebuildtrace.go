@@ -21,7 +21,6 @@ const (
 	RebuildStale          = "stale"                // MarkStale：别的线往会话写了话
 	RebuildSpeaker        = "speaker"              // 说话人（ActorID、ActorKind）变了
 	RebuildScope          = "scope"                // 身份范围的别的字段变了（授权版本等）
-	RebuildWorkspace      = "workspace"            // 工作目录变了
 	RebuildModel          = "model"                // 换了模型
 	RebuildPersona        = "persona"              // 固定前缀里角色设定段变了（改卡，或私下段随听众里有没有外人变）
 	RebuildScene          = "scene"                // 场合提示词变了
@@ -43,7 +42,7 @@ const (
 )
 
 // rebuildOrder 是同时有几个原因时谁当 reason 的固定优先级（规格 8.2：先排具体改动，闲置排最后，来历不明垫底）
-var rebuildOrder = []string{RebuildStale, RebuildSpeaker, RebuildScope, RebuildWorkspace, RebuildModel, RebuildPersona, RebuildScene, RebuildPrompt,
+var rebuildOrder = []string{RebuildStale, RebuildSpeaker, RebuildScope, RebuildModel, RebuildPersona, RebuildScene, RebuildPrompt,
 	RebuildTools, RebuildCompacted, RebuildToolPair, RebuildWorkRoot, RebuildProviderExceed, RebuildOverLimitSnap, RebuildOverLimitTrim, RebuildIdle,
 	RebuildEvicted, RebuildRestartIn, RebuildRestart, RebuildNewAudience, RebuildFirst, RebuildUnknown}
 
@@ -194,9 +193,6 @@ func reuseBlockers(l *Live, in Input, m string, sections []prompts.Section, syst
 		} else {
 			out = append(out, RebuildScope)
 		}
-	}
-	if l.in.Workspace != in.Workspace {
-		out = append(out, RebuildWorkspace)
 	}
 	if l.model != m {
 		out = append(out, RebuildModel)

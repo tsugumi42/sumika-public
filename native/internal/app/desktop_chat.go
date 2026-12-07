@@ -44,10 +44,10 @@ func (r *DesktopReader) SelfcheckLine() string {
 
 // WebBalances 是联网搜索各家的剩余额度，每家一行（"tavily 剩余 123"）；联网没开或还没查到是空。sumika-ctl status 显示它。
 func (r *DesktopReader) WebBalances() []string {
-	if r == nil || r.desk == nil || r.desk.app == nil || r.desk.app.ecosystem == nil {
+	if r == nil || r.desk == nil || r.desk.app == nil || r.desk.app.webBalances == nil {
 		return nil
 	}
-	snap := r.desk.app.ecosystem.WebBalances.Snapshot()
+	snap := r.desk.app.webBalances.Snapshot()
 	ids := make([]string, 0, len(snap))
 	for id := range snap {
 		ids = append(ids, id)
@@ -62,11 +62,11 @@ func (r *DesktopReader) WebBalances() []string {
 
 // WebBalanceTexts 是各家已知余额的短说法（服务名 -> "剩余 123"），设置页的联网顺序列表用；没查到的家不在里面。
 func (r *DesktopReader) WebBalanceTexts() map[string]string {
-	if r == nil || r.desk == nil || r.desk.app == nil || r.desk.app.ecosystem == nil {
+	if r == nil || r.desk == nil || r.desk.app == nil || r.desk.app.webBalances == nil {
 		return nil
 	}
 	out := map[string]string{}
-	for id, b := range r.desk.app.ecosystem.WebBalances.Snapshot() {
+	for id, b := range r.desk.app.webBalances.Snapshot() {
 		if b.Unlimited {
 			out[id] = "剩余 不限"
 		} else {
@@ -152,10 +152,6 @@ func (r *DesktopReader) sendLocalParts(ctx context.Context, k api.ConversationKe
 		}
 		defer noticeDone()
 		in = []api.LocalPart{{Text: send}}
-	}
-	// 目录用不了就在落库前原样退回：草稿不丢，这句话也不进库
-	if err := r.desk.app.precheckWorkspace(ctx, k.Conversation); err != nil {
-		return turn.Outcome{}, err
 	}
 	var parts []history.Part
 	var text string
@@ -266,7 +262,7 @@ func (r *DesktopReader) StopLocal(ctx context.Context, k api.ConversationKey) er
 
 func (r *DesktopReader) DecideLocal(ctx context.Context, k api.ConversationKey, id string, choice api.ApprovalChoice) error {
 	switch choice {
-	case api.ApproveOnce, api.ApproveConversation, api.ApproveAlways, api.ApproveDeny:
+	case api.ApproveOnce, api.ApproveDeny:
 	default:
 		return fmt.Errorf("不认识的审批选择：%q", choice)
 	}
@@ -280,18 +276,14 @@ func (r *DesktopReader) DecideLocal(ctx context.Context, k api.ConversationKey, 
 		return err
 	}
 	found := false
-	scoped := false
 	for _, s := range r.desk.app.approvals.Snapshot() {
 		if s.Request.ID == id && s.Request.CharacterID == character && r.desk.app.cardConversation(s.Request) == k.Conversation && s.Decision == nil {
-			found, scoped = true, cardOffers(s.Request.Options, choice)
+			found = true
 			break
 		}
 	}
 	if !found {
 		return api.ErrApprovalGone
-	}
-	if (choice == api.ApproveConversation || choice == api.ApproveAlways) && !scoped {
-		return fmt.Errorf("这张卡没有这个选择：%q", choice)
 	}
 	ok, err := r.desk.app.approvals.Decide(id, string(choice), "")
 	if err != nil {
@@ -299,74 +291,6 @@ func (r *DesktopReader) DecideLocal(ctx context.Context, k api.ConversationKey, 
 	}
 	if !ok {
 		return api.ErrApprovalGone
-	}
-	return nil
-}
-
-// cardOffers：这张卡有没有给这个回答。范围档给不给由审批门按同一类、受保护路径、灾难性命令、
-// 是不是主人发起来定（卡上 Options 就是结果），桌面只照卡办，不再按工具名另设一道。
-func cardOffers(options []string, choice api.ApprovalChoice) bool {
-	for _, o := range options {
-		if o == string(choice) {
-			return true
-		}
-	}
-	return false
-}
-
-// ListApprovalRules 是设置页的放行规则：记住的在前，这个对话的在后，各按记下的先后。
-func (r *DesktopReader) ListApprovalRules(ctx context.Context) ([]api.ApprovalRule, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	_, done, err := r.desk.enterChat()
-	if err != nil {
-		return nil, err
-	}
-	defer done()
-	g := r.desk.app.approvalGate
-	var out []api.ApprovalRule
-	for _, x := range append(g.Grants.List(), g.Conv.List()...) {
-		out = append(out, api.ApprovalRule{Scope: x.Scope, Key: x.Key, Label: x.Label, Tool: x.Tool, Effect: x.Effect, Pattern: x.Pattern, Project: x.Project, Session: x.Session, Conversation: x.Conversation, Dirs: x.Dirs, At: x.At, LastUsed: x.LastUsed})
-	}
-	return out, nil
-}
-
-// AddApprovalRule 加一条主人自己写的放行、每次都问或拒绝规则（和"记住"同一份存储），放行、每次都问可以限定项目目录或会话。只有桌面（主人 × 主窗口）有这个入口；
-// 受保护路径、灾难性命令、不是主人发起的不被放行规则越过（判定里排在它们后面），拒绝规则先于一切放行。
-func (r *DesktopReader) AddApprovalRule(ctx context.Context, raw, effect, project, session string) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	_, done, err := r.desk.enterChat()
-	if err != nil {
-		return err
-	}
-	defer done()
-	_, err = r.desk.app.approvalGate.Grants.PutScopedRule(raw, effect, project, session, r.desk.app.now().UnixMilli())
-	return err
-}
-
-// RevokeApprovalRule 撤销一条，下一次判定就要问；已经放行、还没开始执行的那一步在执行前也会作废。
-func (r *DesktopReader) RevokeApprovalRule(ctx context.Context, rule api.ApprovalRule) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	_, done, err := r.desk.enterChat()
-	if err != nil {
-		return err
-	}
-	defer done()
-	g := r.desk.app.approvalGate
-	switch rule.Scope {
-	case string(api.ApproveAlways):
-		if _, err := g.Grants.Remove(rule.Key); err != nil {
-			return err
-		}
-	case string(api.ApproveConversation):
-		g.Conv.Remove(rule.Conversation, rule.Key)
-	default:
-		return fmt.Errorf("不认识的放行规则：%q", rule.Scope)
 	}
 	return nil
 }
@@ -406,20 +330,10 @@ func (d *Desktop) localApprovals() []api.LocalApproval {
 		if conv != "console:"+r.CharacterID && !strings.HasPrefix(conv, "console:"+r.CharacterID+":topic:") && !whisperCard {
 			continue
 		}
-		v := api.LocalApproval{ID: r.ID, CharacterID: r.CharacterID, Key: api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: conv}, Title: r.Title, Tool: r.Tool, Subject: r.Subject, Why: r.Why, Purpose: r.Purpose, Workdir: r.Workdir, Notes: r.Notes, ExpiresAt: r.ExpiresAt, KindLabel: r.KindLabel}
-		if conv != r.Conversation {
-			v.Title = "子任务：" + v.Title
-		}
+		v := api.LocalApproval{ID: r.ID, CharacterID: r.CharacterID, Key: api.ConversationKey{Platform: "local", Channel: "console", Scene: "private", Conversation: conv}, Title: r.Title, Tool: r.Tool, Subject: r.Subject, Why: r.Why, Purpose: r.Purpose, Notes: r.Notes, ExpiresAt: r.ExpiresAt, KindLabel: r.KindLabel}
 		if whisperCard {
 			v.Whisper = wh
 			v.Notes = append([]string{origin}, v.Notes...)
-			v.Egress = approvalEgress(r.Egress)
-		}
-		// 范围档照卡上的 Options：写文件、命令、MCP、子任务都一样，给不给由审批门定（受保护路径、非主人发起的只有一次）。
-		for _, o := range r.Options {
-			if o == string(api.ApproveConversation) || o == string(api.ApproveAlways) {
-				v.Options = append(v.Options, api.ApprovalChoice(o))
-			}
 		}
 		if r.Preview != nil {
 			v.Preview = r.Preview.Text

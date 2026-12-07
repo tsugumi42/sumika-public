@@ -36,8 +36,8 @@ func TestEvalNowOnlyNamed(t *testing.T) {
 // 没接状态时 EvalNow 也照自检的规则记 unknown，不当成正常。
 func TestEvalNowUnknownWithoutProvider(t *testing.T) {
 	env := &Env{Now: time.Now()}
-	out := EvalNow(context.Background(), env, DefaultThresholds(), "mcp.quarantined", "kernel.faulted")
-	for _, id := range []string{"mcp.quarantined", "kernel.faulted"} {
+	out := EvalNow(context.Background(), env, DefaultThresholds(), "embed.unavailable", "kernel.faulted")
+	for _, id := range []string{"embed.unavailable", "kernel.faulted"} {
 		if got := out[id].State; got != Unknown {
 			t.Errorf("%s 没接状态应是 unknown，实际 %s", id, got)
 		}

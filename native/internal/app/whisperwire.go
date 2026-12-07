@@ -5,16 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 	"sumika-native/internal/applog"
 
 	"sumika-native/internal/api"
-	"sumika-native/internal/approval"
 	"sumika-native/internal/audience"
-	"sumika-native/internal/egress"
 	"sumika-native/internal/history"
-	"sumika-native/internal/jsjson"
 	"sumika-native/internal/memory"
 	"sumika-native/internal/mention"
 	"sumika-native/internal/store"
@@ -34,6 +30,7 @@ const (
 	whisperBackgroundEvents = 20   // 会话背景取她看得到的最近多少条
 	whisperBackgroundRunes  = 4000 // 会话背景总字数上限
 	whisperBackgroundLine   = 400  // 单条上限
+	whisperMaxActive        = 2    // 每个请求者同时进行中的悄悄话上限
 )
 
 // openWhispers 建悄悄话服务：把上个进程没收尾的标成已中断，并接上“处理记录进来源会话背景”的钩子。
@@ -43,7 +40,7 @@ func (a *App) openWhispers() {
 		return
 	}
 	svc, err := whisper.New(whisper.Options{
-		Store: st, Kernel: a.hub, Now: a.now, MaxActive: a.cfg.Subagents.MaxActivePerRequester,
+		Store: st, Kernel: a.hub, Now: a.now, MaxActive: whisperMaxActive,
 		Background: a.whisperBackground,
 		SourceBusy: func(character, source string) bool { return a.hub.ActiveRunID(character, source) != "" },
 		CanSee:     a.whisperCanSee,
@@ -220,37 +217,6 @@ func (a *App) whisperApproval(conv string) (*api.ApprovalWhisper, string, bool) 
 		return nil, "", false
 	}
 	return &api.ApprovalWhisper{Source: src, Batch: o.Batch, Character: o.Character}, whisperOriginLine(o, a.characterName), true
-}
-
-// whisperEgress 给审批门：只有悄悄话那一轮的工具调用才找外发地址（其余会话的审批照旧，不变）。被引用的原文由悄悄话服务给，
-// 拼进地址的写法标红；只是信息，不改放行（规格-群聊引用和路由 8.2）。
-func (a *App) whisperEgress(conv, toolCallID, tool string, args jsjson.Value) *egress.Report {
-	if !audience.IsWhisper(conv) {
-		return nil
-	}
-	var quotes []string
-	if a.whisper != nil {
-		quotes = a.whisper.QuoteTexts(conv)
-	}
-	strs, truncated := approval.Strings(args)
-	return egress.ScanChecked(toolCallID, tool, strs, quotes, truncated)
-}
-
-// approvalEgress 把外发检查结果换成界面要的样子（危险的排前面，原因换成中文）
-func approvalEgress(r *egress.Report) *api.ApprovalEgress {
-	if r == nil || (len(r.Targets) == 0 && !r.Unchecked) {
-		return nil
-	}
-	out := &api.ApprovalEgress{ID: r.ID, Danger: r.Danger(), Unchecked: r.Unchecked}
-	for _, t := range r.Targets {
-		e := api.EgressTarget{Kind: t.Kind, Value: t.Value, Danger: t.Why != ""}
-		if e.Danger {
-			e.Reason = egress.Reason(t.Why)
-		}
-		out.Targets = append(out.Targets, e)
-	}
-	sort.SliceStable(out.Targets, func(i, j int) bool { return out.Targets[i].Danger && !out.Targets[j].Danger })
-	return out
 }
 
 // whisperOriginOfInput 给记忆插件：悄悄话那一轮里 remember 写的记忆带什么来源。按本次请求接纳的输入序号认是哪一批，

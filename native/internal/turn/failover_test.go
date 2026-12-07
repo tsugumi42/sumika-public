@@ -316,7 +316,7 @@ func TestFailoverDoesNotRepeatFinishedTools(t *testing.T) {
 	executed := 0
 	var models []string
 	var mu sync.Mutex
-	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("ls", `{"path":"."}`) + `,` + textReply + `]`, intercept: func(n int, body string, w http.ResponseWriter, _ *http.Request) bool {
+	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("clipboard", `{"action":"read"}`) + `,` + textReply + `]`, intercept: func(n int, body string, w http.ResponseWriter, _ *http.Request) bool {
 		mu.Lock()
 		models = append(models, requestModel(body))
 		mu.Unlock()

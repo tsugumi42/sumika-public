@@ -102,8 +102,5 @@ func modelStream(ctx context.Context, cfg Config, b *Built, req chat.Request, on
 	if cfg.Lifetime != nil {
 		ctx = modelcall.WithLifetime(ctx, cfg.Lifetime)
 	}
-	if cfg.internal != nil {
-		return cfg.internal.stream(ctx, cfg, b.Invocation, req, onEvent)
-	}
 	return cfg.ModelCaller.StreamChat(ctx, b.Invocation, req, onEvent)
 }

@@ -17,7 +17,7 @@ type searchTransport func(*http.Request) (*http.Response, error)
 
 func (f searchTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestWebSearchBatchBounds(t *testing.T) {
-	repo, grant, inv := webFixture(t)
+	repo, inv := webFixture(t)
 	var queries []string
 	provider := tavily.New("fixture-key", &http.Client{Transport: searchTransport(func(r *http.Request) (*http.Response, error) {
 		var request struct{ Query string }
@@ -42,7 +42,7 @@ func TestWebSearchBatchBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer svc.Close(context.Background())
-	access, err := web.NewAccess(grant, inv)
+	access, err := web.NewAccess(inv, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

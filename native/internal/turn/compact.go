@@ -14,10 +14,8 @@ import (
 	"time"
 
 	"sumika-native/internal/history"
-	"sumika-native/internal/jsjson"
 	"sumika-native/internal/kernel"
 	"sumika-native/internal/llm"
-	"sumika-native/internal/llm/chat"
 	"sumika-native/internal/modelcall"
 	"sumika-native/internal/prompts"
 	"sumika-native/internal/store"
@@ -113,44 +111,18 @@ type compactSource struct {
 	cfg  Config
 	b    *Built
 	msgs []Msg // 过滤以后的消息（含开头的系统提示）
-	// from、last 是实例里她看到的最早、最晚那条事件：找切点只在这中间。更晚的（这一轮、还排着队的那几批：已经存进库，她还没看到）
-	// 不算——主窗口的回合一个接一个跑，排着队的一定比她看到的都晚；裁剪掉的（更早的）也不算
+	// from、last 是实例里她看到的最早、最晚那条事件：找切点只在这中间。
 	from, last int64
 	before     int // 压之前的估算（和硬门槛比的那个：上一次请求的真实输入和按实例估的取大的）
-	work       kernel.Invocation
-	// topic：本地私聊且在干活，用 compact-topic，材料带工具调用和结果（规格-工具历史恢复和压缩 2.2）。
-	// toolCost 是每条说过的话后面跟着的工具步骤估算（找切点时算进去）；record 是追加在摘要末尾的累计工作记录
-	topic    bool
-	toolCost map[int64]int
-	record   workRecord
 }
 
 func (l *Live) compactSource(cfg Config) compactSource {
 	b := *l.b
 	src := compactSource{cfg: cfg, b: &b, before: max(int(l.lastTotalInput), l.b.Fixed+conversationTokens(l.msgs))}
-	if !l.noWorkFold {
-		src.work = l.in.Identity
-	}
-	local := workHistoryEnabled(cfg, l.in)
-	if local {
-		src.record, src.topic = l.workRecordFor()
-		// 本地私聊重建时会把工具步骤接回来（不管用哪份提示词），切点要把它们算进去，不然压完又被工具历史撑满
-		src.toolCost = toolCostOf(l.msgs)
-	}
 	for _, m := range l.msgs {
 		switch {
 		case m.Role == "system" || m.Kind == KindSummary:
 			src.msgs = append(src.msgs, m)
-		case src.topic && (m.Kind == KindWork || m.Role == "toolResult" || (m.Role == "assistant" && len(m.Calls) > 0 && m.Stop == "")):
-			// 工作场景留下工具步骤，思考和用量不带（这份只用来写摘要，用量留着会把输出上限估小）
-			m.Thinking, m.Replay, m.HasThinking, m.Usage, m.Images, m.imageSeqs = "", chat.Replay{}, false, nil, nil, nil
-			src.msgs = append(src.msgs, m)
-			if m.Seq > 0 {
-				if src.from == 0 || m.Seq < src.from {
-					src.from = m.Seq
-				}
-				src.last = max(src.last, m.Seq)
-			}
 		case m.Kind != KindSaid || (m.Role != "user" && m.Role != "assistant"):
 			// 参考信息、工具结果
 		case m.Role == "assistant" && textclean.Trim(m.Text) == "":
@@ -178,26 +150,13 @@ func (src compactSource) chatText() string {
 		if m.Role != "system" {
 			out = append(out, m.Text)
 		}
-		for _, c := range m.Calls {
-			out = append(out, argStrings(c.Args)...)
-		}
 	}
 	return strings.Join(out, "\n")
 }
 
-// keptTokens 是切点之后留着的原文估算；工作场景加上跟着的工具步骤（重建时按预算放，最多这么多）
+// keptTokens 是切点之后留着的原文估算
 func (src compactSource) keptTokens(events []history.Event, cut int64) int {
-	n := keptTokens(events, cut)
-	if src.toolCost == nil {
-		return n
-	}
-	tools := 0
-	for seq, cost := range src.toolCost {
-		if seq >= cut {
-			tools += cost
-		}
-	}
-	return n + min(tools, src.cfg.Context.keepTokens()+restoredStubTokens)
+	return keptTokens(events, cut)
 }
 
 // 留着的原文（切点那条起的消息；没有切点算全部）的估算
@@ -209,88 +168,6 @@ func keptTokens(events []history.Event, cut int64) int {
 		}
 	}
 	return n
-}
-
-// workRecordFor 是这一份的累计工作记录：上一份摘要里的、重建时从旧 root 算的、实例里这些工具调用；清单是当前状态（整份替换）。
-// 第二个返回值：算不算在干活
-func (l *Live) workRecordFor() (workRecord, bool) {
-	var record workRecord
-	for _, m := range l.msgs {
-		if m.Kind == KindSummary {
-			record.merge(parseWorkRecord(m.Text))
-		}
-	}
-	record.merge(l.workRecord)
-	var seen workRecord
-	seen.merge(l.workRecord)
-	seen.noteAll(l.msgs)
-	record.merge(seen)
-	for _, p := range l.workState.Pending {
-		record.Pending = touch(record.Pending, p, recordMaxPending)
-	}
-	return record, workActivity(l.msgs, l.workState, seen)
-}
-
-// toolCostOf 把工具步骤的估算记到它前面最近一条说过的话上（和恢复时挂靠的是同一条）
-func toolCostOf(msgs []Msg) map[int64]int {
-	cost := map[int64]int{}
-	var anchor int64
-	for _, m := range msgs {
-		if m.Seq > 0 {
-			anchor = m.Seq
-		}
-		if anchor == 0 {
-			continue
-		}
-		switch {
-		case m.Role == "toolResult":
-			cost[anchor] += sumikaMessages(m.Text)
-		case m.Role == "assistant" && len(m.Calls) > 0:
-			for _, c := range m.Calls {
-				cost[anchor] += sumikaTokens(jsjson.Stringify(c.Args))
-			}
-		}
-	}
-	return cost
-}
-
-// withoutToolSteps 去掉工具调用和结果，只留说的话（回复的字留着）
-func withoutToolSteps(msgs []Msg) []Msg {
-	out := make([]Msg, 0, len(msgs))
-	for _, m := range msgs {
-		switch {
-		case m.Role == "toolResult" || m.Kind == KindWork:
-		case m.Role == "assistant" && len(m.Calls) > 0:
-			m.Calls = nil
-			if textclean.Trim(m.Text) != "" {
-				out = append(out, m)
-			}
-		default:
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
-// argStrings 取出参数里的所有字符串（自检对路径用；不拿 JSON 文本比，那样反斜杠是转义过的）
-func argStrings(v jsjson.Value) []string {
-	switch v.Kind {
-	case jsjson.String:
-		return []string{v.Str}
-	case jsjson.Array:
-		var out []string
-		for _, x := range v.Arr {
-			out = append(out, argStrings(x)...)
-		}
-		return out
-	case jsjson.Object:
-		var out []string
-		for _, k := range v.Keys {
-			out = append(out, argStrings(v.Obj[k])...)
-		}
-		return out
-	}
-	return nil
 }
 
 // cutEvents 是找切点要看的事件：实例里她看到的最早那条起，最后一个"新话题"分隔之后（agent.ts runCompact 的 scope），
@@ -320,26 +197,6 @@ func cutEvents(st *store.Store, src compactSource) ([]history.Event, error) {
 // guard 是后台压开始时记下的版本：写库之前核对，任何一项变了就不写快照（只记一行作废和 model_runs）。
 // 压成了清掉"上一次后台压缩没成"的记号
 func (h *Hub) compactNow(ctx context.Context, src compactSource, trigger string, maxSeq int64, guard *compactGuard) Compacted {
-	// 工作库的折叠线只在压缩成功、摘要（带累计清单）写进库以后才推进：先推进的话，压缩没切点或自检不过时，
-	// 折叠线以前的工具步骤既不在摘要里、重启后也读不回来，累计清单就丢了它们
-	var fold func()
-	if p, ok := h.Cfg.Work.(*workPort); ok && workEnabled(src.cfg, src.work) {
-		wctx, cancel := context.WithTimeout(ctx, time.Duration(h.Cfg.WorkSettings.CompactTimeoutMs)*time.Millisecond)
-		candidate, err := p.service.Candidate(wctx, src.work)
-		cancel()
-		if err != nil {
-			return Compacted{Err: err.Error()}
-		}
-		if candidate.State.ThroughOrdinal > 0 {
-			fold = func() {
-				wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(h.Cfg.WorkSettings.CompactTimeoutMs)*time.Millisecond)
-				defer cancel()
-				if err := p.service.Install(wctx, src.work, candidate); err != nil {
-					h.plugins.logf("会话 %s 压缩成功，但工作库折叠没装上：%v", src.b.Conversation, err)
-				}
-			}
-		}
-	}
 	cfg, b := src.cfg, src.b
 	h.compactingNotice(cfg, b, true)
 	defer h.compactingNotice(cfg, b, false)
@@ -397,7 +254,7 @@ func (h *Hub) compactNow(ctx context.Context, src compactSource, trigger string,
 		maxSeq = src.last
 	}
 	keep := cfg.Context.keepTokens()
-	if cutPointCost(events, keep, maxSeq, src.toolCost) == 0 {
+	if cutPoint(events, keep, maxSeq) == 0 {
 		return Compacted{Err: "前面的聊天还不多，没有可以压的"}
 	}
 	limit := h.plugins.beforeCompact(ctx, BeforeCompact{CharacterID: b.CharacterID, Conversation: b.Conversation, Trigger: trigger})
@@ -409,11 +266,11 @@ func (h *Hub) compactNow(ctx context.Context, src compactSource, trigger string,
 	if limit > 0 && limit < bound {
 		bound = limit
 	}
-	cut := cutPointCost(events, keep, bound, src.toolCost)
+	cut := cutPoint(events, keep, bound)
 	if bound != maxSeq && (cut == 0 || float64(b.Fixed+src.keptTokens(events, cut)) > b.Hard*0.8) {
 		if cut != 0 || float64(b.Fixed+src.keptTokens(events, 0)) > b.Hard*0.8 {
 			h.plugins.logf("会话 %s：记忆只整理到第 %d 条，按它切压不下来，照常压缩", b.Conversation, limit-1)
-			cut = cutPointCost(events, keep, maxSeq, src.toolCost)
+			cut = cutPoint(events, keep, maxSeq)
 		} else {
 			h.plugins.logf("会话 %s：记忆只整理到第 %d 条，切到那里前面没有可以压的，这次不压", b.Conversation, limit-1)
 			return Compacted{Err: fmt.Sprintf("记忆只整理到第 %d 条，切到那里前面没有可以压的", limit-1)}
@@ -434,25 +291,11 @@ func (h *Hub) compactNow(ctx context.Context, src compactSource, trigger string,
 		}
 	}
 	promptName, kind := "compact-chat", "chat"
-	if src.topic {
-		promptName, kind = "compact-topic", "topic"
-	}
 	ins, err := prompts.Store{Root: cfg.Root, UserDir: cfg.Data.PromptsDir()}.Render(promptName, compactVars(src.b, cutText))
 	if err != nil {
 		return Compacted{Err: err.Error()}
 	}
-	// 和实例同一个前缀（系统提示、工具定义、建实例时读进来的历史），整理的请求追加在末尾（agent.ts 595 行：手拼的请求少了开头那条，
-	// 缓存全断）。之后每轮的参考信息去掉了，所以缓存只能走到第一块参考信息之前（ADR-190 第 1 条的代价）
-	// 工作场景的工具结果可能很长：过一遍软门槛精简；还超硬门槛（或者服务商报超了，见下面）就退到不带工具，清单照样由宿主记
-	material := src.msgs
-	noTools := !src.topic
-	if src.topic {
-		material, _ = b.slim(material)
-		if float64(b.Fixed+conversationTokens(material)) > b.Hard {
-			material, noTools = withoutToolSteps(material), true
-		}
-	}
-	msgs := append(append([]Msg(nil), material...), Msg{Role: "user", Text: ins.Text, Kind: KindContext})
+	msgs := append(append([]Msg(nil), src.msgs...), Msg{Role: "user", Text: ins.Text, Kind: KindContext})
 	req := b.requestFor(msgs)
 	identity := kernel.InvocationFromContext(ctx)
 	if identity.RootID == "" && trigger != "manual" {
@@ -491,12 +334,6 @@ func (h *Hub) compactNow(ctx context.Context, src compactSource, trigger string,
 		if err == nil || tctx.Err() != nil || errors.Is(err, turnbudget.ErrExhausted) {
 			break
 		}
-		if !noTools && llm.IsContextOverflow(err) {
-			noTools = true
-			h.plugins.logf("会话 %s 压缩的摘要请求自己超了窗口，退到不带工具再试一次", b.Conversation)
-			req = b.requestFor(append(withoutToolSteps(material), Msg{Role: "user", Text: ins.Text, Kind: KindContext}))
-			continue
-		}
 		wait, ok := cfg.Retry.wait(err, attempt)
 		if !ok {
 			break
@@ -512,11 +349,8 @@ func (h *Hub) compactNow(ctx context.Context, src compactSource, trigger string,
 	if h.base.Err() != nil {
 		return Compacted{Stopped: true, Err: "后台正在关"} // agent.ts runCompact 的 !alive：不写库
 	}
-	written := stripWorkRecord(textclean.Trim(Clean(res.Text))) // 模型写的同名块不算：工具输出可能伪造
+	written := textclean.Trim(Clean(res.Text))
 	summary := written
-	if written != "" && !src.record.empty() {
-		summary = written + "\n\n" + src.record.render()
-	}
 	after := b.Fixed + sumikaMessages(history.SummaryHeader+"\n"+summary) + src.keptTokens(events, cut)
 	var problems []string
 	var errClass string // 失败原因类别（llm.Class*）；problems 为空时不写进库
@@ -531,7 +365,7 @@ func (h *Hub) compactNow(ctx context.Context, src compactSource, trigger string,
 		problems, errClass = []string{"摘要请求要调工具，没有写摘要"}, llm.ClassParseFailed
 	default:
 		// 摘要没写成样（太短、太长、没压小等）：模型回了话但不合格，和"输出不合规"同一类
-		problems = summaryProblemsFor(written, src.chatText(), src.before, after, b.Hard, src.topic)
+		problems = summaryProblems(written, src.chatText(), src.before, after, b.Hard)
 		errClass = llm.ClassParseFailed
 	}
 	now := cfg.Now()
@@ -572,9 +406,6 @@ func (h *Hub) compactNow(ctx context.Context, src compactSource, trigger string,
 			Ms: now.Sub(started).Milliseconds(), CreatedAt: now.UnixMilli()}); err != nil {
 			h.plugins.logf("会话 %s 压缩的结果没写进库：%v", b.Conversation, err)
 			return Compacted{Err: err.Error(), Stopped: ctx.Err() != nil}
-		}
-		if status == "ok" && fold != nil {
-			fold()
 		}
 	}
 	if problems == nil {

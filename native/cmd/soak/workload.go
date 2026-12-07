@@ -16,7 +16,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"sumika-native/internal/approval"
 	"sumika-native/internal/audience"
 	"sumika-native/internal/config"
 	"sumika-native/internal/jsjson"
@@ -175,7 +174,7 @@ func newKernel(ctx context.Context, dir string) (_ *kernel, err error) {
 		return nil, err
 	}
 	cfg := turn.Config{Root: factory, Data: p, Models: map[string]string{"suzu": modelID, "kiri": modelID}, Workdir: workdir,
-		Thinking: "off", RecentMessages: 30, Now: time.Now, Gate: approval.NewGate(p.Root),
+		Thinking: "off", RecentMessages: 30, Now: time.Now,
 		Context: turn.ContextLimits{KeepTokens: 50}, IdleAfter: 8 * time.Second, MaxLive: 4,
 		CompactTimeout: 10 * time.Second, Retry: turn.RetryPolicy{Base: time.Millisecond, Cap: time.Millisecond}}
 	cfg.ExecTool = func(ctx context.Context, cwd, name string, args jsjson.Value) (tools.Result, error) {

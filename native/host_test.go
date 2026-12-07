@@ -42,7 +42,7 @@ func hostFixture(t *testing.T) backend.Options {
 		t.Fatal(err)
 	}
 	set.Close()
-	return backend.Options{Root: t.TempDir(), DataDir: data, Logf: t.Logf, DialContext: refuseDial, SharedAnalyzer: testAnalyzer()}
+	return backend.Options{Root: t.TempDir(), DataDir: data, Logf: t.Logf, DialContext: refuseDial}
 }
 
 type stateLog struct {

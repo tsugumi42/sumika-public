@@ -123,8 +123,7 @@ func phaseLocalOptions(t *testing.T, initialized bool) backend.Options {
 	}
 	return backend.Options{
 		Root: root, DataDir: data, Logf: t.Logf, LLM: llm.New(llm.Magpie(srv.URL)),
-		DialContext:    (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
-		SharedAnalyzer: testAnalyzer(),
+		DialContext: (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
 	}
 }
 
@@ -426,7 +425,7 @@ func TestHostHalfInitializedBlocksWithHint(t *testing.T) {
 	}
 	data := filepath.Join(t.TempDir(), "shared", "新目录")
 	writePhaseLocalConfig(t, data, "http://127.0.0.1:1/v1", "", "")
-	opt := backend.Options{Root: root, DataDir: data, Logf: t.Logf, DialContext: refuseDial, SharedAnalyzer: testAnalyzer()}
+	opt := backend.Options{Root: root, DataDir: data, Logf: t.Logf, DialContext: refuseDial}
 	var log stateLog
 	h := newHost(opt, log.add)
 	h.start()

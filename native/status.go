@@ -134,7 +134,7 @@ const noSettingsPage = -1
 
 // settingPage 每个键归哪一页（返回 tabXxx，下标含义见 workbench_settings.go）。
 func settingPage(key string) int {
-	for _, p := range []string{"occupation", "shortcuts."} {
+	for _, p := range []string{"occupation", "shortcuts.", "tools."} {
 		if strings.HasPrefix(key, p) {
 			return noSettingsPage
 		}
@@ -146,7 +146,7 @@ func settingPage(key string) int {
 		{tabLook, []string{"appearance."}},
 		{tabModels, []string{"magpie.", "defaults.", "agent.", "characters.", "models."}},
 		{tabMemory, []string{"memory.", "expression.", "vision.", "embed."}},
-		{tabTools, []string{"tools."}},
+		{tabTools, []string{"web."}},
 		{tabAccounts, []string{"qq.", "group.", "platform.", "plugins.", "reply."}},
 		{tabNotify, []string{"notifications."}},
 		{tabData, []string{"data.", "backup."}},

@@ -122,12 +122,12 @@ func shotNotifyRows(t *testing.T, tt *ui.Tester, name string) {
 func TestNotifySwitchesPerKind(t *testing.T) {
 	reg := newNotifyReg()
 	a, tt, pump := notifyUIApp(t, reg)
-	for _, want := range []string{"目标", "定期任务", "等你批准"} {
+	for _, want := range []string{"目标", "定期任务"} {
 		if !tt.HasText(want) {
 			t.Fatalf("工具与实验页缺“%s”：%q", want, tt.Texts())
 		}
 	}
-	for _, k := range []string{"notifications.goal", "notifications.loop", "notifications.approval"} {
+	for _, k := range []string{"notifications.goal", "notifications.loop"} {
 		if !a.notifyUI.known[k] || !a.notifyUI.enabled[k] || !hasKey(tt, "setting-"+k+"-switch") {
 			t.Fatalf("%s 应读到、默认开、画出开关：%+v", k, a.notifyUI)
 		}
@@ -153,7 +153,7 @@ func TestNotifySwitchesPerKind(t *testing.T) {
 	notifyWaitWrites(t, reg, 2, pump, a)
 
 	vals, writes := reg.snapshot()
-	if vals["notifications.goal"] || vals["notifications.reminder"] || !vals["notifications.loop"] || !vals["notifications.approval"] || !vals["notifications.question"] {
+	if vals["notifications.goal"] || vals["notifications.reminder"] || !vals["notifications.loop"] || !vals["notifications.question"] {
 		t.Fatalf("只该关掉目标和提醒：%v", vals)
 	}
 	if writes[0] != "notifications.goal=false" || writes[1] != "notifications.reminder=false" {

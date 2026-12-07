@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"sumika-native/internal/approval"
 	"sumika-native/internal/audience"
 	"sumika-native/internal/config"
 	"sumika-native/internal/jsjson"
@@ -136,8 +135,7 @@ func (w *issue17World) open(ctx context.Context, cfg config.MemoryWrite, hasMode
 	// NoStartRebuild：评测只靠注入的记忆答题，RecentMessages: 1 是拿来把聊天历史挡在外面的；
 	// 本地私聊和主人 QQ 私聊从起点重建会绕过这个前提（题面用的是 exam 会话，也不能让上一轮的话溜进来）
 	tc := turn.Config{Root: w.root, Data: w.p, Models: map[string]string{issue17Character: w.model, issue17Other: w.model}, RecentMessages: 1, NoStartRebuild: true, Workdir: w.p.Root, Now: time.Now, Logf: w.logf, Retry: turn.RetryPolicy{Max: -1}}
-	// 记忆工具照生产经过 Gate；夹具拒绝所有本地执行工具，不触碰宿主文件。
-	tc.Gate = approval.NewGateWith(w.p.Root, nil)
+	// 夹具拒绝所有本地执行工具，只允许记忆插件工具。
 	tc.ExecTool = func(context.Context, string, string, jsjson.Value) (tools.Result, error) {
 		return tools.Result{Text: "issue17 夹具只允许记忆工具，没有执行本地操作。", IsError: true}, nil
 	}

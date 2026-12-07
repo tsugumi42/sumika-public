@@ -237,9 +237,9 @@ type raceFixture struct {
 func newRaceFixture(t *testing.T) *raceFixture {
 	t.Helper()
 	k := newKernelWith(t, func(c *turn.Config) {
-		// 窗口要让两条线都留余量：第一轮后的估算（约 13500）过硬门槛的八成才会提前压，加上下一句和 600 的预留又不能过硬门槛。
-		// 固定前缀（含工具定义）会随新工具变长，窗口别卡着刚好的数
-		c.Context = turn.ContextLimits{Window: 15500, Reserve: 1, HardRatio: 1, KeepTokens: 50}
+		// 窗口要让两条线都留余量：第一轮后的估算（移除编码工具后约 11000）过硬门槛的八成才会提前压，加上下一句和 600 的预留又不能过硬门槛。
+		// 固定前缀（含工具定义）会随工具增减变化，窗口别卡着刚好的数
+		c.Context = turn.ContextLimits{Window: 13000, Reserve: 1, HardRatio: 1, KeepTokens: 50}
 	})
 	clock := newClock()
 	w := newWritable(t, clock, character, k.logs, nil)

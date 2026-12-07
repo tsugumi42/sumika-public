@@ -10,7 +10,7 @@ import (
 func TestRunningTurnIDsMatchesTurnRow(t *testing.T) {
 	t.Parallel()
 	entered := make(chan struct{}, 1)
-	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("write", writeCall) + `,` + textReply + `]`, mutate: stuckWrite(entered)})
+	h := newHarnessOpts(t, harnessOpts{mode: "yolo", replies: `[` + callReply("open", writeCall) + `,` + textReply + `]`, mutate: stuckWrite(entered)})
 	if ids := h.hub.RunningTurnIDs(); len(ids) != 0 {
 		t.Fatalf("还没开始：%v", ids)
 	}

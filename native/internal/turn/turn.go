@@ -11,14 +11,9 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strconv"
-	"sync"
 	"time"
 
-	"sumika-native/internal/approval"
 	"sumika-native/internal/audience"
 	"sumika-native/internal/config"
 	"sumika-native/internal/history"
@@ -31,7 +26,6 @@ import (
 	"sumika-native/internal/prompts"
 	"sumika-native/internal/store"
 	"sumika-native/internal/textclean"
-	"sumika-native/internal/toolchain"
 	"sumika-native/internal/tools"
 )
 
@@ -50,38 +44,24 @@ const thinkingMax = 32 * 1024
 // 剥乱码 → 清"】【" 最多循环几轮（agent.ts CLEAN_ROUNDS）
 const cleanRounds = 16
 
-// Shell 是本机跑命令用的命令行（daemon/tools/shell-info.ts）：挑哪份说明、版本写几
-type Shell struct {
-	Template, Version string
-}
-
 // Config 是一轮要用到的配置
 type Config struct {
 	timeline *timeline // 这一轮的耗时；回合入口建，别处只追加
-	// 内核补强共用端口；执行路径接入前不在这里提供空实现。
+	// 内核共用端口
 	Lifetime      kernel.Lifetime
 	Lifecycle     LifecycleConfig
 	Budget        kernel.Budget
 	ModelCaller   ModelCaller
-	Work          WorkPort
-	Completion    CompletionPort
-	Advisor       AdvisorPort
-	Results       kernel.ResultStore
-	Resolver      ToolResolver
 	BindInput     func(context.Context, kernel.Invocation) (kernel.Invocation, error)
-	Materials     func(context.Context, kernel.Invocation) ([]Msg, error)
 	PrepareImages func(context.Context, Input, llm.Model) (string, []llm.Image)
 	// RestoreImages 给重建后的历史里第 seq 条主人消息取回它当初带的图（没有或不能带就返回空）；宿主按事件从媒体库读，不存图片字节。
-	RestoreImages     func(context.Context, Input, int64, llm.Model) []llm.Image
-	ForgetContext     func(string)
-	InternalAuthorize func(context.Context, kernel.Invocation, string) error
+	RestoreImages func(context.Context, Input, int64, llm.Model) []llm.Image
 	// Notes 给某个角色在某个会话里的下一轮追加“参考信息”（悄悄话的处理记录，规格-群聊引用和路由 7.3）：
-	// 只追加进 Relation 那一条，同一个实例里文字不变就不重给；返回空就什么也不加。只对前台回合问，内部子运行不问
+	// 只追加进 Relation 那一条，同一个实例里文字不变就不重给；返回空就什么也不加。
 	Notes func(characterID, conversation string) string
 	// RefScope 算一批听众的可见档（memory.ScopeKey）：参考信息块按它分档存库、重建时只插回同一档的（refblock.go）。
 	// nil = 不存、不插（失败关闭）；返回空串也当不存
 	RefScope        func(audience.Audience) string
-	internal        *internalLimits
 	Root            string      // 项目根：出厂的提示词在 Root/prompts/
 	Data            paths.Paths // 数据目录
 	Thinking        string      // QQ 群的思考档位
@@ -94,59 +74,48 @@ type Config struct {
 	CatalogError   string
 	RecentMessages int // agent.recentMessages
 	// NoStartRebuild 只给测试和评测：关掉本地私聊和主人 QQ 私聊从上下文起点重建，照锚定窗口读最近这么多条。
-	// 不进配置、不接 sumika.example.yml（评测要精确控制请求里带多少历史）
 	NoStartRebuild bool
 	// OwnerPrivate 认主人的平台私聊会话（开始新话题只允许本地私聊和这些会话）；由宿主按 qq.owner 设，nil = 不认
-	OwnerPrivate func(conversation string) bool
-	Workdir      string // 仅作本地会话的缺省 CWD；每轮冻结到 Input.Workspace，执行和审批不读此字段
-	// ApprovalRuleOf 按会话给本地私聊里"哪些要先请主人批准"那句（句号结尾）；空 = 不说。
-	// 由宿主按这个会话现在生效的审批档生成，每轮参考信息里变了才给；不进固定前缀，切档不断缓存。
-	ApprovalRuleOf func(conversation string) string
-	// WorkspaceFor 问这个本地私聊会话绑定了哪个工作目录；空串 = 没绑定，用 Workdir。出错 = 这一轮不跑，不回退。
-	// 只对主人的本地私聊调；nil（评测、对拍）一律用 Workdir。
-	WorkspaceFor          func(ctx context.Context, conversation string) (string, error)
+	OwnerPrivate          func(conversation string) bool
+	Workdir               string              // 桌面 open 工具解析相对路径时的缺省目录
 	Models                map[string]string   // 角色 → 说话用的模型（配置 characters.<id>.model）
 	FallbackModels        map[string][]string // 角色覆盖；nil 继承全局，显式空链禁用
 	DefaultFallbackModels []string
 	Failover              *llm.Failover    // 与后台模型调用共用，生命周期属于客户端
 	modelCatalog          []llm.Model      // 本轮冻结的能力列表
-	Shell                 *Shell           // nil = 没查到命令行，不拼跑命令说明
 	Now                   func() time.Time // 时钟（测试里定住）
-	Gate                  *approval.Gate   // 工具执行前的那一道关；nil = 工具一个都不跑（报"没有接上审批"）
+	Gate                  ToolGate         // 工具执行前的可选确认门；nil 时放行已过 Audience/For 校验的插件工具，拒绝需确认的桌面写/打开操作
 	Context               ContextLimits    // agent.context（上下文的几道线）；零值用默认
-	OnSteer               func(SteerEvent) // 插话走到了哪一步（agent.ts 的 turn/event steer）；可以是 nil。accepted 在 Hub 的生命周期锁里发，先于这句的 delivered / dropped：回调不许进 Hub，也不许拿调 Submit / SteerIn 的人手里的锁
+	OnSteer               func(SteerEvent) // 插话走到了哪一步；可以是 nil
 	// OnLocalStored 在主人消息（含已送达插话）入库后、拼上下文前调用；只许排任务，不等网络。
 	OnLocalStored func(conversation string, seq int64, text string)
 	BeforeTurn    func()                           // 一轮排到了、读卡之前（测试用来让几句话前后脚到）；可以是 nil
-	OnDelta       func(text string)                // 每收到一段正文（agent.ts 的 turn/event delta）；可以是 nil
+	OnDelta       func(text string)                // 每收到一段正文；可以是 nil
 	OnProcess     func(ProcessStep)                // 思考和工具的进度，只有本地桌面的一轮才有
-	OnTool        func(id, name string)            // 一个工具开始（tool_execution_start）；可以是 nil
+	OnTool        func(id, name string)            // 一个工具开始；可以是 nil
 	Hooks         HookTimeouts                     // 插件钩子的时限（零值用默认，测试里调短）
 	Logf          func(format string, args ...any) // 插件出错、超时记在这里；nil 用 log.Printf
-	Warnf         func(format string, args ...any) // WARN（出错但会自己接上）；nil 退回 Logf
-	Errorf        func(format string, args ...any) // ERROR（有数据会丢、或要人处理）；nil 退回 Logf
-	Debugf        func(format string, args ...any) // DEBUG（每步细节，默认不写）；nil 退回 Logf
-	// ExecTool 真执行一个工具；nil 用 tools.Execute。测试换成会卡住、会记次数的假工具（8.2 A2、A3）
-	ExecTool     func(ctx context.Context, workdir, name string, args jsjson.Value) (tools.Result, error)
-	Instructions InstructionResolver
-	// ToolTimeout 改某个工具的总超时（declared 是它声明的）；nil 照声明。测试里调短（规格第七节 T14）
+	Warnf         func(format string, args ...any) // WARN；nil 退回 Logf
+	Errorf        func(format string, args ...any) // ERROR；nil 退回 Logf
+	Debugf        func(format string, args ...any) // DEBUG；nil 退回 Logf
+	// ExecTool 真执行一个内置工具；nil 用 tools.Execute。
+	ExecTool func(ctx context.Context, workdir, name string, args jsjson.Value) (tools.Result, error)
+	// ToolTimeout 改某个工具的总超时（declared 是它声明的）；nil 照声明。测试里调短
 	ToolTimeout func(name string, declared time.Duration) time.Duration
-	Retry       RetryPolicy // 模型请求出错以后怎么重试（规格 8.2 A7）；零值用默认，测试里把等的时间调短
-	// CompactTimeout 是一次压缩的摘要请求最多多久（agent.ts COMPACT_TIMEOUT_MS）；0 = 180 秒
+	Retry       RetryPolicy // 模型请求出错以后怎么重试；零值用默认
+	// CompactTimeout 是一次压缩的摘要请求最多多久；0 = 180 秒
 	CompactTimeout time.Duration
 	// OnCompacting 通知界面正在整理；开始 true、结束 false（失败也结束）。可能从后台调用；panic 只记日志
 	OnCompacting func(characterID, conversation string, starting bool)
-	// MaxLive、IdleAfter 是实例回收（agent.maxLive、agent.idleMinutes，规格第七节 T20）：最多留几个实例、闲多久放掉；0 = 8 个、45 分钟
+	// MaxLive、IdleAfter 是实例回收：最多留几个实例、闲多久放掉；0 = 8 个、45 分钟
 	MaxLive   int
 	IdleAfter time.Duration
-	// IdleCompact 是本地私聊的空闲压缩（agent.idleCompact，ADR-388）：闲满 IdleCompactAfter、实例至少 IdleCompactMinTokens 才压；
-	// IdleCompact 为假就关，After 0 = 50 分钟，MinTokens 0 = 200000（配置总给正数；零值是给不碰这项的调用方一个关着的缺省）
+	// IdleCompact 是本地私聊的空闲压缩（agent.idleCompact，ADR-388）
 	IdleCompact          bool
 	IdleCompactAfter     time.Duration
 	IdleCompactMinTokens int
 	// AfterFunc 是空闲压缩的计时器（测试用假时钟手动触发）；nil 用 time.AfterFunc，返回停止它的函数
 	AfterFunc    func(time.Duration, func()) (stop func())
-	WorkSettings config.Work
 	invocation   kernel.Invocation
 	Scheduler    *ToolScheduler
 	BudgetConfig config.Budget
@@ -428,7 +397,7 @@ func prefixOf(cfg Config, c persona.Character, in Input) ([]prompts.Section, str
 		return nil, "", err
 	}
 	sections := append([]prompts.Section{core}, persona.Sections(c, in.Audience.Outsiders())...) // 平台群有外人，不拼"私下"
-	vars := map[string]string{"workdir": in.Workspace.CWD, "owner_name": c.OwnerCall()}
+	vars := map[string]string{"owner_name": c.OwnerCall()}
 	if len(in.Scenes) > 0 {
 		for _, name := range in.Scenes {
 			sec, err := ps.Render(name, vars)
@@ -443,13 +412,6 @@ func prefixOf(cfg Config, c persona.Character, in Input) ([]prompts.Section, str
 			return nil, "", err
 		}
 		sections = append(sections, scene...)
-	}
-	if cfg.Shell != nil {
-		sh, err := ps.Render(cfg.Shell.Template, map[string]string{"version": cfg.Shell.Version})
-		if err != nil {
-			return nil, "", err
-		}
-		sections = append(sections, sh)
 	}
 	return sections, prompts.Join(sections), nil
 }
@@ -621,58 +583,10 @@ func orNil(s string) *string {
 // clip 照 daemon/util/clip.ts（实现在 store.Clip，写库的几处共用）
 func clip(text string, maxBytes int) string { return store.Clip(text, maxBytes) }
 
-// Workdir 是 tools.workdir 解析后的路径（tools.ts：写了就 resolve，没写是用户目录）
+// Workdir 是桌面 open 工具解析相对路径的默认目录（没写是用户目录）
 func Workdir(configured string) (string, error) {
 	if configured == "" {
 		return os.UserHomeDir()
 	}
 	return filepath.Abs(configured)
-}
-
-var shellVersionRE = regexp.MustCompile(`^(\d+)\.(\d+)`)
-
-// ShellOf 从 $PSVersionTable.PSVersion 的输出挑说明模板（shell-info.ts shellInfoOf）：6 及以上是 pwsh，5 及以下是 Windows PowerShell
-func ShellOf(versionText string) *Shell {
-	m := shellVersionRE.FindStringSubmatch(textclean.Trim(versionText))
-	if m == nil {
-		return nil
-	}
-	major, _ := strconv.Atoi(m[1])
-	minor, _ := strconv.Atoi(m[2])
-	t := "shell-powershell5"
-	if major >= 6 {
-		t = "shell-pwsh"
-	}
-	return &Shell{Template: t, Version: fmt.Sprintf("%d.%d", major, minor)}
-}
-
-// DetectShell 在本机查一次（shell-info.ts detectShell）：PATH 上先找 pwsh.exe 再找 powershell.exe；没装、超时、读不出版本都是 nil
-// 探到一次就记住：起一次 PowerShell 要一秒左右，这台机器的命令行在进程活着的时候不会变。探失败不记，下次再试。
-func DetectShell(ctx context.Context) *Shell {
-	detectedShell.Lock()
-	defer detectedShell.Unlock()
-	if detectedShell.shell != nil {
-		return detectedShell.shell
-	}
-	detectedShell.shell = detectShell(ctx)
-	return detectedShell.shell
-}
-
-var detectedShell struct {
-	sync.Mutex
-	shell *Shell
-}
-
-func detectShell(ctx context.Context) *Shell {
-	r, ok := toolchain.Lookup("powershell")
-	if !ok {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, r.Path, "-NoProfile", "-NonInteractive", "-Command", "$PSVersionTable.PSVersion.ToString()").Output()
-	if err != nil {
-		return nil
-	}
-	return ShellOf(string(out))
 }

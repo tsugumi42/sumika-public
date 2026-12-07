@@ -4,27 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"sumika-native/internal/mcpclient"
 	"sumika-native/internal/turn"
 )
-
-// S11 只报隔离和重连用完；从没连上的服务由环境清单另补（坑 11），已经列过的不重复。
-func TestNeverConnectedFromHealth(t *testing.T) {
-	health := []mcpclient.Health{
-		{ID: "ok", Connected: true},
-		{ID: "down", Connected: false, Note: "exec: not found"},
-		{ID: "exhausted", Connected: false, Reconnect: "exhausted", Note: "次数用完"},
-		{ID: "quarantined", Connected: false, Note: "旧调用没结果"},
-		{ID: "retrying", Connected: false, Reconnect: "retrying", Note: "正在重连"},
-	}
-	got := neverConnected(health, "quarantined")
-	if len(got) != 2 || got[0].Name != "down" || got[1].Name != "retrying" {
-		t.Fatalf("只该补 down 和 retrying：%+v", got)
-	}
-	if got[0].Cause != "exec: not found" || got[1].Cause != "正在重连" {
-		t.Errorf("原因要带上健康状态的那一句：%+v", got)
-	}
-}
 
 // 插件清单只把 failed 的交给环境项，别的状态不报。
 func TestFailedPlugins(t *testing.T) {

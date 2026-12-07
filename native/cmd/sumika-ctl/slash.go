@@ -13,9 +13,6 @@ func renderSlash(w io.Writer, req ctlproto.Request, v ctlproto.SlashResult) {
 	if v.Reply != "" {
 		fmt.Fprintln(w, v.Reply)
 	}
-	if req.Cmd == ctlproto.CmdTrust {
-		return // 只有一句回复
-	}
 	if req.Cmd == ctlproto.CmdGoal {
 		if v.Goal == nil {
 			fmt.Fprintln(w, "这个自检话题没有目标。")

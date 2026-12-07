@@ -350,16 +350,16 @@ func TestWorkbenchSideContext(t *testing.T) {
 // 新界面的后台配置页：行是外壳的行，未启用死项默认隐藏，开启开发者调试开关后出现；显示键名开关在数据与系统 → 诊断与开发者里。
 func TestWorkbenchSettingRows(t *testing.T) {
 	a := shellApp()
-	a.rail, a.realTab, a.demoMode = 4, tabTools, false
+	a.rail, a.realTab, a.demoMode = 4, tabMemory, false
 	k := settingPage
 	key := ""
-	for _, name := range []string{"agent.maxLive", "tools.workdir", "qq.owner", "agent.idleMinutes"} {
-		if k(name) == tabTools {
+	for _, name := range []string{"agent.maxLive", "memory.topK", "qq.owner", "agent.idleMinutes"} {
+		if k(name) == tabMemory {
 			key = name
 		}
 	}
 	if key == "" {
-		t.Skip("工具与审批页没有这几个键")
+		t.Skip("记忆与提醒页没有这几个键")
 	}
 	a.real = api.Result[api.Settings]{State: api.Ready, Value: api.Settings{Items: api.List[api.Result[api.Setting]]{Items: []api.Result[api.Setting]{
 		{State: api.Ready, Value: api.Setting{Key: key, Name: "编造的配置项", Help: "编造的说明", Value: "1"}},

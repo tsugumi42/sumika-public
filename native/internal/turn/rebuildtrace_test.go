@@ -244,7 +244,6 @@ func TestReuseBlockersEachCondition(t *testing.T) {
 	}
 	with(RebuildSpeaker, func(l *Live, in *Input) { in.Identity.Scope.ActorID = "o2" })
 	with(RebuildScope, func(l *Live, in *Input) { in.Identity.Scope.AuthorityRevision = 9 })
-	with(RebuildWorkspace, func(l *Live, in *Input) { in.Workspace.Revision = 3 })
 	with(RebuildStale, func(l *Live, in *Input) { l.staleGen = 0 })
 	for name, c := range map[string]struct {
 		want string

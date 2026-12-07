@@ -12,41 +12,44 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"sumika-native/internal/api"
-	"sumika-native/internal/approval"
 	"sumika-native/internal/audience"
 	"sumika-native/internal/history"
+	"sumika-native/internal/jsjson"
 	"sumika-native/internal/llm/llmtest"
+	"sumika-native/internal/tools"
 	"sumika-native/internal/whisper"
 )
 
 func TestWhisperApprovalCardCarriesOrigin(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	work := t.TempDir()
 	var whisperCalls atomic.Int32
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reply := llmtest.Text("处理完了，写了文件。")
+		reply := llmtest.Text("处理完了，已打开。")
 		if r.Method == http.MethodPost {
 			raw, _ := io.ReadAll(r.Body)
 			r.Body = io.NopCloser(strings.NewReader(string(raw)))
 			if strings.Contains(string(raw), "只有你看得到") && whisperCalls.Add(1) == 1 {
-				reply = llmtest.Call("w-write", "write", `{"purpose":"编造的悄悄话记录","path":"whisper-note.txt","content":"编造内容"}`)
+				reply = llmtest.Call("w-open", "open", `{"target":"https://example.test/whisper"}`)
 			}
 		}
 		llmtest.Handler(llmtest.Script{Models: []json.RawMessage{json.RawMessage(`{"id":"` + testModel + `","context_length":32768}`)}, Reply: reply}, &e.bodies, &e.mu)(w, r)
 	}))
 	defer gateway.Close()
 	e.llm = gateway
-	e.configure("tools:\n  workdir: '" + filepath.ToSlash(work) + "'\n")
+	e.configure("")
 	a := e.open()
+	var opened atomic.Int32
+	a.hub.Cfg.ExecTool = func(_ context.Context, _, name string, _ jsjson.Value) (tools.Result, error) {
+		opened.Add(1)
+		return tools.Result{Text: "已打开 " + name}, nil
+	}
 	d := a.Desktop()
 	defer func() {
 		d.Close()
@@ -87,9 +90,8 @@ func TestWhisperApprovalCardCarriesOrigin(t *testing.T) {
 		!strings.Contains(card.Notes[0], "引用了") || !strings.Contains(card.Notes[0], "不是所有者说的") {
 		t.Fatalf("卡上的来历：%q", card.Notes)
 	}
-	target := filepath.Join(work, "whisper-note.txt")
-	if _, err := os.Stat(target); !os.IsNotExist(err) {
-		t.Fatalf("批之前就执行了：%v", err)
+	if opened.Load() != 0 {
+		t.Fatalf("批之前就执行了：%d", opened.Load())
 	}
 	// 拿别的会话键来批不行：卡要对上 ID、角色和会话
 	if err := d.Reader.DecideLocal(ctx, localKey("console:"+testChar), card.ID, api.ApproveOnce); !errors.Is(err, api.ErrApprovalGone) {
@@ -102,11 +104,8 @@ func TestWhisperApprovalCardCarriesOrigin(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].State != whisper.StateDone {
 		t.Fatalf("批了以后应处理完：%v %v", got, err)
 	}
-	if b, err := os.ReadFile(target); err != nil || string(b) != "编造内容" {
-		t.Fatalf("批了以后应写文件：%q %v", b, err)
-	}
-	if a.remoteEligible(approvalRequestOf(a, card.ID)) {
-		t.Fatal("悄悄话的卡不转发到主人 QQ 私聊")
+	if opened.Load() != 1 {
+		t.Fatalf("批了以后应执行一次：%d", opened.Load())
 	}
 }
 
@@ -131,13 +130,4 @@ func TestWhisperOriginLine(t *testing.T) {
 			t.Fatalf("%s：%v", src, got)
 		}
 	}
-}
-
-func approvalRequestOf(a *App, id string) approval.Request {
-	for _, s := range a.approvals.Snapshot() {
-		if s.Request.ID == id {
-			return s.Request
-		}
-	}
-	return approval.Request{ID: id}
 }

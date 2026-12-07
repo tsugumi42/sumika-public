@@ -427,7 +427,7 @@ func TestHandBackReturnsToNormalPathAndBlocksConversation(t *testing.T) {
 		t.Fatalf("线里 3 + 2 次，普通回合 1 次：%d", n)
 	}
 	// 请求 6 是普通回合：有执行工具，主人那句只出现一次，她主动发的话在历史里是她说的
-	if tl := te.requestTools(6); !has(tl, "powershell") || has(tl, "thread_send") {
+	if tl := te.requestTools(6); !has(tl, "open") || has(tl, "thread_send") {
 		t.Fatalf("交回的是普通对话：%v", tl)
 	}
 	if b := te.body(6); strings.Count(b, "顺便问问，今天天气怎么样") != 1 || !strings.Contains(b, "在忙吗？昨天那件事我一直惦记着") {

@@ -11,7 +11,6 @@ import (
 	"sumika-native/internal/api"
 	"sumika-native/internal/config"
 	"sumika-native/internal/desksettings"
-	"sumika-native/internal/lineend"
 	"sumika-native/internal/settingsreg"
 )
 
@@ -102,22 +101,6 @@ func (r *DesktopReader) WriteSetting(ctx context.Context, ch api.SettingChange, 
 		}
 		saved = err == nil
 	}
-	if saved && ch.Key == "tools.approvalMode" {
-		// 写进配置以后当场改运行中的默认档：不用重启接收；各会话自己切过的不受影响
-		var mode string
-		if json.Unmarshal(ch.Value, &mode) == nil {
-			if e := a.approvalGate.SetMode(mode); e != nil {
-				err = errors.Join(err, e)
-			}
-		}
-	}
-	if saved && ch.Key == "tools.lineEnding" {
-		// 写进配置以后当场改：下一次写文件就按新值，审批预览也是
-		var mode string
-		if json.Unmarshal(ch.Value, &mode) == nil {
-			lineend.SetDefault(mode)
-		}
-	}
 	if saved && (ch.Key == "web.searchOrder" || ch.Key == "web.fetchOrder") {
 		// 联网各家的先后写进配置以后当场改运行中的顺序：不用重启，下一次搜索或抓网页就按新顺序走
 		a.applyWebOrder(ch.Key, ch.Value)
@@ -134,7 +117,7 @@ func (r *DesktopReader) WriteSetting(ctx context.Context, ch api.SettingChange, 
 
 // applyWebOrder 把已落盘的联网顺序交给运行中的联网服务；联网没开（没有 Order）就只有配置变了。
 func (a *App) applyWebOrder(key string, raw json.RawMessage) {
-	if a.ecosystem == nil || a.ecosystem.WebOrder == nil {
+	if a.webOrder == nil {
 		return
 	}
 	var ids []string
@@ -142,9 +125,9 @@ func (a *App) applyWebOrder(key string, raw json.RawMessage) {
 		return
 	}
 	if key == "web.searchOrder" {
-		a.ecosystem.WebOrder.SetSearch(ids)
+		a.webOrder.SetSearch(ids)
 	} else {
-		a.ecosystem.WebOrder.SetFetch(ids)
+		a.webOrder.SetFetch(ids)
 	}
 }
 

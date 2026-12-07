@@ -14,3 +14,9 @@
 - subtask：首次录制（2026-11-16，P2-6 第 1 步）
 - compact：首次录制（2026-11-16，P2-6 第 1 步）
 - compact：压缩提示词的回归例子改成通用说法（公开前清理），不再写具体饮食偏好（2026-11-17）
+- plain-text：移除编码代理内置工具声明（仅保留 clipboard/open/notify）（2026-12-07）
+- tool-call：移除编码代理内置工具声明（仅保留 clipboard/open/notify）（2026-12-07）
+- tool-image：移除编码代理内置工具声明（仅保留 clipboard/open/notify）（2026-12-07）
+- thinking-content：移除编码代理内置工具声明（仅保留 clipboard/open/notify）（2026-12-07）
+- thinking-details：移除编码代理内置工具声明（仅保留 clipboard/open/notify）（2026-12-07）
+- compact：移除编码代理内置工具声明（仅保留 clipboard/open/notify）（2026-12-07）

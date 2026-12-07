@@ -130,7 +130,13 @@ func (p reminderTools) Setup(r *turn.Registry) (func(), error) {
 		}
 	}
 	for _, name := range remind.ToolNames {
-		undo, err := r.OnTool(turn.Tool{Decl: remind.Decls[name], For: reminderVisible, Exec: p.exec(name)})
+		undo, err := r.OnTool(turn.Tool{
+			Decl:     remind.Decls[name],
+			Parallel: name == "reminder_list",
+			Timeout:  5 * time.Second,
+			For:      reminderVisible,
+			Exec:     p.exec(name),
+		})
 		if err != nil {
 			stop()
 			return nil, err

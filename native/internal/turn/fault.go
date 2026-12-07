@@ -437,7 +437,7 @@ func (h *Hub) liveRunsLocked(kernel bool, domain string) bool {
 		}
 	}
 	if kernel {
-		return len(lc.internal) > 0 || lc.manager.Active() > 0
+		return lc.manager.Active() > 0
 	}
 	return len(lc.pending[domain]) > 0 || lc.active[domain] != nil
 }

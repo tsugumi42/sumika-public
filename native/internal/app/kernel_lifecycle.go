@@ -46,11 +46,9 @@ func (a *App) drainKernel(ctx context.Context) error {
 	if a.groups != nil {
 		a.groups.Wait()
 	}
-	if a.ecosystem != nil {
-		if err := a.ecosystem.Close(ctx); err != nil {
-			a.drainFailed.Store(true)
-			return fmt.Errorf("生态未排空，保留库和数据锁：%w", err)
-		}
+	if err := a.closeWeb(ctx); err != nil {
+		a.drainFailed.Store(true)
+		return fmt.Errorf("联网未排空，保留库和数据锁：%w", err)
 	}
 	if a.hubCancel != nil {
 		a.hubCancel()

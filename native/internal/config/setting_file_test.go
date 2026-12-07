@@ -29,14 +29,12 @@ func TestSettingSaveEveryKey(t *testing.T) {
 		{"qq.protocolDir", "D:/protocol"}, {"qq.protocolLogDir", "D:/log"},
 		{"qq.media.download", false}, {"qq.media.ffmpeg", "ffmpeg-custom"}, {"qq.media.ffprobe", "ffprobe-custom"},
 		{"qq.backfill.enabled", false}, {"qq.backfill.groups", false}, {"qq.forward.fetch", false},
-		{"qq.remoteApproval.enabled", true}, {"qq.remoteApproval.awayAfterSeconds", json.Number("120")},
-		{"notifications.goal", false}, {"notifications.loop", false}, {"notifications.approval", false}, {"notifications.question", false}, {"notifications.reminder", false},
+		{"notifications.goal", false}, {"notifications.loop", false}, {"notifications.question", false}, {"notifications.reminder", false},
 		{"group.frequency", json.Number("0")}, {"group.jitter", json.Number("0.1")}, {"group.mode", "speak"},
 		{"plugins.sessions", map[string]any{"qq:group:200": map[string]any{"poke": false}}},
 		{"reply.deny", map[string]any{"qq:401": "ai"}}, {"linkReader.proxy", "http://127.0.0.1:8080"},
 		{"linkReader.expand.startEmoji", "123"},
 		{"location", map[string]any{"name": "编的市", "city": "编的市", "latitude": json.Number("31.5"), "longitude": json.Number("121.25")}},
-		{"tools.approvalMode", "auto"}, {"tools.lineEnding", "crlf"},
 		{"embed.modelsRoot", "D:/Models"},
 		{"web.searchOrder", []any{"tavily", "deepseek", "duckduckgo"}}, {"web.fetchOrder", []any{"deepseek", "http"}},
 		{"freeApi.probe.enabled", false}, {"freeApi.probe.intervalHours", json.Number("24")},
@@ -94,10 +92,6 @@ func TestSettingSaveEveryKey(t *testing.T) {
 			} else if tc.key == "group.frequency" {
 				if got.Group.Frequency != 0 {
 					t.Fatal("zero frequency was not saved")
-				}
-			} else if tc.key == "qq.remoteApproval.awayAfterSeconds" {
-				if got.QQ.RemoteApproval.AwayAfterSeconds != 120 {
-					t.Fatal("wait seconds were not saved")
 				}
 			} else {
 				want := tc.value

@@ -89,9 +89,7 @@ type hubLifecycle struct {
 	active        map[string]*inputRun
 	pending       map[string][]*inputRun
 	steers        map[string][]store.KernelInput
-	// internal 是还在跑的子运行实例；task_message 的追加指示走实例自己的内存插话队列，不进持久输入箱。
-	internal    map[string]*Live
-	maintenance map[string]bool
+	maintenance   map[string]bool
 }
 
 func (h *Hub) initLifecycle() {
@@ -100,7 +98,7 @@ func (h *Hub) initLifecycle() {
 		j = st
 	}
 	m := runstate.New(j)
-	h.lifecycle = &hubLifecycle{manager: m, runs: map[string]*inputRun{}, active: map[string]*inputRun{}, pending: map[string][]*inputRun{}, steers: map[string][]store.KernelInput{}, internal: map[string]*Live{}, maintenance: map[string]bool{}, faults: map[string]*faultState{}}
+	h.lifecycle = &hubLifecycle{manager: m, runs: map[string]*inputRun{}, active: map[string]*inputRun{}, pending: map[string][]*inputRun{}, steers: map[string][]store.KernelInput{}, maintenance: map[string]bool{}, faults: map[string]*faultState{}}
 	h.Cfg.Lifetime = m
 	if st := h.trace(); st != nil {
 		// 整库的恢复没做成：哪些会话受影响没法知道，所有输入先拒，等重试（fault.go）

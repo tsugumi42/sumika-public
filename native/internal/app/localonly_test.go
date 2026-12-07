@@ -18,7 +18,6 @@ import (
 
 	"sumika-native/internal/api"
 	"sumika-native/internal/applog"
-	"sumika-native/internal/approval"
 	"sumika-native/internal/audience"
 	"sumika-native/internal/channel"
 	"sumika-native/internal/channel/sendlock"
@@ -605,7 +604,7 @@ func TestLocalOnlyEmptyAccountNeverOpens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := strings.Replace(string(b), "qq:\n  owner: "+testOwner+"\n", "qq:\n  owner: "+testOwner+"\n  accounts:\n    - id: "+testAccount+"\n      character: "+testChar+"\n  remoteApproval:\n    enabled: true\n    awayAfterSeconds: 1\n", 1)
+	text := strings.Replace(string(b), "qq:\n  owner: "+testOwner+"\n", "qq:\n  owner: "+testOwner+"\n  accounts:\n    - id: "+testAccount+"\n      character: "+testChar+"\n", 1)
 	if text == string(b) {
 		t.Fatal("没改到配置")
 	}
@@ -635,11 +634,6 @@ func TestLocalOnlyEmptyAccountNeverOpens(t *testing.T) {
 		}}
 		if a.lifeOpenGroup(in, audience.Audience{Channel: "qq", Conversation: conv, Scene: "group"}) {
 			t.Fatal("空账号、空角色的 QQ 群不该放开所在地")
-		}
-	})
-	t.Run("主人 QQ 私聊审批不绑定空账号", func(t *testing.T) {
-		if _, ok := a.remoteBinding(testChar); ok {
-			t.Fatal("空账号不该绑上主人 QQ 私聊审批")
 		}
 	})
 	t.Run("提醒不求空账号的 QQ 会话", func(t *testing.T) {
@@ -701,13 +695,12 @@ func TestReceiveQQUnitFailureDoesNotFallBackToLocal(t *testing.T) {
 	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	embedStarted, gateOpened := false, false
+	embedStarted := false
 	opt := e.options()
 	opt.NewEmbed = func(cfg embed.LocalConfig, _ func(string, ...any)) LocalEmbedding {
 		embedStarted = true
 		return &guardLocal{cfg: cfg}
 	}
-	opt.OnGate = func(*approval.Gate) { gateOpened = true }
 	a, err := Open(context.Background(), opt)
 	if a != nil {
 		a.Close()
@@ -720,9 +713,6 @@ func TestReceiveQQUnitFailureDoesNotFallBackToLocal(t *testing.T) {
 	}
 	if embedStarted {
 		t.Fatal("角色卡坏该在起嵌入子进程之前失败")
-	}
-	if gateOpened {
-		t.Fatal("角色卡坏该在建审批门之前失败")
 	}
 	// 记忆是在审批门、嵌入之后才开的：这两个库都不该出现
 	for _, db := range []string{filepath.Join(e.data, "go", "characters", testChar, "memory.db"), filepath.Join(e.data, "shared", "owner-memory.db")} {

@@ -89,8 +89,6 @@ func wbCategoryForRegKey(key string) (catID, section string) {
 		return wbCatLinks, wbSecLinkAdvanced
 	case strings.HasPrefix(key, "linkReader."):
 		return wbCatLinks, ""
-	case strings.HasPrefix(key, "qq.remoteApproval."):
-		return wbCatTools, ""
 	case key == "group.jitter" || key == "qq.goSend" || key == "qq.media.ffmpeg" || key == "qq.media.ffprobe":
 		return wbCatQQ, wbSecQQAdvanced
 	case strings.HasPrefix(key, "qq.") || strings.HasPrefix(key, "group.") || strings.HasPrefix(key, "reply.") || strings.HasPrefix(key, "plugins.") || strings.HasPrefix(key, "platform."):
@@ -107,7 +105,7 @@ func wbCategoryForRegKey(key string) (catID, section string) {
 		return wbCatMemory, ""
 	case strings.HasPrefix(key, "notifications."):
 		return wbCatTools, ""
-	case strings.HasPrefix(key, "tools.") || strings.HasPrefix(key, "web.") || strings.HasPrefix(key, "skills.") || strings.HasPrefix(key, "subagents."):
+	case strings.HasPrefix(key, "web."):
 		return wbCatTools, ""
 	case strings.HasPrefix(key, "backup."):
 		return wbCatData, ""
@@ -215,12 +213,9 @@ func buildWbSearchIndex() []wbSearchEntry {
 		{id: "data-plugins", title: "内置插件列表（只读）", categoryID: wbCatData, snippet: "诊断与开发者：查看已注册的内置插件清单", section: wbSecDataPlugins, aliases: []string{"内置插件", "插件列表"}},
 
 		// 7. 工具与实验
-		{id: "tools-rules", title: "放行规则与工具审批", categoryID: wbCatTools, snippet: "管理自动放行规则、审批方式与工作目录", key: "tools.approvalMode", aliases: []string{"放行规则", "审批方式", "工作目录", "工具"}},
-		{id: "tools-remote-approval", title: "在 QQ 私聊里批准（远程审批）", categoryID: wbCatTools, snippet: "离开电脑时把审批单发到主人 QQ 私聊", key: "qq.remoteApproval.enabled", aliases: []string{"远程审批", "QQ审批", "私聊批准"}},
-		{id: "tools-remote-away", title: "离开多久后发到 QQ", categoryID: wbCatTools, snippet: "本地审批无人处理且离开电脑后转发到 QQ 的等待秒数（0 为立即）", key: "qq.remoteApproval.awayAfterSeconds", aliases: []string{"离开多久发QQ", "审批转发等待", "远程审批等待"}},
 		{id: "tools-web", title: "联网（搜索与网页读取顺序）", categoryID: wbCatTools, snippet: "拖动调整网络搜索与网页抓取服务顺序", key: "web.searchOrder", aliases: []string{"联网", "网络搜索", "网页读取"}},
 		{id: "tools-loops", title: "定期任务", categoryID: wbCatTools, snippet: "管理 /loop 创建的周期性任务与运行历史", aliases: []string{"定期任务", "循环任务", "loop"}},
-		{id: "tools-notify", title: "任务与审批通知（目标 / 定期任务 / 等你批准）", categoryID: wbCatTools, snippet: "控制目标、定期任务和审批的系统通知开关", key: "notifications.goal", aliases: []string{"目标通知", "审批通知", "定期任务通知"}},
+		{id: "tools-notify", title: "任务通知（目标 / 定期任务）", categoryID: wbCatTools, snippet: "控制目标和定期任务的系统通知开关", key: "notifications.goal", aliases: []string{"目标通知", "定期任务通知"}},
 	}
 
 	seenKeys := make(map[string]bool, len(curated))

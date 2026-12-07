@@ -198,7 +198,12 @@ func (p *Plugin) Setup(r *turn.Registry) (func(), error) {
 		if decl.Name == "memory_forget" && allReadOnly {
 			decl.Description = readOnlyForgetNote + decl.Description
 		}
-		t := turn.Tool{Decl: decl, Exec: lf.tool(decl.Name)}
+		t := turn.Tool{
+			Decl:     decl,
+			Parallel: decl.Name == "memory_search" || decl.Name == "recall_raw",
+			Timeout:  30 * time.Second,
+			Exec:     lf.tool(decl.Name),
+		}
 		if decl.Name == "remember" || decl.Name == "memory_forget" { // 忘掉和记住同一道门槛（memory.Forget 里再核一遍）
 			t.For = func(a audience.Audience) bool {
 				place := memory.PlaceOf(a.Channel, a.Conversation, a.Scene)

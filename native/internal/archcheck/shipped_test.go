@@ -15,7 +15,6 @@ import (
 //
 // toolOnly 是不许进这两个程序的包，新加的这类包登记在这里。改名、搬家时一起改：测试先确认它们都在，不然什么也没查。
 var toolOnly = []string{
-	"sumika-native/internal/bench",              // 表二执行器的评测，只给 cmd/bench-t2、cmd/bench-shell
 	"sumika-native/internal/channel/fake",       // 假适配器，给测试用
 	"sumika-native/internal/channel/contract",   // 适配器的契约测试框架
 	"sumika-native/internal/llm/llmtest",        // 测试用的假网关和录像回放

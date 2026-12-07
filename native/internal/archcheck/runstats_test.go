@@ -6,8 +6,8 @@ import "testing"
 // 以后资源、队列这些读数一律走注册表（runmetrics），页面只认注册表。先确认这些包都在、runstats 自己也在：
 // 改名或搬家了，测试不能什么也没查就过。
 var runstatsForbidden = []string{
-	"app", "turn", "channel", "memplugin", "linkplugin", "mcpplugin", "linkexpand", "mediafetch", "tools",
-	"approval", "advisor", "embed", "localmodels", "policy", "mcpclient", "modelcall", "ctlserver",
+	"app", "turn", "channel", "memplugin", "linkplugin", "linkexpand", "mediafetch", "tools",
+	"approval", "embed", "localmodels", "modelcall", "ctlserver",
 }
 
 func TestRunstatsDoesNotImportPluginImplementations(t *testing.T) {
@@ -61,7 +61,7 @@ func TestResourcePackagesStayLeaves(t *testing.T) {
 		}
 	}
 	// 反过来：起进程的地方确实登记了（改名或删掉登记，这条先红，不是进程表悄悄少一类）
-	for name, want := range map[string]string{"embed": "procreg", "mcpclient": "procreg", "policy": "procreg", "app": "runmetrics"} {
+	for name, want := range map[string]string{"embed": "procreg", "app": "runmetrics"} {
 		pkg := "sumika-native/internal/" + name
 		found := false
 		for _, d := range info[pkg].Imports {

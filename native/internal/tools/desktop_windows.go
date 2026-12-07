@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"runtime"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -133,6 +134,6 @@ func openDefault(target string) error {
 		return errors.New("没找到 rundll32，打不开默认程序")
 	}
 	cmd := exec.Command(r.Path, "url.dll,FileProtocolHandler", target)
-	hideWindow(cmd)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	return cmd.Run()
 }

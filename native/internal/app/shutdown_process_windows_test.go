@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
-	"sumika-native/internal/approval"
 	"sumika-native/internal/embed"
 )
 
@@ -79,12 +78,11 @@ func (e *shutdownEmbedding) Stop() {
 	})
 }
 
-// 只持有这个 App 自己的解析器和嵌入替身进程的句柄；两个都按进程号认，不按名字、不比快照：
-// 同包别的并行测试和共用解析器也在起 pwsh，"新出现的 pwsh"会认到别人身上。不按名字结束任何进程。
-func shutdownProcessHandles(t *testing.T, analyzerPID, embeddingPID uint32) map[string]windows.Handle {
+// 只持有这个 App 自己的嵌入替身进程的句柄；按进程号认，不按名字、不比快照。
+func shutdownProcessHandles(t *testing.T, embeddingPID uint32) map[string]windows.Handle {
 	t.Helper()
 	handles := map[string]windows.Handle{}
-	for kind, pid := range map[string]uint32{"解析器": analyzerPID, "嵌入": embeddingPID} {
+	for kind, pid := range map[string]uint32{"嵌入": embeddingPID} {
 		if pid == 0 {
 			t.Fatalf("没拿到%s的进程号", kind)
 		}
@@ -126,20 +124,11 @@ func TestShutdownReapsProcesses(t *testing.T) {
 				}
 			}
 			var handles map[string]windows.Handle
-			var gate *approval.Gate
 			opt := e.options()
-			opt.SharedAnalyzer = nil // 要查的就是这个 App 自己起的解析器进程，不能共用
-			opt.OnGate = func(g *approval.Gate) { gate = g }
 			opt.NewEmbed = func(cfg embed.LocalConfig, _ func(string, ...any)) LocalEmbedding {
 				local := &shutdownEmbedding{guardLocal: &guardLocal{cfg: cfg}, t: t}
 				local.onStart = func() {
-					// 审批门自己的解析器默认启动 3 秒后才预热：这里主动起好，再按它的进程号拿句柄
-					select {
-					case <-gate.Analyzer.Warmup():
-					case <-time.After(30 * time.Second):
-						t.Fatal("这个 App 自己的解析器 30 秒没预热好")
-					}
-					handles = shutdownProcessHandles(t, uint32(gate.Analyzer.PID()), uint32(local.cmd.Process.Pid))
+					handles = shutdownProcessHandles(t, uint32(local.cmd.Process.Pid))
 				}
 				return local
 			}
@@ -199,10 +188,10 @@ func TestShutdownReapsProcesses(t *testing.T) {
 					t.Errorf("%s 返回后仍活着：state=%d err=%v", kind, state, err)
 				}
 			}
-			if len(handles) != 2 {
-				t.Fatalf("没有观测到两个真实子进程：%v", handles)
+			if len(handles) != 1 {
+				t.Fatalf("没有观测到真实子进程：%v", handles)
 			}
-			t.Logf("%s：已检查解析器与嵌入共 %d 个真实子进程的退出状态", path, len(handles))
+			t.Logf("%s：已检查嵌入共 %d 个真实子进程的退出状态", path, len(handles))
 		})
 	}
 }

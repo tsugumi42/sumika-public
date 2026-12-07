@@ -1,10 +1,10 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,25 +68,29 @@ func TestWorkbenchComposerApproval(t *testing.T) {
 	for _, choice := range []string{"deny", "approve"} {
 		t.Run(choice, func(t *testing.T) {
 			allow := choice == "approve"
-			name := "wb-approved.txt"
-			args, _ := json.Marshal(map[string]string{"purpose": "写界面测试文件", "path": name, "content": "真实工具写的编造内容"})
-			h := wbUI(t, llmtest.Script{Replies: []llmtest.Reply{llmtest.Call("wb-write", "write", string(args)), llmtest.Text("审批处理完成")}}, nil)
-			target := filepath.Join(h.workdir, name)
-			h.wbSend(t, "写这个临时文件")
+			h := settingApprovalUI(t, "工作台确认卡测试修改", "审批处理完成")
+			h.tt.Frame()
+			cfgPath := filepath.Join(h.dataDir, "config", "sumika.yml")
+			h.wbSend(t, "把每条消息最多展开链接改成 7")
 			h.until(t, "审批卡", func() bool { return h.tt.HasText("允许一次") })
-			if _, err := os.Stat(target); !os.IsNotExist(err) {
-				t.Fatalf("点击前已执行：%v", err)
+			before, err := os.ReadFile(cfgPath)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if _, ok := h.tt.Find("更多选择"); !ok {
-				t.Fatal("工作目录里写文件的卡该有“这个对话”“记住”（后台给了这两档）")
+			if strings.Contains(string(before), `"maxLinks": 7`) || strings.Contains(string(before), `maxLinks: 7`) {
+				t.Fatalf("点击前已执行：%s", before)
 			}
 			h.click(t, map[bool]string{true: "允许一次", false: "拒绝"}[allow])
 			h.until(t, "审批后回复", func() bool {
 				return !h.a.localRun("console:char00").busy && h.tt.HasText("审批处理完成")
 			})
-			b, err := os.ReadFile(target)
-			if allow != (err == nil && string(b) == "真实工具写的编造内容") {
-				t.Fatalf("审批结果和文件对不上：allow=%v %q %v", allow, b, err)
+			after, err := os.ReadFile(cfgPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wrote := strings.Contains(string(after), `"maxLinks": 7`) || strings.Contains(string(after), `maxLinks: 7`)
+			if allow != wrote {
+				t.Fatalf("审批结果和配置对不上：allow=%v %s", allow, after)
 			}
 			time.Sleep(10 * time.Millisecond)
 			h.tt.Frame()

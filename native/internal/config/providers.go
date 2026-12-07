@@ -130,9 +130,6 @@ func (c Config) modelRefIssues() []string {
 	for i, m := range c.Defaults.FallbackModels {
 		check(fmt.Sprintf("defaults.fallbackModels[%d]", i), m)
 	}
-	check("agent.advisor.model", c.Agent.Advisor.Model)
-	check("agent.verify.model", c.Agent.Verify.Model)
-	check("subagents.model", c.Subagents.Model)
 	check("vision.model", c.Vision.Model)
 	return bad
 }

@@ -17,9 +17,6 @@ func render(stdout, stderr io.Writer, req ctlproto.Request, r ctlproto.Reply) {
 	stdout, stderr = cleanWriter{stdout}, cleanWriter{stderr}
 	if !r.OK {
 		fmt.Fprintf(stderr, "失败（%s）：%s\n", orUnknown(r.Code), r.Error)
-		if req.Cmd == ctlproto.CmdCheckpoint && len(req.Args) > 0 && req.Args[0] == "restore" && len(r.Data) > 0 {
-			renderCheckpoint(stderr, stderr, req, r)
-		}
 		if req.Cmd == ctlproto.CmdWhisper {
 			renderWhisperReply(stdout, r)
 		}
@@ -91,8 +88,6 @@ func render(stdout, stderr io.Writer, req ctlproto.Request, r ctlproto.Reply) {
 				fmt.Fprintf(stdout, "另有 %d 行是旧格式（没有级别），没有参与过滤\n", lg.Old)
 			}
 		}
-	case ctlproto.CmdCheckpoint:
-		renderCheckpoint(stdout, stderr, req, r)
 	case ctlproto.CmdChat:
 		var cr ctlproto.ChatResult
 		if decode(stderr, r, &cr) {
@@ -110,7 +105,7 @@ func render(stdout, stderr io.Writer, req ctlproto.Request, r ctlproto.Reply) {
 		if decode(stderr, r, &wr) {
 			renderWhisper(stdout, wr)
 		}
-	case ctlproto.CmdGoal, ctlproto.CmdLoop, ctlproto.CmdTrust:
+	case ctlproto.CmdGoal, ctlproto.CmdLoop:
 		var sr ctlproto.SlashResult
 		if decode(stderr, r, &sr) {
 			renderSlash(stdout, req, sr)
@@ -129,8 +124,6 @@ func render(stdout, stderr io.Writer, req ctlproto.Request, r ctlproto.Reply) {
 		renderBackup(stdout, stderr, req, r)
 	case ctlproto.CmdKernel:
 		renderKernel(stdout, stderr, req, r)
-	case ctlproto.CmdMCP:
-		renderMCP(stdout, stderr, req, r)
 	case ctlproto.CmdDB:
 		renderDB(stdout, stderr, r)
 	case ctlproto.CmdSecrets:

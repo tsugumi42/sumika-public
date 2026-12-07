@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"sumika-native/internal/ecosystem"
 	"sumika-native/internal/kernel"
 )
 
@@ -37,11 +36,7 @@ func TestWebSingleflightWaiterCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	scope := kernel.Scope{CharacterID: "fixture", Conversation: "fixture", ScopeID: "fixture", Platform: "local", Channel: "console", AccountID: "30001", Scene: "private", ActorKind: "owner", ActorID: "30002", AuthorityID: "fixture", AuthorityRevision: 1}
-	g, err := ecosystem.NewAuthority().Issue(scope, []string{"web:search"}, time.Now().Add(time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, err := NewAccess(g, kernel.Invocation{Scope: scope, RootID: "root", RunID: "run"})
+	a, err := NewAccess(kernel.Invocation{Scope: scope, RootID: "root", RunID: "run"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -60,8 +60,6 @@ type Env struct {
 	Faults func() []KernelFault
 	// StrayEnds 是没人认领的活动退出记录条数（不属于任何会话的故障，不挡受理）；nil = 没接，按没有算
 	StrayEnds func() int
-	// MCP 是现在被隔离、或断了没重连上的 MCP 服务（S11）；nil = 没接；没有 MCP 或一切正常返回空
-	MCP func(ctx context.Context) ([]MCPIsolation, error)
 	// Embed 是本机嵌入现在的状态（S13）；nil = 没接
 	Embed func() EmbedState
 	// StoreUnavailable 是打不开、已经停掉的平台库（S14）；nil = 没接，没有就是空

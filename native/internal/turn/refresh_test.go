@@ -49,9 +49,8 @@ func TestRefreshThinkingOnReuse(t *testing.T) {
 		t.Fatal(err)
 	}
 	now, _ := time.Parse(time.RFC3339, c.Now)
-	wd := t.TempDir()
-	cfg := Config{Root: factoryRoot(t), Data: p, Thinking: "low", RecentMessages: 30, Workdir: wd, Models: map[string]string{c.CharacterID: c.Characters[c.CharacterID].Model},
-		Now: func() time.Time { return now }, Gate: testGate(p.Root)}
+	cfg := Config{Root: factoryRoot(t), Data: p, Thinking: "low", RecentMessages: 30, Models: map[string]string{c.CharacterID: c.Characters[c.CharacterID].Model},
+		Now: func() time.Time { return now }}
 	hub := NewHub(context.Background(), cfg, anyConv{st}, client, models)
 	if o := <-hub.Send(c.CharacterID, "第一句"); o.Err != nil {
 		t.Fatal(o.Err)

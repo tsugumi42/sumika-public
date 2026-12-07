@@ -34,9 +34,7 @@ func TestMain(m *testing.M) {
 	// 数据目录由 Options 显式给；不让环境变量掩盖配置和数据目录分离的问题（newEnv 以前每条测试 t.Setenv 一次，那样不能并行）
 	os.Setenv("SUMIKA_DATA_DIR", "")
 	os.Setenv("SUMIKA_CONFIG", "")
-	code := m.Run()
-	sharedAnalyzer.Close() // 全包共用的常驻 pwsh（见 fastsync_test.go）：没用过也能关
-	os.Exit(code)
+	os.Exit(m.Run())
 }
 
 // goModelsCfg 是装配测试里 go-models 的 embed 键；空串的键不写进配置（测"没配"）

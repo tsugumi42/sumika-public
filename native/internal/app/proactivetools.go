@@ -32,7 +32,20 @@ func (p proactiveTools) Setup(r *turn.Registry) (func(), error) {
 		}
 	}
 	for _, name := range proactive.ToolNames {
-		t := turn.Tool{Decl: proactive.Decls[name], For: p.visible(name), Exec: p.exec(name)}
+		timeout := 5 * time.Second
+		switch name {
+		case proactive.ToolOwnerPresence, proactive.ToolHandBack:
+			timeout = 10 * time.Second
+		case proactive.ToolThreadSend:
+			timeout = 30 * time.Second
+		}
+		t := turn.Tool{
+			Decl:     proactive.Decls[name],
+			Parallel: name == proactive.ToolOwnerPresence,
+			Timeout:  timeout,
+			For:      p.visible(name),
+			Exec:     p.exec(name),
+		}
 		undo, err := r.OnTool(t)
 		if err != nil {
 			stop()

@@ -96,20 +96,6 @@ func (s *Server) slash(req ctlproto.Request) (ctlproto.Reply, func()) {
 	if req.Character != "" && !ctlproto.ValidCharacter(req.Character) {
 		return invalid("角色 id 不能带空白、冒号、斜杠")
 	}
-	if req.Cmd == ctlproto.CmdTrust { // 不带子命令也不带文字：针对该角色自检话题现在的工作目录
-		if len(req.Args) != 0 {
-			return invalid("trust 不带参数（可加 --character）")
-		}
-		if r, ok := s.demo(req.Cmd); ok {
-			return r, nil
-		}
-		b, ok := s.b.(SlashBackend)
-		if !ok {
-			return fail(ctlproto.CodeReadOnly, "项目说明信任的接口不可用"), nil
-		}
-		d, err := b.Slash(s.ctx, SlashRequest{Command: req.Cmd, Character: req.Character, Text: "/trust"})
-		return s.result(cleanSlash(d), err), nil
-	}
 	subs := ctlproto.GoalSubs
 	if req.Cmd == ctlproto.CmdLoop {
 		subs = ctlproto.LoopSubs

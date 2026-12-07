@@ -125,7 +125,6 @@ type app struct {
 	realTab        int               // 正式设置页选中的分类
 	sel            string            // 选中的会话 id（库里的 conversation，原样）
 	gen            uint64            // 代次：每次 open 自增；取页、订阅的结果带着它回来，对不上就丢
-	remoteUI       remoteApprovalUI  // 设置页“平台账号”里主人 QQ 私聊审批的开关（settings_remote_approval.go）
 	notifyUI       notifyToggleUI    // 设置页“通知”里按类的开关（settings_notify.go）
 	reg            registryBinder    // 共享设置注册表绑定器：统一维护 SettingsVersion 与各注册表控件状态（workbench_registry.go）
 	embedUI        embedModelUI      // 设置页“记忆和学习”缺嵌入模型时的入口（settings_embed.go）
@@ -177,7 +176,6 @@ type app struct {
 	localStatus   map[string]api.LocalStatus // 会话 → 目标、定期任务、自动轮的状态（localstatus.go）
 	goalOpen      map[string]bool            // 会话 → 输入框上方的目标行是否展开（新界面，workbench_goal.go）
 	loopsUI       wbLoopsState               // 设置 → 定期任务页的界面状态（workbench_loops.go）
-	rulesUI       approvalRulesUI            // 设置 → 工具与审批的放行规则（workbench_rules.go）
 	webUI         webOrderUI                 // 设置 → 工具与审批的联网顺序（workbench_web.go）
 	remindUI      wbRemindState              // 设置 → 提醒页的界面状态（workbench_reminders.go）
 
