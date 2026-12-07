@@ -39,6 +39,54 @@ type testCase struct {
 	} `json:"interject"`
 }
 
+const defaultHarnessCaseJSON = `{
+  "now": "2026-10-25T00:05:00+08:00",
+  "characterId": "suzu",
+  "files": {
+    "characters/suzu/card/character.yml": "name: 铃\nownerName: 主人\n",
+    "characters/suzu/card/character.md": "<!-- 测试用的卡，名字是编的 -->\n## 身份\n铃，住在主人电脑里的女仆。\n\n## 行为\n干活利落，话说到点上。\n\n## 表达\n短句，像发消息。\n\n## 私下\n喜欢被夸。\n",
+    "config/prompts/scene-home.md": "现在的场合：本地主窗口里的私聊（测试场景：不写工作目录，工作目录每次跑都不一样）。"
+  },
+  "characters": {"suzu": {"model": "test/think"}},
+  "models": [{
+    "id": "test/think",
+    "context_length": 1048000,
+    "max_output_tokens": 32000,
+    "reasoning": true,
+    "supported_reasoning_levels": [{"effort": "low"}, {"effort": "medium"}, {"effort": "high"}]
+  }],
+  "text": "再看看",
+  "reply": {
+    "reasoning": ["主人叫我，", "回一句。"],
+    "content": ["在呢在呢，", "怎么啦～】【"],
+    "usage": {"prompt_tokens": 1200, "completion_tokens": 30, "prompt_tokens_details": {"cached_tokens": 1024}, "completion_tokens_details": {"reasoning_tokens": 12}},
+    "headers": {"x-magpie-provider": "fake-provider", "x-magpie-model": "fake/think-1"}
+  },
+  "replies": [
+    {
+      "reasoning": ["主人叫我，", "答应一声。"],
+      "content": ["在呢。"],
+      "usage": {"prompt_tokens": 1500, "completion_tokens": 20, "prompt_tokens_details": {"cached_tokens": 1024}, "completion_tokens_details": {"reasoning_tokens": 0}},
+      "headers": {"x-magpie-provider": "fake-provider", "x-magpie-model": "fake/think-1"}
+    },
+    {
+      "reasoning": [],
+      "content": ["好呀。"],
+      "usage": {"prompt_tokens": 1600, "completion_tokens": 20, "prompt_tokens_details": {"cached_tokens": 1024}, "completion_tokens_details": {"reasoning_tokens": 0}},
+      "headers": {"x-magpie-provider": "fake-provider", "x-magpie-model": "fake/think-1"}
+    }
+  ]
+}`
+
+func defaultTestCase(t *testing.T) testCase {
+	t.Helper()
+	var c testCase
+	if err := json.Unmarshal([]byte(defaultHarnessCaseJSON), &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 var (
 	factoryOnce sync.Once
 	factoryDir  string

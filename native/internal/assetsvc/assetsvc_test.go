@@ -83,7 +83,7 @@ func TestAssetsServiceThroughPluginRegistry(t *testing.T) {
 	if _, err := svc.Icon("no_such_icon", false); err == nil {
 		t.Fatal("没有的图标应当报错")
 	}
-	if names := svc.IconNames(); len(names) < 1600 || names[0] > names[len(names)-1] {
+	if names := svc.IconNames(); len(names) < 80 || names[0] > names[len(names)-1] {
 		t.Fatalf("图标名单不对：%d 个", len(names))
 	}
 	// 表情

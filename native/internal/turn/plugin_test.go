@@ -82,14 +82,7 @@ func newHarness(t *testing.T, fail bool, mutate func(*Config)) *harness {
 func newHarnessOpts(t *testing.T, o harnessOpts) *harness {
 	t.Helper()
 	fail, mutate := o.fail, o.mutate
-	h := &harness{t: t}
-	b, err := os.ReadFile(filepath.Join("testdata", "cases", "live-second.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(b, &h.c); err != nil {
-		t.Fatal(err)
-	}
+	h := &harness{t: t, c: defaultTestCase(t)}
 	if o.model != "" {
 		m := h.c.Characters[h.c.CharacterID]
 		m.Model = o.model
@@ -109,6 +102,7 @@ func newHarnessOpts(t *testing.T, o harnessOpts) *harness {
 		json.Unmarshal([]byte(fmt.Sprintf(`{"interject":[{"on":"delta","request":%d,"n":1,"do":"hold"}]}`, o.hold)), &h.c)
 	}
 	var p paths.Paths
+	var err error
 	if o.data != nil {
 		p = *o.data
 	} else {

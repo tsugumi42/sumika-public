@@ -9,11 +9,11 @@ import (
 	"testing"
 )
 
-// 架构测试（ADR-224）：发出去的两个程序——桌面程序（模块根）和 Go 后台（cmd/sumika-go）——不链接一次性的、
+// 架构测试（ADR-224）：发出去的程序——桌面程序（模块根）和命令行控制端（cmd/sumika-ctl）——不链接一次性的、
 // 只给测试和命令行工具用的包。一次性的东西改了不该牵动常驻程序；常驻代码要用它们里的某一块，先把那一块搬进常驻的包
 // 放在 internal/archcheck：合并前只测改了的包（ADR-225），挑包脚本只要挑上了 Go 包就带上这个包（只调 go list，几秒）。
 //
-// toolOnly 是不许进这两个程序的包，新加的这类包登记在这里。改名、搬家时一起改：测试先确认它们都在，不然什么也没查。
+// toolOnly 是不许进常驻程序的包，新加的这类包登记在这里。改名、搬家时一起改：测试先确认它们都在，不然什么也没查。
 var toolOnly = []string{
 	"sumika-native/internal/channel/fake",       // 假适配器，给测试用
 	"sumika-native/internal/channel/contract",   // 适配器的契约测试框架
@@ -21,13 +21,12 @@ var toolOnly = []string{
 	"sumika-native/internal/embed/embedtest",    // 测试程序扮演的假 sumika-models.exe，给 embed 和 app 的测试
 	"sumika-native/internal/turn/turntest",      // 内核测试的夹具
 	"sumika-native/internal/testutil/junction",  // 测试在进程内建目录联接，不给常驻代码用
-	"sumika-native/internal/testutil/volpath",   // 测试把路径写成 \\?\Volume{GUID}\… 的卷标识写法，不给常驻代码用
 	"sumika-native/internal/testutil/leftover",  // 起整个后台的测试的临时数据目录：删不掉时留现场，不给常驻代码用
 	"sumika-native/internal/localmodels",        // 本机嵌入、重排的纯 Go 实现（分词器、ORT 封装、引擎……），只给 cmd/sumika-models；ORT 是原生代码，不链进常驻程序
 	"sumika-native/third_party/goSentencePiece", // 拷进来自己改的 tggo 分词器 fork，只给 internal/localmodels/tokenizer
 }
 
-var shipped = []string{".", "./cmd/sumika-go", "./cmd/sumika-ctl"}
+var shipped = []string{".", "./cmd/sumika-ctl"}
 
 // moduleRoot 是模块根目录（go.mod 所在）：go list ./... 和两个程序的相对路径都从这里算
 func moduleRoot(t *testing.T) string {

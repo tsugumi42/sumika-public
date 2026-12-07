@@ -20,9 +20,9 @@ const ARCH = `${MODULE}/internal/archcheck`
 // sumika.example.yml 原来也在：每加一个配置键都要同步改它，每次都整套 179 个包十来分钟（2026-11-13 主人嫌慢），改成下面 EXAMPLE_READERS 只测读它的包
 export const FULL = [/^native\/go\.(mod|sum)$/, /^prompts\//, /^characters\//, /^scripts\/(pre-push|go-affected|go-verify|server-verify|merge-queue|go-shard|nightly)\.ts$/, /^scripts\/(go-shard\.cmd|run-low\.ps1)$/]
 
-// 示例配置由哪些 Go 包的测试读（'' 是根包）：config、desktopread 读内容，app、根包、cmd/sumika-go 认它在不在来找项目根。
+// 示例配置由哪些 Go 包的测试读（'' 是根包）：config、desktopread 读内容，app、根包认它在不在来找项目根。
 // 2026-11-13 grep 全部 _test.go 得出；go-affected.test.ts 的守卫测试每次重扫，有包的测试提到它却不在这里就红，免得新读者漏测
-export const EXAMPLE_READERS = ['internal/config', 'internal/desktopread', 'internal/app', '', 'cmd/sumika-go']
+export const EXAMPLE_READERS = ['internal/config', 'internal/desktopread', 'internal/app', '']
 export const EXAMPLE = 'sumika.example.yml'
 
 // native/ 以外、由某几个包的测试按路径读的单个文件 → 读它的包（连带读到，不往外带导入方）：
