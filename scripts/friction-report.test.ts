@@ -1,8 +1,11 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { aggregate, copyTrace, localDate, parseSince, pitsOf, render, run, scanSessions, scanTrace, scratchBase, scrub, shape, similar, type Hit } from './friction-report'
+
+// --parallel=8 多文件并发写 SQLite 与扫盘时整份报告用例偶尔超过默认 5 秒，放宽防超时上限（不放宽任何断言）
+setDefaultTimeout(30_000)
 
 // 所有名字、号码、路径都是编的。
 const NOW = Date.now()

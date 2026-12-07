@@ -2,11 +2,14 @@
 // 生产路径不被改道，仍读“真实位置”的名单。真实位置在这里是一个编造的临时仓库：它带一份和真程序一模一样的源码和程序（摘要对得上，不会重编），
 // 名单里只有一个编造号码；SUMIKA_SCAN_DATA 指向一个没有名单的空目录，被改道的话扫描会读到空名单、退出 2 或放行，而不是拦下。
 import { Database } from 'bun:sqlite'
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { devEnv, devExe } from './lib/sumika-dev.ts'
+
+// --parallel=8 下同时起 sh、git、sumika-dev 偶尔超过默认 5 秒，放宽防超时上限（不放宽任何断言）
+setDefaultTimeout(30_000)
 
 const repoRoot = join(import.meta.dir, '..')
 const dirs: string[] = []

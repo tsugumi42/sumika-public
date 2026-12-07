@@ -7,13 +7,14 @@
 import { Database } from 'bun:sqlite'
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { devEnv, devExe } from './lib/sumika-dev.ts'
 import { pushMode } from './pre-push.ts'
 
-// 每个用例要起两三个子进程（bun、sumika-dev、git），这台机器上起进程偏慢，默认的 5 秒不够；不是放宽检查，检查的退出码和输出照常断言
-setDefaultTimeout(60_000)
+// 每个用例要起两三个子进程（bun、sumika-dev、git），在 --parallel=8 下限流并发排队执行，放宽单测防超时上限；不是放宽检查，检查的退出码和输出照常断言
+setDefaultTimeout(180_000)
 
 const repoRoot = join(import.meta.dir, '..')
 const script = join(import.meta.dir, 'pre-push.ts')
@@ -51,6 +52,13 @@ const gitIn = (cwd: string, ...a: string[]) => {
   if (p.exitCode !== 0) throw new Error(`git ${a.join(' ')} 失败：${p.stderr.toString()}`)
   return p.stdout.toString().trim()
 }
+// 并发用例里用异步子进程与异步拷贝，避免阻塞 Bun 事件循环导致其它 test.concurrent 超时
+const gitInAsync = async (cwd: string, ...a: string[]) => {
+  const p = Bun.spawn(['git', '-c', 'user.name=t', '-c', 'user.email=t@users.noreply.github.com', ...a], { cwd, env: cleanEnv(), stdout: 'pipe', stderr: 'pipe' })
+  const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
+  if (code !== 0) throw new Error(`git ${a.join(' ')} 失败：${stderr}`)
+  return stdout.trim()
+}
 const git = (...a: string[]) => gitIn(fake, ...a)
 const commitOnIn = (cwd: string, branch: string, from: string, file: string, text: string | Uint8Array) => {
   gitIn(cwd, 'checkout', '-q', '-B', branch, from)
@@ -60,17 +68,47 @@ const commitOnIn = (cwd: string, branch: string, from: string, file: string, tex
   gitIn(cwd, 'commit', '-q', '-m', `改 ${file}`)
   return gitIn(cwd, 'rev-parse', 'HEAD')
 }
+const commitOnInAsync = async (cwd: string, branch: string, from: string, file: string, text: string | Uint8Array) => {
+  await gitInAsync(cwd, 'checkout', '-q', '-B', branch, from)
+  mkdirSync(join(cwd, 'desktop'), { recursive: true })
+  writeFileSync(join(cwd, 'desktop', file), text)
+  await gitInAsync(cwd, 'add', `desktop/${file}`)
+  await gitInAsync(cwd, 'commit', '-q', '-m', `改 ${file}`)
+  return gitInAsync(cwd, 'rev-parse', 'HEAD')
+}
 const commitOn = (branch: string, from: string, file: string, text: string | Uint8Array) => commitOnIn(fake, branch, from, file, text)
-const cloneFake = () => {
+// 限制文件内同时在跑的子进程/克隆数，避免 test.concurrent 叠加 --parallel=8 瞬间拉起几十个进程拖慢并饿死其它并发测试文件
+const MAX_PUSH_CONCURRENCY = 4
+let activePushes = 0
+const pushWaiters: Array<() => void> = []
+const withSlot = async <T>(fn: () => Promise<T>): Promise<T> => {
+  if (activePushes < MAX_PUSH_CONCURRENCY) activePushes++
+  else await new Promise<void>((r) => pushWaiters.push(r))
+  try {
+    return await fn()
+  } finally {
+    const next = pushWaiters.shift()
+    if (next) next()
+    else activePushes--
+  }
+}
+
+const cloneFake = () => withSlot(async () => {
   const d = mkdtempSync(join(tmpdir(), 'pre-push-clone-'))
   dirs.push(d)
-  cpSync(fake, d, { recursive: true })
+  await cp(fake, d, { recursive: true })
   return d
-}
+})
 const bare = (name: string) => {
   const d = mkdtempSync(join(tmpdir(), `pre-push-${name}-`))
   dirs.push(d)
   gitIn(d, 'init', '-q', '--bare', '-b', 'main')
+  return d
+}
+const bareAsync = async (name: string) => {
+  const d = mkdtempSync(join(tmpdir(), `pre-push-${name}-`))
+  dirs.push(d)
+  await gitInAsync(d, 'init', '-q', '--bare', '-b', 'main')
   return d
 }
 
@@ -111,7 +149,7 @@ beforeAll(() => {
 }, 300_000)
 
 // name、url 是钩子的第一、第二个参数（远端名、推送地址）；undefined 就是不给
-const pushIn = async (cwd: string, name: string | undefined, url: string | string[] | undefined, ...lines: string[]) => {
+const pushIn = (cwd: string, name: string | undefined, url: string | string[] | undefined, ...lines: string[]) => withSlot(async () => {
   const args = [...(name ? [name] : []), ...(name && url ? [url].flat() : [])]
   const p = Bun.spawn([process.execPath, script, ...args], { cwd, env: cleanEnv(), stdin: Buffer.from(lines.join('\n') + (lines.length ? '\n' : '')), stdout: 'pipe', stderr: 'pipe' })
   const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
@@ -119,7 +157,7 @@ const pushIn = async (cwd: string, name: string | undefined, url: string | strin
   expect(out).not.toContain(FAKE_NUMBER) // 扫描只打码，原文不出现
   for (const u of [url].flat()) if (u && u.length > 8) expect(out).not.toContain(u) // 推送地址可能带账号或令牌，不打印
   return { code: code ?? -1, out }
-}
+})
 const pushTo = (name: string | undefined, url: string | string[] | undefined, ...lines: string[]) => pushIn(fake, name, url, ...lines)
 const push = (...lines: string[]) => pushTo('origin', okRemote, ...lines)
 const L = (localRef: string, local: string, remoteRef: string, remote: string) => `${localRef} ${local} ${remoteRef} ${remote}`
@@ -238,10 +276,13 @@ test.concurrent('feat:main（本地是别的分支、远端 ref 是 main）：�
 })
 
 test.concurrent('远端 ref 前缀像 main（mainline、main2）：不当成 main，只扫隐私；号码照拦', async () => {
-  const results = await Promise.all(['refs/heads/mainline', 'refs/heads/main2'].map(async (ref) => ({
-    r: await push(L('refs/heads/main', sha.main!, ref, sha.base!)),
-    bad: await push(L('refs/heads/bad', sha.bad!, ref, sha.base!)),
-  })))
+  const results = await Promise.all(['refs/heads/mainline', 'refs/heads/main2'].map(async (ref) => {
+    const [r, bad] = await Promise.all([
+      push(L('refs/heads/main', sha.main!, ref, sha.base!)),
+      push(L('refs/heads/bad', sha.bad!, ref, sha.base!)),
+    ])
+    return { r, bad }
+  }))
   for (const { r, bad } of results) {
     expect(r.code).toBe(0)
     expect(r.out).toContain(PRIVACY_MARK)
@@ -275,19 +316,19 @@ test.concurrent('标准输入为空：退出码 0，什么都不做', async () =
 
 // ---- “远端已有什么”以真实的远端为准（git ls-remote），不看本地可能过期的 refs/remotes/<远端>/main ----
 // 旧历史：old1 干净、old2 加了编造号码、old3 又把它删掉；topic 在 old3 上再加一个干净提交
-const oldHistoryIn = (cwd: string) => {
-  const o1 = commitOnIn(cwd, 'old', sha.base!, 'old1.txt', '干净\n')
-  commitOnIn(cwd, 'old', o1, 'old2.txt', `号 ${FAKE_NUMBER}\n`)
-  gitIn(cwd, 'rm', '-q', 'desktop/old2.txt')
-  gitIn(cwd, 'commit', '-q', '-m', '删掉')
-  const o3 = gitIn(cwd, 'rev-parse', 'HEAD')
-  return { o3, topic: commitOnIn(cwd, 'topic', o3, 't1.txt', '干净\n') }
+const oldHistoryIn = async (cwd: string) => {
+  const o1 = await commitOnInAsync(cwd, 'old', sha.base!, 'old1.txt', '干净\n')
+  await commitOnInAsync(cwd, 'old', o1, 'old2.txt', `号 ${FAKE_NUMBER}\n`)
+  await gitInAsync(cwd, 'rm', '-q', 'desktop/old2.txt')
+  await gitInAsync(cwd, 'commit', '-q', '-m', '删掉')
+  const o3 = await gitInAsync(cwd, 'rev-parse', 'HEAD')
+  return { o3, topic: await commitOnInAsync(cwd, 'topic', o3, 't1.txt', '干净\n') }
 }
 
 test.concurrent('换了远端没 fetch：本地 origin/main 指向旧仓库最新提交，推带完整旧历史的新分支到空的新远端，旧历史里加过又删掉的号码必须拦下', async () => {
-  const cwd = cloneFake()
-  const { o3, topic } = oldHistoryIn(cwd)
-  gitIn(cwd, 'update-ref', 'refs/remotes/origin/main', o3) // 过期的跟踪分支：新远端根本没有 o3
+  const cwd = await cloneFake()
+  const { o3, topic } = await oldHistoryIn(cwd)
+  await gitInAsync(cwd, 'update-ref', 'refs/remotes/origin/main', o3) // 过期的跟踪分支：新远端根本没有 o3
   const r = await pushIn(cwd, 'origin', emptyRemote, L('refs/heads/topic', topic, 'refs/heads/topic', ZEROS))
   expect(r.code).toBe(1)
   expect(r.out).toContain('拦 号码')
@@ -296,17 +337,18 @@ test.concurrent('换了远端没 fetch：本地 origin/main 指向旧仓库最�
 })
 
 test.concurrent('提交说明里的号码（文件是干净的）也拦：新分支比远端多出来的提交都扫提交说明', async () => {
-  const cwd = cloneFake()
-  gitIn(cwd, 'checkout', '-q', '-B', 'msg', sha.base!)
-  gitIn(cwd, 'commit', '-q', '--allow-empty', '-m', `号 ${FAKE_NUMBER}`)
-  const r = await pushIn(cwd, 'origin', okRemote, L('refs/heads/msg', gitIn(cwd, 'rev-parse', 'HEAD'), 'refs/heads/msg', ZEROS))
+  const cwd = await cloneFake()
+  await gitInAsync(cwd, 'checkout', '-q', '-B', 'msg', sha.base!)
+  await gitInAsync(cwd, 'commit', '-q', '--allow-empty', '-m', `号 ${FAKE_NUMBER}`)
+  const head = await gitInAsync(cwd, 'rev-parse', 'HEAD')
+  const r = await pushIn(cwd, 'origin', okRemote, L('refs/heads/msg', head, 'refs/heads/msg', ZEROS))
   expect(r.code).toBe(1)
   expect(r.out).toContain('提交说明')
 })
 
 test.concurrent('问不到远端有什么（地址不存在、没给地址和名）：失败关闭，扫全部可达历史；旧历史里的号码拦下', async () => {
-  const cwd = cloneFake()
-  const { topic } = oldHistoryIn(cwd)
+  const cwd = await cloneFake()
+  const { topic } = await oldHistoryIn(cwd)
   const cases = [['origin', goneRemote], [undefined, undefined]] as const
   const results = await Promise.all(cases.map(async ([name, url]) => {
     const [old, bad, ok] = await Promise.all([
@@ -358,8 +400,8 @@ test.concurrent('main 那条路同样：新远端上还没有 main，带号码�
 })
 
 test.concurrent('含 NUL 的文本文件里的号码也拦（git 默认当二进制不给内容）', async () => {
-  const cwd = cloneFake()
-  const nul = commitOnIn(cwd, 'with-nul', sha.base!, 'n.txt', new Uint8Array([...new TextEncoder().encode(`号 ${FAKE_NUMBER}`), 0, 10]))
+  const cwd = await cloneFake()
+  const nul = await commitOnInAsync(cwd, 'with-nul', sha.base!, 'n.txt', new Uint8Array([...new TextEncoder().encode(`号 ${FAKE_NUMBER}`), 0, 10]))
   const r = await pushIn(cwd, 'origin', okRemote, L('refs/heads/with-nul', nul, 'refs/heads/with-nul', ZEROS))
   expect(r.code).toBe(1)
   expect(r.out).toContain('拦 号码')
@@ -376,8 +418,7 @@ test.concurrent('输入行格式不对（缺段、提交号不是十六进制）
 })
 
 test.concurrent('本地提交指向 tree、blob（git push origin <blob>:refs/tags/x）：剥不出提交，红', async () => {
-  const blob = git('rev-parse', `${sha.base!}:.gitignore`)
-  const tree = git('rev-parse', `${sha.base!}^{tree}`)
+  const [blob, tree] = await Promise.all([gitInAsync(fake, 'rev-parse', `${sha.base!}:.gitignore`), gitInAsync(fake, 'rev-parse', `${sha.base!}^{tree}`)])
   const [rb, rt, missing] = await Promise.all([
     push(L(blob, blob, 'refs/tags/x', ZEROS)),
     push(L(tree, tree, 'refs/tags/x', ZEROS)),
@@ -392,16 +433,16 @@ test.concurrent('本地提交指向 tree、blob（git push origin <blob>:refs/ta
 
 // ---- 远端已有的提交太多：当取不到，失败关闭 ----
 test.concurrent('远端分支标签在本地也有的提交超过 150 个：当取不到，扫全部历史，旧历史里的号码拦下', async () => {
-  const cwd = cloneFake()
+  const cwd = await cloneFake()
   // 160 个互不相干的提交，一次用 fast-import 建好
   let stream = ''
   for (let i = 0; i < 160; i++) stream += `commit refs/heads/many/${i}\ncommitter t <t@users.noreply.github.com> ${1700000000 + i} +0000\ndata 2\nm\nM 100644 inline f.txt\ndata 2\nx\n\n`
-  const f = Bun.spawnSync(['git', 'fast-import', '--quiet'], { cwd, env: cleanEnv(), stdin: Buffer.from(stream), stdout: 'pipe', stderr: 'pipe' })
-  expect(f.exitCode).toBe(0)
-  const { topic } = oldHistoryIn(cwd)
-  const many = bare('many')
+  const fp = Bun.spawn(['git', 'fast-import', '--quiet'], { cwd, env: cleanEnv(), stdin: Buffer.from(stream), stdout: 'pipe', stderr: 'pipe' })
+  expect(await fp.exited).toBe(0)
+  const { topic } = await oldHistoryIn(cwd)
+  const many = await bareAsync('many')
   // 远端已经有旧历史（old 分支）：真按远端已有的提交算范围就只剩 topic 上那一个干净提交；超过上限当取不到，才扫全部历史、拦下旧历史里的号码
-  gitIn(cwd, 'push', '-q', many, 'refs/heads/many/*:refs/heads/many/*', 'refs/heads/old:refs/heads/old')
+  await gitInAsync(cwd, 'push', '-q', many, 'refs/heads/many/*:refs/heads/many/*', 'refs/heads/old:refs/heads/old')
   const r = await pushIn(cwd, 'origin', many, L('refs/heads/topic', topic, 'refs/heads/topic', ZEROS))
   expect(r.code).toBe(1)
   expect(r.out).toContain(NO_REMOTE_MARK)
@@ -434,9 +475,9 @@ test.concurrent('分支名、tag 名里的号码也拦（本地 ref、远端 ref
 })
 
 test.concurrent('带标注的 tag：标签对象的说明里有号码也拦', async () => {
-  const cwd = cloneFake()
-  gitIn(cwd, 'tag', '-a', '-f', 'tg', '-m', `号 ${FAKE_NUMBER}`, sha.feat!)
-  const obj = gitIn(cwd, 'rev-parse', 'tg')
+  const cwd = await cloneFake()
+  await gitInAsync(cwd, 'tag', '-a', '-f', 'tg', '-m', `号 ${FAKE_NUMBER}`, sha.feat!)
+  const obj = await gitInAsync(cwd, 'rev-parse', 'tg')
   expect(obj).not.toBe(sha.feat!)
   const r = await pushIn(cwd, 'origin', okRemote, L('refs/tags/tg', obj, 'refs/tags/tg', ZEROS))
   expect(r.code).toBe(1)
@@ -445,16 +486,16 @@ test.concurrent('带标注的 tag：标签对象的说明里有号码也拦', as
 
 // ---- 敌对配置：用户配置不能让扫到的内容变样 ----
 test.concurrent('diff.noprefix、textconv、log.showRoot=false、refs/replace 都改不了扫到的内容：带号码的新分支照拦', async () => {
-  const cwd = cloneFake()
-  gitIn(cwd, 'config', 'diff.noprefix', 'true')
-  gitIn(cwd, 'config', 'diff.mnemonicPrefix', 'true')
-  gitIn(cwd, 'config', 'log.showRoot', 'false')
-  gitIn(cwd, 'config', 'diff.evil.textconv', 'git hash-object')
+  const cwd = await cloneFake()
+  await gitInAsync(cwd, 'config', 'diff.noprefix', 'true')
+  await gitInAsync(cwd, 'config', 'diff.mnemonicPrefix', 'true')
+  await gitInAsync(cwd, 'config', 'log.showRoot', 'false')
+  await gitInAsync(cwd, 'config', 'diff.evil.textconv', 'git hash-object')
   writeFileSync(join(cwd, '.git/info/attributes'), '*.txt diff=evil\n')
   // 带号码的分支 bad 被替换成干净的 feat：不关 refs/replace 的话，扫到的是 feat 的内容
-  gitIn(cwd, 'replace', sha.bad!, sha.feat!)
+  await gitInAsync(cwd, 'replace', sha.bad!, sha.feat!)
   // 空文件名（没有 +++ 行）：noprefix 下没有 a/ b/ 前缀
-  const e = commitOnIn(cwd, 'emptyname', sha.base!, `qq_${FAKE_NUMBER}.md`, '')
+  const e = await commitOnInAsync(cwd, 'emptyname', sha.base!, `qq_${FAKE_NUMBER}.md`, '')
   const [r, r2] = await Promise.all([
     pushIn(cwd, 'origin', okRemote, L('refs/heads/bad', sha.bad!, 'refs/heads/bad', ZEROS)),
     pushIn(cwd, 'origin', okRemote, L('refs/heads/emptyname', e, 'refs/heads/emptyname', ZEROS)),

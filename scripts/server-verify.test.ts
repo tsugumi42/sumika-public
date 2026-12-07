@@ -291,7 +291,7 @@ test('cleanTree：工作区就是这棵树才给；改了已跟踪文件、测�
     wf(jn(dir, 'a.md'), '二\n')
     expect(cleanTree(dir, 'HEAD', env)).toBeUndefined()   // 已跟踪文件改了
   } finally { rmd(dir, { recursive: true, force: true }) }
-}, 30_000) // 连着起七八次 git，机器忙时超过默认 5 秒（2026-11-12 合并队列里红过）
+}, SPAWN_TIMEOUT) // 连着起七八次 git，机器忙与 --parallel=8 并发时易超 30 秒（2026-11-12 合并队列里红过）
 
 test('换了一套 bun：以前的记录不认', () => {
   const dir = mkd(jn(td(), 'steps-'))
@@ -322,7 +322,7 @@ test('stepScope：只改了这一步不读的目录，算出来一样；改了�
     expect(stepScope(dir, t3, 'server bun test', env)).not.toBe(stepScope(dir, t2, 'server bun test', env))
     expect(stepScope(dir, 'T1', 'server bun test', env)).toBe('T1')   // 假树号照原样
   } finally { rmd(dir, { recursive: true, force: true }) }
-}, 30_000)
+}, SPAWN_TIMEOUT)
 
 test('stepScope：跑这一步的脚本改了，旧记录不再认', () => {
   const dir = mkd(jn(td(), 'steps-scope-runner-'))
@@ -337,7 +337,7 @@ test('stepScope：跑这一步的脚本改了，旧记录不再认', () => {
     const t2 = cleanTree(dir, 'HEAD', env)!
     expect(stepScope(dir, t2, 'server bun test', env)).not.toBe(stepScope(dir, t1, 'server bun test', env))
   } finally { rmd(dir, { recursive: true, force: true }) }
-}, 30_000)
+}, SPAWN_TIMEOUT)
 
 test('bunParallel：默认核数减 4、最多 8、至少 1；SUMIKA_BUN_PARALLEL 能改', () => {
   expect(bunParallel({}, 12)).toBe(8)
