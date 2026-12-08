@@ -2,8 +2,9 @@ import {
   createWorkbenchShell,
   createDrawerSection,
   createInspector,
-  createTabs,
+  createSegmentedControl,
   createSelect,
+  createVisualCardGrid,
   createIcon,
   showToast,
   applyTheme,
@@ -11,11 +12,34 @@ import {
 } from "./hud-kit/hud-kit.js";
 import { h, el, patchText } from "./hud-kit/hud-core.js";
 import { createConsolePanel } from "./hud-kit/hud-data.js";
+import {
+  createPopover,
+  createEmptyState,
+  createAlertBanner,
+} from "./hud-kit/hud-controls.js";
+import { openMediaViewer } from "./hud-kit/hud-media.js";
 
 const PREF_THEME = "sumika.pwa.theme";
 const PREF_DENSITY = "sumika.pwa.density";
+const PREF_VIEW = "sumika.pwa.view";
+
+const THEME_OPTIONS = [
+  { value: "cyan", label: "深空青" },
+  { value: "slate", label: "冷石板" },
+  { value: "gold", label: "琥珀金" },
+  { value: "emerald", label: "翠绿" },
+  { value: "sakura", label: "樱粉" },
+  { value: "light", label: "浅色" },
+];
 
 let deferredInstallPrompt = null;
+let currentTheme = localStorage.getItem(PREF_THEME) || "cyan";
+let currentDensity = localStorage.getItem(PREF_DENSITY) || "default";
+let activeView = localStorage.getItem(PREF_VIEW) || "overview";
+if (!["overview", "history", "links", "gates"].includes(activeView)) {
+  activeView = "overview";
+}
+
 let lastStatus = null;
 let lastLinks = null;
 let lastPlatforms = [];
@@ -25,12 +49,19 @@ let historySelectedConv = "__recent_images__";
 let historyImagesOnly = false;
 let historyNextCursor = "";
 let historyMessages = [];
+let recentImages = [];
+let authCollapsedSynced = false;
 let eventSource = null;
 
 // ---------------- Service Worker & PWA Install ----------------
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+});
 
 // ---------------- API Helpers ----------------
 async function apiGet(path) {
@@ -81,24 +112,40 @@ function maskConversation(conv) {
   return `群 ${id.slice(0, 2)}***${id.slice(-2)}`;
 }
 
-// ---------------- Mount Workbench Shell ----------------
-const savedTheme = localStorage.getItem(PREF_THEME) || "cyan";
-const savedDensity = localStorage.getItem(PREF_DENSITY) || "default";
-applyTheme(savedTheme);
-applyDensity(savedDensity);
+function fmtTimestamp(ms) {
+  if (!ms) return "--";
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function copyText(text, okMsg) {
+  if (!text) return;
+  navigator.clipboard?.writeText(text).then(
+    () => showToast(okMsg || "已复制到剪贴板", { tone: "ok" }),
+    () => showToast(text, { duration: 4000 })
+  );
+}
+
+// ---------------- Mount Focused Workbench Shell ----------------
+applyTheme(currentTheme);
+applyDensity(currentDensity);
 
 const wb = createWorkbenchShell({
   parent: document.getElementById("app"),
-  theme: savedTheme,
-  leftTitle: "协议与进程",
-  rightTitle: "运行与开关",
-  bottomTitle: "合并实时日志",
-  leftWidth: 312,
-  rightWidth: 296,
-  bottomHeight: 248,
+  layout: "focused",
+  theme: currentTheme,
+  showTop: true,
+  showStatus: true,
+  showLeft: false,
+  showRight: false,
+  showBottom: true,
+  bottomCollapsed: true,
+  bottomTitle: "实时日志",
+  bottomHeight: 236,
 });
 
-// ---------------- Top Bar ----------------
+// ---------------- Single Unified Top Bar ----------------
 const brandEl = h(
   "div",
   { class: "sk-brand" },
@@ -108,19 +155,32 @@ const brandEl = h(
 const phaseBadge = el("span", "hud-badge sm", "连接中");
 wb.topLeft.append(brandEl, phaseBadge);
 
-const oneClickBtn = h(
+const navControl = createSegmentedControl({
+  ariaLabel: "主功能导航",
+  value: activeView,
+  items: [
+    { id: "overview", label: "总览", icon: "activity", title: "连接流水线、协议进程与运行设置" },
+    { id: "history", label: "历史与识图", icon: "image", title: "QQ 近期图片流、消息历史与外部识图接口" },
+    { id: "links", label: "链接解析", icon: "link", title: "热生效调整链接展开、站点开关与会话名单" },
+    { id: "gates", label: "群聊闸门", icon: "users", title: "查看各群发言档位，支持紧急调低" },
+  ],
+  onChange: (id) => switchView(id),
+});
+wb.topCenter.append(navControl.el);
+
+const topOneClickBtn = h(
   "button",
   {
     type: "button",
     class: "hud-btn sm accent",
-    title: "顺序拉起协议端、识别并仅注入配置的机器人小号（跳过大号），随后开启 Sumika 接收",
+    title: "拉起协议端、精准注入已配置小号（硬跳过大号）并开启接收",
     onClick: () => runOneClick(false),
   },
   createIcon("rocket", 14),
-  el("span", "", "一键注入并连接")
+  el("span", "", "一键注入")
 );
 
-const recvBtn = h(
+const topRecvBtn = h(
   "button",
   {
     type: "button",
@@ -136,155 +196,266 @@ const refreshBtn = h(
   "button",
   {
     type: "button",
-    class: "hud-btn sm icon-only",
-    title: "立即刷新状态与进程列表",
+    class: "hud-btn sm ghost icon-only",
+    title: "刷新状态与当前视图数据",
     onClick: () => refreshAll(true),
   },
   createIcon("retry", 14)
 );
 
-wb.topCenter.append(oneClickBtn, recvBtn, refreshBtn);
-
-const installBtn = h(
-  "button",
-  {
-    type: "button",
-    class: "hud-btn sm",
-    style: { display: "none" },
-    title: "将 Sumika 控制台安装为独立桌面窗口（PWA）",
-    onClick: async () => {
-      if (!deferredInstallPrompt) return;
-      deferredInstallPrompt.prompt();
-      await deferredInstallPrompt.userChoice.catch(() => {});
-      deferredInstallPrompt = null;
-      installBtn.style.display = "none";
-    },
-  },
-  createIcon("download", 14),
-  el("span", "", "安装应用")
-);
-
-window.addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault();
-  deferredInstallPrompt = e;
-  installBtn.style.display = "";
-});
-
-const themeSelect = createSelect({
-  title: "切换主题配色",
-  size: "sm",
-  options: [
-    { value: "cyan", label: "深空青", selected: savedTheme === "cyan" },
-    { value: "slate", label: "冷石板", selected: savedTheme === "slate" },
-    { value: "gold", label: "琥珀金", selected: savedTheme === "gold" },
-    { value: "emerald", label: "翠绿", selected: savedTheme === "emerald" },
-    { value: "sakura", label: "樱粉", selected: savedTheme === "sakura" },
-    { value: "light", label: "浅色", selected: savedTheme === "light" },
-  ],
-  onChange: (val) => {
-    applyTheme(val);
-    localStorage.setItem(PREF_THEME, val);
-  },
-});
-themeSelect.value = savedTheme;
-
-const densitySelect = createSelect({
-  title: "切换界面密度",
-  size: "sm",
-  options: [
-    { value: "compact", label: "紧凑", selected: savedDensity === "compact" },
-    { value: "default", label: "标准", selected: savedDensity === "default" },
-    { value: "comfortable", label: "舒展", selected: savedDensity === "comfortable" },
-  ],
-  onChange: (val) => {
-    applyDensity(val);
-    localStorage.setItem(PREF_DENSITY, val);
-  },
-});
-densitySelect.value = savedDensity;
-
-const showDesktopBtn = h(
+const appearBtn = h(
   "button",
   {
     type: "button",
     class: "hud-btn sm ghost icon-only",
-    title: "唤起本地原生窗口（兼容旧界面）",
-    onClick: async () => {
-      try {
-        await apiPost("/api/desktop/show");
-      } catch (err) {
-        showToast(err.message, { tone: "err" });
-      }
-    },
+    title: "主题配色与界面密度",
   },
-  createIcon("monitor", 14)
+  createIcon("palette", 14)
 );
 
-wb.topRight.prepend(installBtn, themeSelect, densitySelect, showDesktopBtn);
+createPopover(
+  appearBtn,
+  ({ close }) => {
+    const themeGrid = el("div", "sk-theme-grid");
+    const themeBtns = [];
+    for (const opt of THEME_OPTIONS) {
+      const btn = h("button", {
+        type: "button",
+        class: "hud-btn xs" + (currentTheme === opt.value ? " active" : " ghost"),
+        text: opt.label,
+        onClick: () => {
+          currentTheme = opt.value;
+          applyTheme(currentTheme);
+          localStorage.setItem(PREF_THEME, currentTheme);
+          for (const [v, b] of themeBtns) {
+            b.classList.toggle("active", v === currentTheme);
+            b.classList.toggle("ghost", v !== currentTheme);
+          }
+        },
+      });
+      themeBtns.push([opt.value, btn]);
+      themeGrid.append(btn);
+    }
 
-// ---------------- Left Pane: Protocol & QQ Process Supervisor ----------------
-const protoSec = createDrawerSection({ title: "协议端控制", collapsible: false });
-const protoStats = protoSec.addStatGrid([
-  { id: "protoState", label: "协议端", value: "检测中", sub: "--" },
-  { id: "botOnline", label: "在线小号", value: "0", sub: "OneBot" },
-]);
-protoSec.addButtonRow([
+    const densitySeg = createSegmentedControl({
+      size: "xs",
+      ariaLabel: "界面密度",
+      value: currentDensity,
+      items: [
+        { id: "compact", label: "紧凑" },
+        { id: "default", label: "标准" },
+        { id: "comfortable", label: "舒展" },
+      ],
+      onChange: (val) => {
+        currentDensity = val;
+        applyDensity(currentDensity);
+        localStorage.setItem(PREF_DENSITY, currentDensity);
+      },
+    });
+
+    const panel = h(
+      "div",
+      { class: "sk-pop-panel" },
+      h("div", { class: "sk-pop-group" }, el("div", "sk-pop-label", "主题配色"), themeGrid),
+      h("div", { class: "sk-pop-group" }, el("div", "sk-pop-label", "界面密度"), densitySeg.el)
+    );
+
+    if (deferredInstallPrompt) {
+      panel.append(
+        h(
+          "button",
+          {
+            type: "button",
+            class: "hud-btn sm accent",
+            onClick: async () => {
+              close();
+              if (!deferredInstallPrompt) return;
+              deferredInstallPrompt.prompt();
+              await deferredInstallPrompt.userChoice.catch(() => {});
+              deferredInstallPrompt = null;
+            },
+          },
+          createIcon("download", 14),
+          el("span", "", "安装为独立窗口")
+        )
+      );
+    }
+    return panel;
+  },
+  { align: "right" }
+);
+
+wb.topRight.prepend(topOneClickBtn, topRecvBtn, refreshBtn, appearBtn);
+
+// ---------------- Main Stage Views ----------------
+const stageEl = el("div", "sk-stage");
+const viewOverview = el("section", "sk-view");
+const viewHistory = el("section", "sk-view");
+const viewLinks = el("section", "sk-view");
+const viewGates = el("section", "sk-view");
+
+stageEl.append(viewOverview, viewHistory, viewLinks, viewGates);
+wb.main.append(stageEl);
+
+function switchView(id) {
+  activeView = id;
+  localStorage.setItem(PREF_VIEW, id);
+  viewOverview.hidden = id !== "overview";
+  viewHistory.hidden = id !== "history";
+  viewLinks.hidden = id !== "links";
+  viewGates.hidden = id !== "gates";
+  if (id === "history") refreshHistory(true);
+  if (id === "links") refreshLinks();
+  if (id === "gates") refreshGates();
+}
+
+// =========================================================================
+// View 1: Overview & Protocol Control Center (Centered .hud-page-wrap)
+// =========================================================================
+const overviewScroll = el("div", "sk-view-scroll hud-scroll");
+const overviewPage = el("div", "hud-page-wrap sk-page-wide");
+
+// 1.1 Hero Bar
+const heroTitleEl = el("span", "sk-hero-title", "正在连接本地服务");
+const heroProtoBadge = el("span", "hud-badge sm", "协议端检测中");
+const heroOnlineBadge = el("span", "hud-badge sm", "小号 0");
+const heroSubEl = el("div", "sk-hero-sub", "等待读取运行状态与协议端快照…");
+
+const heroOneClickBtn = h(
+  "button",
   {
-    label: "启动协议端",
+    type: "button",
+    class: "hud-btn sm accent",
+    title: "自动拉起协议端、仅注入配置的机器人小号并开启 Sumika 接收",
+    onClick: () => runOneClick(false),
+  },
+  createIcon("rocket", 14),
+  el("span", "", "一键注入并连接")
+);
+
+const heroStartProtoBtn = h(
+  "button",
+  {
+    type: "button",
+    class: "hud-btn sm",
     title: "按配置的 qq.protocolDir 在后台拉起协议端",
     onClick: () => runAction("/api/protocol/start", {}, "已启动本地协议端"),
   },
+  createIcon("play", 13),
+  el("span", "", "启动协议端")
+);
+
+const heroLaunchQQBtn = h(
+  "button",
   {
-    label: "拉起 QQ",
-    title: "按配置的 qq.qqDir 启动 QQ 客户端（需手动登录小号）",
+    type: "button",
+    class: "hud-btn sm",
+    title: "按配置的 qq.qqDir 启动 QQ 客户端以便登录小号",
     onClick: () => runAction("/api/protocol/launch-qq", {}, "已拉起 QQ 客户端"),
   },
-]);
-protoSec.addButtonRow([
-  {
-    label: "停止托管",
-    title: "仅停止由 Sumika 拉起的协议端进程，不碰外部进程与 QQ",
-    onClick: () => runAction("/api/protocol/stop", {}, "已停止托管的协议端"),
-  },
-  {
-    label: "含拉起一键",
-    title: "若尚未登录小号则自动拉起 QQ，否则直接启动协议端并注入小号",
-    onClick: () => runOneClick(true),
-  },
-]);
-wb.left.append(protoSec.el);
+  el("span", "", "拉起 QQ")
+);
 
-const authSec = createDrawerSection({ title: "协议端鉴权", collapsed: false });
-const pwdStatusHint = authSec.addHint("加密存于 Sumika 本地密钥库，绝不写进配置文件或日志。");
+const heroMoreBtn = h(
+  "button",
+  {
+    type: "button",
+    class: "hud-btn sm ghost icon-only",
+    title: "更多协议端操作",
+  },
+  createIcon("more", 14)
+);
+
+createPopover(
+  heroMoreBtn,
+  ({ close }) =>
+    h(
+      "div",
+      { class: "sk-action-menu" },
+      h(
+        "button",
+        {
+          type: "button",
+          class: "hud-btn sm ghost",
+          title: "若未检测到小号进程则自动拉起 QQ，随后启动协议端并注入",
+          onClick: () => {
+            close();
+            runOneClick(true);
+          },
+        },
+        createIcon("rocket", 13),
+        el("span", "", "含拉起 QQ 一键连接")
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          class: "hud-btn sm ghost",
+          title: "仅停止由 Sumika 托管拉起的协议端，不碰外部进程和 QQ",
+          onClick: () => {
+            close();
+            runAction("/api/protocol/stop", {}, "已停止托管的协议端");
+          },
+        },
+        createIcon("pause", 13),
+        el("span", "", "停止托管协议端")
+      )
+    ),
+  { align: "right" }
+);
+
+const heroEl = h(
+  "div",
+  { class: "sk-hero" },
+  h(
+    "div",
+    { class: "sk-hero-info" },
+    h("div", { class: "sk-hero-title-row" }, heroTitleEl, heroProtoBadge, heroOnlineBadge),
+    heroSubEl
+  ),
+  h("div", { class: "sk-hero-actions" }, heroOneClickBtn, heroStartProtoBtn, heroLaunchQQBtn, heroMoreBtn)
+);
+
+// 1.2 Active Alerts (hidden when empty)
+const alertsWrap = el("div", "sk-alerts-stack");
+alertsWrap.hidden = true;
+
+// 1.3 4-Step Pipeline
+const pipelineEl = el("div", "sk-pipeline");
+
+// 1.4 Two-Column Bento: Left = QQ Processes & Auth, Right = Runtime Toggles & Summary
+const procListEl = el("div", "sk-flat-list");
+const pwdBadge = el("span", "hud-badge sm", "未保存");
+
+const authSec = createDrawerSection({ title: "协议端 WebUI 鉴权密码", collapsed: false });
+const pwdStatusHint = authSec.addHint("加密保存在本地密钥库，不写入配置或日志。");
 const pwdInput = h("input", {
   type: "password",
   class: "sm",
   placeholder: "输入协议端 WebUI 密码",
   autocomplete: "off",
 });
-const pwdSaveBtn = h(
-  "button",
-  {
-    type: "button",
-    class: "hud-btn sm accent",
-    text: "保存",
-    onClick: async () => {
-      const password = pwdInput.value;
-      if (!password.trim()) {
-        showToast("请输入协议端 WebUI 密码", { tone: "warn" });
-        return;
-      }
-      try {
-        await apiPost("/api/protocol/password", { password });
-        pwdInput.value = "";
-        showToast("协议端密码已加密存入密钥库", { tone: "ok" });
-        await refreshStatus();
-      } catch (err) {
-        showToast(err.message, { tone: "err" });
-      }
-    },
-  }
-);
+const pwdSaveBtn = h("button", {
+  type: "button",
+  class: "hud-btn sm accent",
+  text: "保存",
+  onClick: async () => {
+    const password = pwdInput.value;
+    if (!password.trim()) {
+      showToast("请输入协议端 WebUI 密码", { tone: "warn" });
+      return;
+    }
+    try {
+      await apiPost("/api/protocol/password", { password });
+      pwdInput.value = "";
+      authSec.setCollapsed(true);
+      showToast("协议端密码已加密存入密钥库", { tone: "ok" });
+      await refreshStatus();
+    } catch (err) {
+      showToast(err.message, { tone: "danger" });
+    }
+  },
+});
 const pwdClearBtn = h(
   "button",
   {
@@ -294,80 +465,98 @@ const pwdClearBtn = h(
     onClick: async () => {
       try {
         await apiPost("/api/protocol/password", { clear: true });
+        authSec.setCollapsed(false);
         showToast("已清除协议端密码", { tone: "ok" });
         await refreshStatus();
       } catch (err) {
-        showToast(err.message, { tone: "err" });
+        showToast(err.message, { tone: "danger" });
       }
     },
   },
   createIcon("trash", 13)
 );
-const pwdWrap = authSec.addContainer("", "sk-pwd-form");
+const pwdWrap = authSec.addContainer("", "sk-inline-form");
 pwdWrap.append(pwdInput, pwdSaveBtn, pwdClearBtn);
-wb.left.append(authSec.el);
 
-const procSec = createDrawerSection({ title: "QQ 进程与精准注入", collapsible: false });
-procSec.addHint("大号已硬锁定保护，下班/周末同时挂号绝不会误注。");
-const procListEl = procSec.addContainer("", "sk-proc-list");
-wb.left.append(procSec.el);
+const procCard = h(
+  "div",
+  { class: "sk-card" },
+  h(
+    "div",
+    { class: "sk-card-head" },
+    h(
+      "div",
+      { class: "sk-card-head-text" },
+      el("div", "sk-card-title", "QQ 进程与精准注入"),
+      el("div", "sk-card-sub", "大号已硬锁定保护，多号同挂时绝不误注。")
+    ),
+    h("div", { class: "sk-row-actions" }, pwdBadge, el("span", "hud-badge sm tone-warn", "大号保护"))
+  ),
+  procListEl,
+  authSec.el
+);
 
-// ---------------- Main Stage: Tabs (Overview / LinkReader / Gates) ----------------
-const mainWrap = el("div", "sk-main-wrap");
-const mainHead = el("div", "sk-main-head");
-const sseBadge = el("span", "hud-badge sm", "实时流未连");
-
-const panelOverview = el("div", "sk-tab-panel");
-const panelHistory = el("div", "sk-tab-panel");
-const panelLinks = el("div", "sk-tab-panel");
-const panelGates = el("div", "sk-tab-panel");
-panelHistory.hidden = true;
-panelLinks.hidden = true;
-panelGates.hidden = true;
-
-const tabs = createTabs({
-  items: [
-    { id: "overview", label: "启动总览", title: "四步连接流水线与运行摘要" },
-    { id: "history", label: "历史与识图", title: "查看 QQ 历史记录、近期图片流与外部识图 API" },
-    { id: "links", label: "链接解析", title: "热生效调整链接展开、站点开关与会话名单" },
-    { id: "gates", label: "群聊闸门", title: "查看各群档位，支持紧急调低为关闭或试运行" },
-  ],
-  activeId: "overview",
-  onChange: (id) => {
-    panelOverview.hidden = id !== "overview";
-    panelHistory.hidden = id !== "history";
-    panelLinks.hidden = id !== "links";
-    panelGates.hidden = id !== "gates";
-    if (id === "history") refreshHistory(true);
-    if (id === "links") refreshLinks();
-    if (id === "gates") refreshGates();
+let toggleSyncing = false;
+const swAutoRecvInp = h("input", {
+  type: "checkbox",
+  class: "hud-switch-input",
+  onChange: async () => {
+    if (toggleSyncing) return;
+    const on = swAutoRecvInp.checked;
+    await runAction("/api/desktop/toggles", { autoReceive: on }, on ? "已开启启动自动接收" : "已关闭启动自动接收");
+  },
+});
+const swAutostartInp = h("input", {
+  type: "checkbox",
+  class: "hud-switch-input",
+  onChange: async () => {
+    if (toggleSyncing) return;
+    const on = swAutostartInp.checked;
+    await runAction("/api/desktop/toggles", { autostart: on }, on ? "已开启开机自启" : "已关闭开机自启");
   },
 });
 
-mainHead.append(tabs.el, sseBadge);
-const tabBody = el("div", "sk-tab-body hud-scroll");
-tabBody.append(panelOverview, panelHistory, panelLinks, panelGates);
-mainWrap.append(mainHead, tabBody);
-wb.main.append(mainWrap);
+const kvStackEl = el("div", "sk-kv-stack hud-selectable");
+const runtimeCard = h(
+  "div",
+  { class: "sk-card" },
+  h(
+    "div",
+    { class: "sk-card-head" },
+    h("div", { class: "sk-card-head-text" }, el("div", "sk-card-title", "运行设置与摘要"))
+  ),
+  h(
+    "div",
+    { class: "hud-pane-section" },
+    h("label", { class: "hud-switch-row", title: "启动 Sumika 后自动连接 QQ 接收消息" }, el("span", "", "启动自动接收"), swAutoRecvInp),
+    h("label", { class: "hud-switch-row", title: "登录 Windows 时自动在后台启动 Sumika" }, el("span", "", "开机自动启动"), swAutostartInp)
+  ),
+  h(
+    "div",
+    { class: "hud-pane-section" },
+    h("div", { class: "hud-pane-section-head" }, el("span", "hud-pane-section-title", "环境与连接信息")),
+    kvStackEl
+  )
+);
 
-// -- Tab 1: Overview Pipeline --
-const pipelineEl = el("div", "sk-pipeline");
-const overviewKVSec = createDrawerSection({ title: "运行摘要", collapsible: false });
-const kvListEl = overviewKVSec.addContainer("", "sk-kv-list");
-const alertsSec = createDrawerSection({ title: "运行提醒", collapsible: false });
-const alertsListEl = alertsSec.addContainer("", "sk-alert-list");
-panelOverview.append(pipelineEl, overviewKVSec.el, alertsSec.el);
+const overviewGrid = h("div", { class: "sk-two-col" }, procCard, runtimeCard);
+overviewPage.append(heroEl, alertsWrap, pipelineEl, overviewGrid);
+overviewScroll.append(overviewPage);
+viewOverview.append(overviewScroll);
 
-// -- Tab 2: QQ History & Image Recognition Feed --
-const histBar = el("div", "sk-hist-bar");
+// =========================================================================
+// View 2: QQ History & Image Recognition Feed (Full-Width Explorer)
+// =========================================================================
 const histConvSelect = createSelect({
-  title: "选择要查看的 QQ 群聊、私聊或全局近期图片流",
+  title: "选择全局近期图片流或指定 QQ 会话",
   size: "sm",
+  className: "sk-hist-select",
   options: [{ value: "__recent_images__", label: "全部近期图片（识图流）", selected: true }],
   onChange: (val) => {
     historySelectedConv = val;
     historyNextCursor = "";
     historyMessages = [];
+    syncHistoryToolbar();
     loadHistoryContent(false);
   },
 });
@@ -385,13 +574,21 @@ const histOnlyImgInp = h("input", {
     }
   },
 });
-const histOnlyImgLabel = h("label", { class: "hud-switch-row", title: "在会话历史中仅保留包含图片的消息" }, el("span", "", "仅看含图"), histOnlyImgInp);
+const histOnlyImgLabel = h(
+  "label",
+  { class: "hud-switch-row", title: "在会话消息中仅保留含图消息" },
+  el("span", "", "仅看含图"),
+  histOnlyImgInp
+);
+
+const histCountBadge = el("span", "hud-badge sm", "0 项");
 
 const histRefreshBtn = h(
   "button",
   {
     type: "button",
     class: "hud-btn sm",
+    title: "重新拉取当前视图数据",
     onClick: () => refreshHistory(true),
   },
   createIcon("retry", 13),
@@ -403,92 +600,170 @@ const histCopyApiBtn = h(
   {
     type: "button",
     class: "hud-btn sm accent",
-    title: "复制可供外部自动识图工具直接拉取的本机 HTTP JSON 接口地址",
+    title: "复制外部自动识图工具可直接轮询的本地 JSON 接口：GET /api/history/images/recent?sinceSeq=0",
     onClick: () => {
       const origin = location.origin;
       const apiUrl = historySelectedConv === "__recent_images__"
         ? `${origin}/api/history/images/recent?limit=30&sinceSeq=0`
         : `${origin}/api/history/images/recent?conversation=${encodeURIComponent(historySelectedConv)}&limit=30&sinceSeq=0`;
-      navigator.clipboard?.writeText(apiUrl).then(
-        () => showToast("已复制识图接口地址", { tone: "ok" }),
-        () => showToast(apiUrl, { duration: 4000 })
-      );
+      copyText(apiUrl, "已复制识图 JSON 接口地址");
     },
   },
   createIcon("copy", 13),
   el("span", "", "复制识图 API")
 );
 
-histBar.append(histConvSelect, histOnlyImgLabel, histRefreshBtn, histCopyApiBtn);
-const histInfoHint = el("div", "hud-hint hud-selectable", "外部识图工具可直接 GET /api/history/images/recent?sinceSeq=0 获取最新图片元信息与原图地址（无需登录，仅本机回环可访问）。");
-const histContentEl = el("div", "sk-msg-list");
+const histToolbar = h(
+  "div",
+  { class: "sk-toolbar" },
+  h("div", { class: "sk-toolbar-group" }, histConvSelect, histOnlyImgLabel, histCountBadge),
+  h("div", { class: "sk-toolbar-group" }, histRefreshBtn, histCopyApiBtn)
+);
+
+function openImagesInViewer(images, startIdx, sourceEl = null) {
+  if (!images || !images.length) return;
+  const items = images.map((img, i) => ({
+    id: `${img.eventId || i}:${img.hash || i}`,
+    src: img.url,
+    fullSrc: img.url,
+    thumbSrc: img.thumbUrl,
+    title: `${img.title || maskConversation(img.conversation) || "QQ 图片"} · ${img.senderName || "群友"}`,
+    width: img.width || undefined,
+    height: img.height || undefined,
+    type: img.animated ? "gif" : "image",
+    meta: {
+      来源会话: img.title || maskConversation(img.conversation) || "--",
+      发送者: img.senderName || img.actorId || "--",
+      时间: fmtTimestamp(img.createdAt),
+      序号: img.seq ? `#${img.seq}` : "--",
+      原图接口: `${location.origin}${img.url}`,
+    },
+  }));
+  openMediaViewer({
+    items,
+    index: startIdx,
+    sourceEl,
+    showFilmstrip: items.length > 1,
+    getSourceEl: (idx) => {
+      const card = imageGrid.grid.children[idx];
+      return card ? card.querySelector("img") : null;
+    },
+  });
+}
+
+const imageGrid = createVisualCardGrid({
+  minWidth: 212,
+  aspectRatio: "4 / 3",
+  fit: "cover",
+  emptyIcon: "image",
+  emptyText: "近期暂无已下载的 QQ 图片记录",
+  getItem: (img, idx) => {
+    const dim = img.width && img.height ? `${img.width}×${img.height}` : "";
+    const badge = img.sticker ? "表情" : img.animated ? "动图" : "";
+    return {
+      id: `${img.eventId || idx}:${img.hash || idx}`,
+      title: `${img.title || maskConversation(img.conversation)} · ${img.senderName || "群友"}`,
+      subtitle: fmtTimestamp(img.createdAt),
+      meta: dim || (img.seq ? `#${img.seq}` : ""),
+      thumb: img.thumbUrl,
+      badge,
+      badgeTone: img.animated ? "accent" : "",
+      tooltip: `${img.title || maskConversation(img.conversation)} · ${img.senderName || "群友"} (${fmtTimestamp(img.createdAt)})`,
+    };
+  },
+  renderOverlay: (mediaEl, _it, raw) => {
+    const btn = h(
+      "button",
+      {
+        type: "button",
+        class: "hud-btn xs icon-only sk-card-copy-btn",
+        title: "复制原图 URL 供外部识图工具读取",
+        onClick: (e) => {
+          e.stopPropagation();
+          copyText(`${location.origin}${raw.url}`, "已复制原图 URL");
+        },
+      },
+      createIcon("copy", 12)
+    );
+    mediaEl.append(btn);
+  },
+  onSelect: (_raw, idx, card) => {
+    openImagesInViewer(recentImages, idx, card?.querySelector("img") || null);
+  },
+  onOpen: (_raw, idx, card) => {
+    openImagesInViewer(recentImages, idx, card?.querySelector("img") || null);
+  },
+  onRefresh: () => refreshHistory(false),
+});
+
+const msgListHost = el("div", "sk-msg-list");
+const msgEmptyHost = el("div");
 const histMoreBtn = h("button", {
   type: "button",
-  class: "hud-btn sm",
+  class: "hud-btn sm sk-load-more",
   text: "加载更早消息",
-  style: { display: "none", alignSelf: "center" },
+  hidden: true,
   onClick: () => loadHistoryContent(true),
 });
-panelHistory.append(histBar, histInfoHint, histContentEl, histMoreBtn);
+const msgWrap = h("div", { class: "sk-msg-wrap" }, msgListHost, msgEmptyHost, histMoreBtn);
+const msgScroll = h("div", { class: "sk-msg-scroll hud-scroll", hidden: true }, msgWrap);
 
-// Lightbox for full-res image inspection
-const lightboxImg = h("img", { class: "sk-lightbox-img", alt: "原图预览" });
-const lightboxInfo = el("span", "hud-badge sm", "");
-const lightboxCopyBtn = h("button", { type: "button", class: "hud-btn sm accent", text: "复制原图地址" });
-const lightboxOpenBtn = h("button", { type: "button", class: "hud-btn sm", text: "新标签打开" });
-const lightboxCloseBtn = h("button", { type: "button", class: "hud-btn sm ghost icon-only", title: "关闭" }, createIcon("close", 14));
-const lightboxEl = h(
+viewHistory.append(histToolbar, imageGrid.el, msgScroll);
+
+function syncHistoryToolbar() {
+  const isFeed = historySelectedConv === "__recent_images__";
+  histOnlyImgLabel.hidden = isFeed;
+  imageGrid.el.hidden = !isFeed;
+  msgScroll.hidden = isFeed;
+}
+syncHistoryToolbar();
+
+// =========================================================================
+// View 3: LinkReader Settings (Balanced 2-Column Page)
+// =========================================================================
+const linksScroll = el("div", "sk-view-scroll hud-scroll");
+const linksPage = el("div", "hud-page-wrap sk-page-wide");
+
+const linkStatusBadge = el("span", "hud-badge sm tone-ok", "热生效");
+const linkStatusSub = el("div", "sk-card-sub", "加载链接解析设置中…");
+const linksHead = h(
   "div",
-  { class: "sk-lightbox", hidden: true },
-  lightboxImg,
-  h("div", { class: "sk-lightbox-bar" }, lightboxInfo, lightboxCopyBtn, lightboxOpenBtn, lightboxCloseBtn)
+  { class: "sk-card-head" },
+  h(
+    "div",
+    { class: "sk-card-head-text" },
+    el("div", "sk-hero-title", "链接解析与媒体展开"),
+    linkStatusSub
+  ),
+  linkStatusBadge
 );
-let currentLightboxURL = "";
-function openLightbox(img) {
-  currentLightboxURL = `${location.origin}${img.url}`;
-  lightboxImg.src = img.url;
-  const dim = img.width && img.height ? `${img.width}×${img.height}` : "原图";
-  patchText(lightboxInfo, `${dim} · ${String(img.hash || "").slice(0, 12)}`);
-  lightboxEl.hidden = false;
-}
-function closeLightbox() {
-  lightboxEl.hidden = true;
-  lightboxImg.src = "";
-}
-lightboxCloseBtn.addEventListener("click", closeLightbox);
-lightboxEl.addEventListener("click", (e) => { if (e.target === lightboxEl) closeLightbox(); });
-window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !lightboxEl.hidden) closeLightbox(); });
-lightboxCopyBtn.addEventListener("click", () => {
-  if (!currentLightboxURL) return;
-  navigator.clipboard?.writeText(currentLightboxURL).then(() => showToast("已复制原图 URL", { tone: "ok" }));
-});
-lightboxOpenBtn.addEventListener("click", () => {
-  if (currentLightboxURL) window.open(currentLightboxURL, "_blank", "noopener");
-});
-document.body.append(lightboxEl);
 
-// -- Tab 3: LinkReader Inspector --
-const linkStatusHint = el("div", "hud-hint", "加载链接解析设置中…");
 const linkInspector = createInspector({
   searchable: true,
   filterModified: false,
-  placeholder: "筛选链接解析开关…",
+  placeholder: "筛选解析开关…",
 });
+linkInspector.el.classList.add("sk-links-inspector");
 const linkCoreSec = linkInspector.addSection({ title: "总开关与触发", collapsible: false });
 const linkMediaSec = linkInspector.addSection({ title: "图片、视频与翻译", collapsible: false });
 
 const linkControls = {};
 let linkSyncing = false;
 const linkDebounceTimers = new Map();
+
 function scheduleLinkSetting(key, payload) {
   if (linkSyncing) return;
   const prev = linkDebounceTimers.get(key);
   if (prev) clearTimeout(prev);
-  linkDebounceTimers.set(key, setTimeout(() => {
-    linkDebounceTimers.delete(key);
-    updateLinkSetting(key, payload);
-  }, 280));
+  linkDebounceTimers.set(
+    key,
+    setTimeout(() => {
+      linkDebounceTimers.delete(key);
+      updateLinkSetting(key, payload);
+    }, 280)
+  );
 }
+
 async function updateLinkSetting(key, payload) {
   if (linkSyncing || !lastLinks) return;
   try {
@@ -502,7 +777,7 @@ async function updateLinkSetting(key, payload) {
     renderLinks(lastLinks, lastPlatforms);
     showToast("链接设置已热生效", { tone: "ok", duration: 1500 });
   } catch (err) {
-    showToast(err.message, { tone: "err" });
+    showToast(err.message, { tone: "danger" });
     if (err.data?.links) {
       lastLinks = err.data.links;
       if (Array.isArray(err.data.platforms)) lastPlatforms = err.data.platforms;
@@ -583,8 +858,23 @@ linkControls.imageMaxMB = linkMediaSec.addSlider({
   onInput: (v) => scheduleLinkSetting("imageMaxMB", { int: Math.round(v) }),
 });
 
-// Proxy, Conversation Allow/Block List, and Per-Platform Switches
-const linkNetSec = createDrawerSection({ title: "代理与会话展开名单", collapsed: false });
+const linkLeftCard = h("div", { class: "sk-card" }, linkInspector.el);
+
+// Right column: Site switches + Proxy & Conversation List
+const siteCountBadge = el("span", "hud-badge sm", "0 / 0");
+const linkPlatformsGridEl = el("div", "sk-matrix-grid");
+const linkSitesCard = h(
+  "div",
+  { class: "sk-card" },
+  h(
+    "div",
+    { class: "sk-card-head" },
+    h("div", { class: "sk-card-head-text" }, el("div", "sk-card-title", "各站点独立开关")),
+    siteCountBadge
+  ),
+  linkPlatformsGridEl
+);
+
 const proxyInput = h("input", {
   type: "text",
   class: "sm",
@@ -596,16 +886,15 @@ const proxySaveBtn = h("button", {
   text: "保存代理",
   onClick: () => updateLinkSetting("proxy", { text: proxyInput.value.trim() }),
 });
-const proxyWrap = linkNetSec.addContainer("", "sk-pwd-form");
-proxyWrap.append(proxyInput, proxySaveBtn);
 
 let linkListMode = "whitelist";
 let linkSelectedConvs = new Set();
-const linkListModeSel = linkNetSec.addSelect({
-  label: "名单模式",
-  title: "决定下方勾选的会话是允许展开的白名单还是排除的黑名单",
+const linkConvCountBadge = el("span", "hud-badge sm", "已选 0");
+const linkListModeSel = createSelect({
+  title: "决定下方勾选会话为允许展开的白名单或排除的黑名单",
+  size: "sm",
   options: [
-    { value: "whitelist", label: "仅展开已勾选会话（白名单）" },
+    { value: "whitelist", label: "仅展开已勾选会话（白名单）", selected: true },
     { value: "blacklist", label: "排除已勾选会话（黑名单）" },
   ],
   onChange: (val) => {
@@ -615,57 +904,98 @@ const linkListModeSel = linkNetSec.addSelect({
     }
   },
 });
-const linkConvGridEl = linkNetSec.addContainer("", "sk-platform-grid");
+const linkConvGridEl = el("div", "sk-conv-grid");
 
-const linkSitesSec = createDrawerSection({ title: "各站点独立开关", collapsed: false });
-const linkPlatformsGridEl = linkSitesSec.addContainer("", "sk-platform-grid");
+const linkNetCard = h(
+  "div",
+  { class: "sk-card" },
+  h(
+    "div",
+    { class: "sk-card-head" },
+    h("div", { class: "sk-card-head-text" }, el("div", "sk-card-title", "代理与会话展开名单")),
+    linkConvCountBadge
+  ),
+  h(
+    "div",
+    { class: "hud-pane-section" },
+    h("div", { class: "hud-pane-section-head" }, el("span", "hud-pane-section-title", "解析代理地址")),
+    h("div", { class: "sk-inline-form" }, proxyInput, proxySaveBtn)
+  ),
+  h(
+    "div",
+    { class: "hud-pane-section" },
+    h("div", { class: "hud-pane-section-head" }, el("span", "hud-pane-section-title", "生效模式与已知会话")),
+    linkListModeSel,
+    linkConvGridEl
+  )
+);
 
-panelLinks.append(linkStatusHint, linkInspector.el, linkNetSec.el, linkSitesSec.el);
+const linksGrid = h(
+  "div",
+  { class: "sk-links-grid" },
+  linkLeftCard,
+  h("div", { class: "sk-col-stack" }, linkSitesCard, linkNetCard)
+);
 
-// -- Tab 3: Group Gates --
-const gateHint = el("div", "hud-hint", "控制面支持查看全部群聊档位，并可紧急调低为「关闭」或「试运行」；正式开口保持由主配置确认。");
-const gateListEl = el("div", "sk-gate-list");
-panelGates.append(gateHint, gateListEl);
+linksPage.append(linksHead, linksGrid);
+linksScroll.append(linksPage);
+viewLinks.append(linksScroll);
 
-// ---------------- Right Pane: Desktop Toggles & Diagnostics ----------------
-const toggleSec = createDrawerSection({ title: "桌面运行开关", collapsible: false });
-let toggleSyncing = false;
-const swAutoRecv = toggleSec.addSwitch({
-  label: "启动自动接收",
-  title: "启动 Sumika 后自动连接 QQ 接收消息",
-  onChange: async (on) => {
-    if (toggleSyncing) return;
-    await runAction("/api/desktop/toggles", { autoReceive: on }, on ? "已开启启动自动接收" : "已关闭启动自动接收");
-  },
-});
-const swAutostart = toggleSec.addSwitch({
-  label: "开机自动启动",
-  title: "登录 Windows 时自动在后台启动 Sumika",
-  onChange: async (on) => {
-    if (toggleSyncing) return;
-    await runAction("/api/desktop/toggles", { autostart: on }, on ? "已开启开机自启" : "已关闭开机自启");
-  },
-});
-wb.right.append(toggleSec.el);
+// =========================================================================
+// View 4: Group Gates (Clean Narrow Reading Measure)
+// =========================================================================
+const gatesScroll = el("div", "sk-view-scroll hud-scroll");
+const gatesPage = el("div", "hud-page-wrap sk-page-narrow");
+const gatesCountBadge = el("span", "hud-badge sm", "0 群");
+const gateListEl = el("div", "sk-flat-list");
+const gatesCard = h(
+  "div",
+  { class: "sk-card" },
+  h(
+    "div",
+    { class: "sk-card-head" },
+    h(
+      "div",
+      { class: "sk-card-head-text" },
+      el("div", "sk-card-title", "群聊发言闸门"),
+      el("div", "sk-card-sub", "支持随时将群聊下调为「试运行」或「关闭」；正式开口保持由主配置确认。")
+    ),
+    gatesCountBadge
+  ),
+  gateListEl
+);
+gatesPage.append(gatesCard);
+gatesScroll.append(gatesPage);
+viewGates.append(gatesScroll);
 
-const diagSec = createDrawerSection({ title: "连接与自检", collapsible: false });
-const diagStats = diagSec.addStatGrid([
-  { id: "conn", label: "OneBot", value: "--", sub: "连接态" },
-  { id: "turns", label: "进行中回合", value: "0", sub: "活跃" },
-]);
-const diagTextEl = diagSec.addContainer("", "sk-kv-list hud-selectable");
-wb.right.append(diagSec.el);
-
-// ---------------- Bottom Pane: Merged Live Console ----------------
+// =========================================================================
+// Bottom Collapsible Live Console & Slim Status Footer
+// =========================================================================
 const consoleHost = el("div", "sk-console-host");
 const logConsole = createConsolePanel({ maxEntries: 600, height: 180 });
 consoleHost.append(logConsole.el);
 wb.bottom.append(consoleHost);
 
-const statusRightBadge = el("span", "hud-truncate hud-num", "localhost:7720");
-wb.statusRight.append(statusRightBadge);
+const sseBadge = el("span", "hud-badge xs", "实时流未连");
+wb.statusLeft.prepend(sseBadge);
 
-// ---------------- Renderers ----------------
+const statusLogBtn = h(
+  "button",
+  {
+    type: "button",
+    class: "hud-btn xs ghost sk-status-link",
+    title: "展开或收起实时日志抽屉",
+    onClick: () => wb.setPaneOpen("bottom", wb.bottomPane.classList.contains("collapsed")),
+  },
+  createIcon("terminal", 12),
+  el("span", "", "日志")
+);
+const statusRightBadge = el("span", "hud-truncate hud-num", "localhost:7720");
+wb.statusRight.append(statusLogBtn, statusRightBadge);
+
+// =========================================================================
+// Renderers
+// =========================================================================
 function renderPipeline(status) {
   pipelineEl.textContent = "";
   const sumika = status?.sumika || {};
@@ -681,28 +1011,28 @@ function renderPipeline(status) {
     const injectedBot = bots.find((p) => p.injected && p.connected);
     steps = [
       {
-        name: "1. 协议端服务",
+        name: "协议端服务",
         state: proto.reachable ? "ok" : "warn",
         detail: proto.reachable
-          ? `在线 (${proto.endpoint})${proto.managedRunning ? ` · 托管 PID ${proto.managedPid}` : ""}`
+          ? `在线 (${proto.endpoint})${proto.managedRunning ? ` · PID ${proto.managedPid}` : ""}`
           : `未运行 (${proto.endpoint || "127.0.0.1:5099"})`,
       },
       {
-        name: "2. 机器人小号",
+        name: "机器人小号",
         state: bots.length > 0 ? "ok" : "warn",
         detail: bots.length > 0
-          ? `发现 ${bots.length} 个小号进程${owners.length ? `（已跳过 ${owners.length} 个大号）` : ""}`
-          : proto.authError || (owners.length ? `仅见 ${owners.length} 个大号（已保护）` : "尚未检测到小号 QQ"),
+          ? `发现 ${bots.length} 个小号${owners.length ? `，已跳过 ${owners.length} 个大号` : ""}`
+          : proto.authError || (owners.length ? `仅见 ${owners.length} 个大号（已锁定跳过）` : "尚未检测到小号 QQ"),
       },
       {
-        name: "3. 精准注入",
+        name: "精准注入",
         state: injectedBot ? "ok" : (bots.length > 0 ? "pending" : "warn"),
         detail: injectedBot
-          ? `小号 ${injectedBot.uinMasked}（PID ${injectedBot.pid}）已注入连接`
-          : bots.length > 0 ? "小号就绪，可点一键注入" : "等待小号进程",
+          ? `小号 ${injectedBot.uinMasked}（PID ${injectedBot.pid}）已连接`
+          : bots.length > 0 ? "小号已就绪，可点击一键注入" : "等待小号进程",
       },
       {
-        name: "4. Sumika 接收",
+        name: "Sumika 接收",
         state: sumika.phase === "receiving" ? "ok" : (sumika.phase === "blocked" ? "error" : "pending"),
         detail: sumika.connection || phaseLabel(sumika.phase),
       },
@@ -710,40 +1040,56 @@ function renderPipeline(status) {
   }
 
   for (const s of steps) {
+    const cleanName = String(s.name || "").replace(/^\d+\.\s*/, "");
     const stateText = s.state === "ok" ? "正常" : s.state === "error" ? "失败" : s.state === "warn" ? "待处理" : s.state === "running" ? "执行中" : "等待";
     const tone = s.state === "ok" ? "tone-ok" : s.state === "error" ? "tone-danger" : s.state === "warn" ? "tone-warn" : s.state === "running" ? "tone-accent" : "";
-    const card = h(
-      "div",
-      { class: "sk-step" },
+    pipelineEl.append(
       h(
         "div",
-        { class: "sk-step-top" },
-        el("span", "sk-step-name", s.name),
-        el("span", `hud-badge ${tone}`, stateText)
-      ),
-      el("div", "sk-step-detail", s.detail || "--")
+        { class: "sk-step" },
+        h(
+          "div",
+          { class: "sk-step-top" },
+          el("span", "sk-step-name", cleanName),
+          el("span", `hud-badge ${tone}`, stateText)
+        ),
+        el("div", "sk-step-detail", s.detail || "--")
+      )
     );
-    pipelineEl.append(card);
   }
 }
 
 function renderProcesses(proto) {
   procListEl.textContent = "";
   if (!proto) {
-    procListEl.append(el("div", "sk-empty", "协议端托管未启用"));
+    procListEl.append(createEmptyState({ compact: true, icon: "inbox", title: "协议端托管未启用" }).el);
     return;
   }
   if (!proto.reachable) {
-    procListEl.append(el("div", "sk-empty", "协议端未运行，点上方「启动协议端」或「一键注入并连接」"));
+    procListEl.append(
+      createEmptyState({
+        compact: true,
+        icon: "rocket",
+        title: "协议端尚未运行",
+        description: "点击上方「启动协议端」或「一键注入并连接」自动拉起。",
+      }).el
+    );
     return;
   }
   if (proto.authError) {
-    procListEl.append(el("div", "sk-empty", proto.authError));
+    procListEl.append(
+      createEmptyState({
+        compact: true,
+        icon: "lock",
+        title: "需要协议端鉴权密码",
+        description: proto.authError,
+      }).el
+    );
     return;
   }
   const list = proto.processes || [];
   if (list.length === 0) {
-    procListEl.append(el("div", "sk-empty", "未检测到运行中的 QQ 进程"));
+    procListEl.append(createEmptyState({ compact: true, icon: "users", title: "未检测到运行中的 QQ 进程" }).el);
     return;
   }
 
@@ -755,17 +1101,17 @@ function renderProcesses(proto) {
       : isOwner
         ? el("span", "hud-badge tone-warn", "大号保护")
         : p.role === "other"
-          ? el("span", "hud-badge", "未配置号")
+          ? el("span", "hud-badge", "未配置")
           : el("span", "hud-badge", "未登录");
 
     const titleText = p.nickname
       ? `${p.nickname} (${p.uinMasked || "--"})`
       : p.uinMasked || `PID ${p.pid}`;
     const stateDesc = p.injected
-      ? (p.connected ? "已注入 · 已连接" : `已注入 · ${p.status || "连接中"}`)
+      ? (p.connected ? `PID ${p.pid} · 已注入并连接` : `PID ${p.pid} · ${p.status || "连接中"}`)
       : (p.injectBlockReason || `PID ${p.pid} · 未注入`);
 
-    const actions = el("div", "sk-proc-actions");
+    const actions = el("div", "sk-row-actions");
     if (isBot) {
       if (p.injected) {
         actions.append(
@@ -790,22 +1136,23 @@ function renderProcesses(proto) {
       }
     } else if (isOwner) {
       actions.append(
-        h("span", { class: "hud-btn xs ghost icon-only", title: p.injectBlockReason, style: { opacity: "0.65", pointerEvents: "none" } }, createIcon("lock", 12))
+        h("span", { class: "sk-lock-chip", title: p.injectBlockReason || "大号已硬锁定禁止注入" }, createIcon("lock", 12), el("span", "", "已锁"))
       );
     }
 
-    const row = h(
-      "div",
-      { class: "sk-proc-row" },
+    procListEl.append(
       h(
         "div",
-        { class: "sk-proc-meta" },
-        h("div", { class: "sk-proc-title" }, el("span", "hud-truncate", titleText), roleTag),
-        el("div", "sk-proc-sub", stateDesc)
-      ),
-      actions
+        { class: "hud-list-row" },
+        h(
+          "div",
+          { class: "sk-row-meta" },
+          h("div", { class: "sk-row-title" }, el("span", "hud-truncate", titleText), roleTag),
+          el("div", "sk-row-sub", stateDesc)
+        ),
+        actions
+      )
     );
-    procListEl.append(row);
   }
 }
 
@@ -813,86 +1160,93 @@ function renderStatus(data) {
   lastStatus = data;
   const s = data.sumika || {};
   const p = data.protocol || {};
+  const receiving = s.phase === "receiving";
 
-  patchText(phaseBadge, phaseLabel(s.phase));
-  phaseBadge.className = "hud-badge sm " + (s.phase === "receiving" ? "tone-ok" : s.phase === "blocked" ? "tone-danger" : "");
+  const phaseText = phaseLabel(s.phase);
+  patchText(phaseBadge, phaseText);
+  phaseBadge.className = "hud-badge sm " + (receiving ? "tone-ok" : s.phase === "blocked" ? "tone-danger" : "");
+
   patchText(statusRightBadge, `${data.url || "http://localhost:7720"} · PID ${s.pid || "--"}`);
   wb.setStatusHint(s.reason || s.selfcheck || s.env || "运行正常");
 
-  const receiving = s.phase === "receiving";
-  recvBtn.textContent = "";
-  recvBtn.append(createIcon(receiving ? "pause" : "play", 14), el("span", "", receiving ? "停止接收" : "开始接收"));
-  recvBtn.classList.toggle("active", receiving);
+  topRecvBtn.replaceChildren(createIcon(receiving ? "pause" : "play", 14), el("span", "", receiving ? "停止接收" : "开始接收"));
+  topRecvBtn.classList.toggle("active", receiving);
 
-  oneClickBtn.disabled = Boolean(p.oneClickRunning);
+  const busyOC = Boolean(p.oneClickRunning);
+  topOneClickBtn.disabled = busyOC;
+  heroOneClickBtn.disabled = busyOC;
 
-  protoStats.map.protoState.set(
-    p.reachable ? "在线" : "未运行",
-    p.protocolKind || (p.protocolDirConfigured ? "已配目录" : "未配目录")
+  // Hero summary
+  patchText(heroTitleEl, receiving ? "正在接收 QQ 消息与链接" : `当前状态：${phaseText}`);
+  patchText(heroProtoBadge, p.reachable ? "协议端在线" : "协议端未运行");
+  heroProtoBadge.title = p.reachable ? `协议端类型：${p.protocolKind || "WebUI"} · ${p.endpoint || ""}` : "协议端尚未启动";
+  heroProtoBadge.className = "hud-badge sm " + (p.reachable ? "tone-ok" : "tone-warn");
+  const onlineCount = (p.onlineAccounts || []).length;
+  patchText(heroOnlineBadge, `在线小号 ${onlineCount}`);
+  heroOnlineBadge.className = "hud-badge sm " + (onlineCount > 0 ? "tone-accent" : "");
+  patchText(
+    heroSubEl,
+    s.connection
+      ? `OneBot ${s.connection} · 绑定小号 ${s.account || "未指定"}`
+      : (s.reason || `绑定小号 ${s.account || "未指定"} · 协议端 ${p.endpoint || "127.0.0.1:5099"}`)
   );
-  protoStats.map.botOnline.set(
-    String((p.onlineAccounts || []).length),
-    p.hasPassword ? "已存密码" : "待填密码"
-  );
+
+  // Password status & smart one-time auto-collapse when already saved
+  patchText(pwdBadge, p.hasPassword ? "密码已存" : "待填密码");
+  pwdBadge.className = "hud-badge sm " + (p.hasPassword ? "tone-ok" : "tone-warn");
   patchText(
     pwdStatusHint,
     p.hasPassword
-      ? "协议端 WebUI 密码已加密保存在 Sumika 密钥库中（可重新输入覆盖或右侧清空）。"
-      : "尚未保存协议端 WebUI 密码；填一次后即可免开浏览器精准注入小号。"
+      ? "协议端 WebUI 密码已加密存入本地密钥库，如需修改可直接覆盖或清空。"
+      : "填写一次协议端 WebUI 密码即可免开浏览器精准注入小号。"
   );
+  if (!authCollapsedSynced) {
+    authCollapsedSynced = true;
+    authSec.setCollapsed(Boolean(p.hasPassword));
+  }
 
-  renderProcesses(p);
-  renderPipeline(data);
-
-  // Overview KV summary
-  kvListEl.textContent = "";
-  const kvRows = [
-    ["当前阶段", phaseLabel(s.phase)],
-    ["绑定小号", s.account || "未指定"],
-    ["数据目录", s.dataDir || "--"],
-    ["协议端地址", p.endpoint || "--"],
-    ["构建版本", s.version || "--"],
-    ["运行自检", s.selfcheck || "正常"],
-  ];
-  for (const [k, v] of kvRows) {
-    kvListEl.append(
-      h("div", { class: "sk-kv-row" }, el("span", "sk-kv-k", k), h("span", { class: "sk-kv-v hud-selectable", title: v, text: v }))
+  // Alerts (only rendered when non-empty)
+  alertsWrap.textContent = "";
+  const alerts = s.alerts || [];
+  alertsWrap.hidden = alerts.length === 0;
+  for (const al of alerts) {
+    alertsWrap.append(
+      createAlertBanner({
+        tone: "warn",
+        title: al.title || "运行提醒",
+        description: al.body || "",
+        dismissible: false,
+      }).el
     );
   }
 
-  // Alerts
-  alertsListEl.textContent = "";
-  const alerts = s.alerts || [];
-  if (alerts.length === 0) {
-    alertsListEl.append(el("div", "sk-empty", "当前没有未恢复的运行提醒"));
-  } else {
-    for (const al of alerts) {
-      alertsListEl.append(
-        h("div", { class: "sk-alert-row hud-selectable" }, el("div", "sk-alert-title", al.title || "提醒"), el("div", "sk-alert-body", al.body || ""))
-      );
-    }
-  }
+  renderPipeline(data);
+  renderProcesses(p);
 
-  // Right pane toggles & diagnostics
+  // Runtime switches
   toggleSyncing = true;
-  swAutoRecv.setValue(Boolean(s.autoReceive), false);
+  swAutoRecvInp.checked = Boolean(s.autoReceive);
   if (typeof s.autostart === "boolean") {
-    swAutostart.setValue(s.autostart, false);
+    swAutostartInp.checked = s.autostart;
   }
   toggleSyncing = false;
 
-  diagStats.map.conn.set(s.connection ? "已连" : (receiving ? "连接中" : "未连"), s.connection || phaseLabel(s.phase));
-  diagStats.map.turns.set(String(s.runningTurns || 0), "并发对话");
-
-  diagTextEl.textContent = "";
-  const diagRows = [
-    ["环境检查", s.env || "正常"],
-    ["看门狗", s.watchdog || "独立运行"],
+  // Key-value summary using native .hud-kv-row
+  kvStackEl.textContent = "";
+  const kvRows = [
+    ["绑定小号", s.account || "未指定"],
+    ["OneBot 连接", s.connection || (receiving ? "连接中" : "未连接")],
+    ["协议端地址", p.endpoint || "--"],
     ["托管协议端", p.managedRunning ? `PID ${p.managedPid}` : "外部/未托管"],
+    ["活跃回合", String(s.runningTurns || 0)],
+    ["看门狗", s.watchdog || "独立运行"],
+    ["构建版本", s.version || "--"],
+    ["环境自检", s.selfcheck || s.env || "正常"],
+    ["数据目录", s.dataDir || "--"],
   ];
-  for (const [k, v] of diagRows) {
-    diagTextEl.append(
-      h("div", { class: "sk-kv-row" }, el("span", "sk-kv-k", k), h("span", { class: "sk-kv-v", title: v, text: v }))
+  for (const [k, v] of kvRows) {
+    kvStackEl.append(
+      h("div", { class: "hud-kv-row" }, el("span", "hud-kv-key", k), h("span", { class: "hud-kv-val", title: v, text: v }))
     );
   }
 }
@@ -901,7 +1255,10 @@ function renderLinks(view, platforms = lastPlatforms) {
   if (!view) return;
   const cfg = view.Configured || {};
   const exp = cfg.Expand || {};
-  patchText(linkStatusHint, view.RunningReason || "修改后立即热生效，自动备份配置文件。");
+  patchText(linkStatusSub, view.RunningReason || "所有开关修改后立即热生效，并自动备份配置。");
+  patchText(linkStatusBadge, exp.Enabled ? "已开启展开" : "展开已关");
+  linkStatusBadge.className = "hud-badge sm " + (exp.Enabled ? "tone-ok" : "tone-warn");
+
   linkSyncing = true;
   linkControls.enabled.setValue(Boolean(exp.Enabled), false);
   linkControls.contextEnabled.setValue(Boolean(cfg.ContextEnabled), false);
@@ -917,15 +1274,17 @@ function renderLinks(view, platforms = lastPlatforms) {
 
   proxyInput.value = cfg.Proxy || "";
   linkListMode = exp.Mode || "whitelist";
-  linkListModeSel.setValue(linkListMode, false);
+  linkListModeSel.value = linkListMode;
   linkSelectedConvs = new Set(exp.Conversations || []);
   linkSyncing = false;
 
-  // Render known QQ conversations checklist
+  patchText(linkConvCountBadge, `已选 ${linkSelectedConvs.size}`);
+
+  // Known conversations checklist
   linkConvGridEl.textContent = "";
   const known = view.KnownConversations || [];
   if (known.length === 0) {
-    linkConvGridEl.append(el("div", "sk-empty", "当前暂无已知 QQ 会话记录"));
+    linkConvGridEl.append(createEmptyState({ compact: true, icon: "users", title: "暂无已知 QQ 会话记录" }).el);
   } else {
     for (const c of known) {
       const checked = linkSelectedConvs.has(c.ID);
@@ -945,9 +1304,12 @@ function renderLinks(view, platforms = lastPlatforms) {
     }
   }
 
-  // Render per-platform switches
+  // Per-platform switches
+  const siteList = platforms || [];
+  const enabledCount = siteList.filter((p) => p.enabled).length;
+  patchText(siteCountBadge, `${enabledCount} / ${siteList.length} 已启`);
   linkPlatformsGridEl.textContent = "";
-  for (const p of platforms || []) {
+  for (const p of siteList) {
     const sw = h("input", {
       type: "checkbox",
       class: "hud-switch-input",
@@ -955,16 +1317,9 @@ function renderLinks(view, platforms = lastPlatforms) {
       onChange: () => updateLinkSetting("platformEnabled", { site: p.id, bool: sw.checked }),
     });
     linkPlatformsGridEl.append(
-      h("label", { class: "hud-switch-row", title: `平台键：${p.id}` }, el("span", "hud-truncate", p.label || p.id), sw)
+      h("label", { class: "hud-switch-row", title: `站点标识：${p.id}` }, el("span", "hud-truncate", p.label || p.id), sw)
     );
   }
-}
-
-function fmtTimestamp(ms) {
-  if (!ms) return "--";
-  const d = new Date(ms);
-  const p = (n) => String(n).padStart(2, "0");
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
 async function refreshHistory(reloadConvs = false) {
@@ -978,12 +1333,13 @@ async function refreshHistory(reloadConvs = false) {
         const name = c.title || maskConversation(c.conversation);
         opts.push({ value: c.conversation, label: `[${tag}] ${name}` });
       }
-      const valid = opts.some((o) => o.value === historySelectedConv);
-      if (!valid) historySelectedConv = "__recent_images__";
+      if (!opts.some((o) => o.value === historySelectedConv)) {
+        historySelectedConv = "__recent_images__";
+      }
       histConvSelect.setOptions(opts, historySelectedConv);
+      syncHistoryToolbar();
     } catch (err) {
-      histContentEl.textContent = "";
-      histContentEl.append(el("div", "sk-empty", `读取 QQ 会话失败：${err.message}`));
+      showToast(`读取 QQ 会话失败：${err.message}`, { tone: "danger" });
       return;
     }
   }
@@ -991,14 +1347,18 @@ async function refreshHistory(reloadConvs = false) {
 }
 
 async function loadHistoryContent(append) {
+  syncHistoryToolbar();
   if (historySelectedConv === "__recent_images__") {
-    histMoreBtn.style.display = "none";
     try {
       const data = await apiGet("/api/history/images/recent?limit=48");
-      renderRecentImages(data.images || []);
+      recentImages = data.images || [];
+      imageGrid.setItems(recentImages);
+      patchText(histCountBadge, `${recentImages.length} 张`);
     } catch (err) {
-      histContentEl.textContent = "";
-      histContentEl.append(el("div", "sk-empty", `加载近期图片失败：${err.message}`));
+      recentImages = [];
+      imageGrid.setItems([]);
+      imageGrid.setEmptyText(`加载近期图片失败：${err.message}`);
+      patchText(histCountBadge, "0 张");
     }
     return;
   }
@@ -1013,67 +1373,46 @@ async function loadHistoryContent(append) {
     const data = await apiGet(`/api/history/messages?${qs.toString()}`);
     const pageMsgs = data.messages || [];
     historyNextCursor = data.nextCursor || "";
-    histMoreBtn.style.display = data.hasMore && historyNextCursor ? "" : "none";
+    histMoreBtn.hidden = !(data.hasMore && historyNextCursor);
     historyMessages = append ? [...pageMsgs, ...historyMessages] : pageMsgs;
     renderHistoryMessages(historyMessages);
   } catch (err) {
-    histContentEl.textContent = "";
-    histContentEl.append(el("div", "sk-empty", `读取消息历史失败：${err.message}`));
+    msgListHost.textContent = "";
+    msgListHost.hidden = true;
+    msgEmptyHost.replaceChildren(createEmptyState({ icon: "inbox", title: "读取消息历史失败", description: err.message }).el);
+    patchText(histCountBadge, "0 条");
   }
-}
-
-function renderRecentImages(images) {
-  histContentEl.textContent = "";
-  if (!images || images.length === 0) {
-    histContentEl.append(el("div", "sk-empty", "近期暂无已下载的 QQ 图片记录"));
-    return;
-  }
-  const grid = el("div", "sk-img-grid");
-  for (const img of images) {
-    const thumb = h("img", { class: "sk-img-thumb", src: img.thumbUrl, loading: "lazy", alt: img.summary || "图片" });
-    const wrap = h("div", { class: "sk-img-thumb-wrap", onClick: () => openLightbox(img) }, thumb);
-    const dim = img.width && img.height ? `${img.width}×${img.height}` : (img.animated ? "动图" : "图片");
-    const copyBtn = h(
-      "button",
-      {
-        type: "button",
-        class: "hud-btn xs ghost icon-only",
-        title: "复制此图原图 URL（供识图工具使用）",
-        onClick: (e) => {
-          e.stopPropagation();
-          navigator.clipboard?.writeText(`${location.origin}${img.url}`).then(() => showToast("已复制原图 URL", { tone: "ok" }));
-        },
-      },
-      createIcon("copy", 12)
-    );
-    const card = h(
-      "div",
-      { class: "sk-img-card" },
-      wrap,
-      h(
-        "div",
-        { class: "sk-img-meta" },
-        el("div", "sk-img-title", `${img.title || maskConversation(img.conversation)} · ${img.senderName || "群友"}`),
-        h("div", { class: "sk-img-sub" }, el("span", "hud-truncate", `${fmtTimestamp(img.createdAt)} · ${dim}`), copyBtn)
-      )
-    );
-    grid.append(card);
-  }
-  histContentEl.append(grid);
 }
 
 function renderHistoryMessages(msgs) {
-  histContentEl.textContent = "";
+  msgListHost.textContent = "";
+  msgEmptyHost.textContent = "";
+  patchText(histCountBadge, `${msgs ? msgs.length : 0} 条`);
   if (!msgs || msgs.length === 0) {
-    histContentEl.append(el("div", "sk-empty", historyImagesOnly ? "当前页没有含图消息" : "暂无消息记录"));
+    msgListHost.hidden = true;
+    msgEmptyHost.append(
+      createEmptyState({
+        icon: "inbox",
+        title: historyImagesOnly ? "当前页没有含图消息" : "暂无消息记录",
+      }).el
+    );
     return;
   }
-  // Display newest first for quick scanning in console
+  msgListHost.hidden = false;
+
   const ordered = [...msgs].reverse();
+  const allImgs = [];
   for (const m of ordered) {
-    const row = h(
-      "div",
-      { class: "sk-msg-row" },
+    if (m.images && m.images.length) {
+      for (const img of m.images) allImgs.push(img);
+    }
+  }
+
+  let imgOffset = 0;
+  for (const m of ordered) {
+    const item = h(
+      "article",
+      { class: "sk-msg-item" },
       h(
         "div",
         { class: "sk-msg-head" },
@@ -1082,38 +1421,41 @@ function renderHistoryMessages(msgs) {
       )
     );
     if (m.text) {
-      row.append(el("div", "sk-msg-text hud-selectable", m.text));
+      item.append(el("div", "sk-msg-text hud-selectable", m.text));
     }
     if (m.images && m.images.length > 0) {
       const thumbs = el("div", "sk-msg-thumbs");
       for (const img of m.images) {
-        thumbs.append(
-          h("img", {
-            class: "sk-msg-thumb",
-            src: img.thumbUrl,
-            loading: "lazy",
-            title: `点击预览原图（${img.width || "?"}×${img.height || "?"}）`,
-            onClick: () => openLightbox(img),
-          })
-        );
+        const idx = imgOffset++;
+        const thumbEl = h("img", {
+          class: "sk-msg-thumb",
+          src: img.thumbUrl,
+          loading: "lazy",
+          alt: img.summary || "图片",
+          title: `点击预览原图（${img.width || "?"}×${img.height || "?"}）`,
+          onClick: (e) => openImagesInViewer(allImgs, idx, e.currentTarget),
+        });
+        thumbs.append(thumbEl);
       }
-      row.append(thumbs);
+      item.append(thumbs);
     }
-    histContentEl.append(row);
+    msgListHost.append(item);
   }
 }
 
 function renderGates(groups) {
   gateListEl.textContent = "";
+  patchText(gatesCountBadge, `${groups ? groups.length : 0} 群`);
   if (!groups || groups.length === 0) {
-    gateListEl.append(el("div", "sk-empty", "当前没有已记录的 QQ 群聊"));
+    gateListEl.append(createEmptyState({ compact: true, icon: "users", title: "当前没有已记录的 QQ 群聊" }).el);
     return;
   }
   for (const g of groups) {
     const modeLabel = g.mode === "speak" ? "开口" : g.mode === "dry" ? "试运行" : "关闭";
     const modeCls = g.mode === "speak" ? "tone-ok" : g.mode === "dry" ? "tone-warn" : "";
-    const actions = el("div", "sk-gate-actions");
-    actions.append(
+    const actions = h(
+      "div",
+      { class: "sk-row-actions" },
       h("button", {
         type: "button",
         class: "hud-btn xs" + (g.mode === "dry" ? " active" : " ghost"),
@@ -1132,12 +1474,17 @@ function renderGates(groups) {
     gateListEl.append(
       h(
         "div",
-        { class: "sk-gate-row" },
+        { class: "hud-list-row" },
         h(
           "div",
-          { class: "sk-gate-meta" },
-          h("div", { class: "sk-gate-title" }, el("span", "hud-truncate", g.name || maskConversation(g.conversation)), el("span", `hud-badge ${modeCls}`, modeLabel)),
-          el("div", "sk-gate-sub", `${maskConversation(g.conversation)}${g.actual && g.actual !== g.mode ? ` · 实际 ${g.actual}` : ""}`)
+          { class: "sk-row-meta" },
+          h(
+            "div",
+            { class: "sk-row-title" },
+            el("span", "hud-truncate", g.name || maskConversation(g.conversation)),
+            el("span", `hud-badge ${modeCls}`, modeLabel)
+          ),
+          el("div", "sk-row-sub", `${maskConversation(g.conversation)}${g.actual && g.actual !== g.mode ? ` · 实际 ${g.actual}` : ""}`)
         ),
         actions
       )
@@ -1145,19 +1492,22 @@ function renderGates(groups) {
   }
 }
 
-// ---------------- Actions ----------------
+// =========================================================================
+// Actions & Data Fetching
+// =========================================================================
 async function runAction(path, body, okMsg) {
   try {
     await apiPost(path, body);
     if (okMsg) showToast(okMsg, { tone: "ok" });
     await refreshStatus();
   } catch (err) {
-    showToast(err.message, { tone: "err", duration: 3500 });
+    showToast(err.message, { tone: "danger", duration: 3500 });
   }
 }
 
 async function runOneClick(launchQQ) {
-  oneClickBtn.disabled = true;
+  topOneClickBtn.disabled = true;
+  heroOneClickBtn.disabled = true;
   showToast("开始执行一键启动与小号精准注入…", { duration: 2200 });
   try {
     const data = await apiPost("/api/protocol/oneclick", {
@@ -1171,13 +1521,14 @@ async function runOneClick(launchQQ) {
     showToast(err.message, { tone: "warn", duration: 4000 });
     await refreshStatus();
   } finally {
-    oneClickBtn.disabled = false;
+    topOneClickBtn.disabled = false;
+    heroOneClickBtn.disabled = false;
   }
 }
 
 async function toggleReceive() {
   const receiving = lastStatus?.sumika?.phase === "receiving";
-  recvBtn.disabled = true;
+  topRecvBtn.disabled = true;
   try {
     if (receiving) {
       await apiPost("/api/receive/stop");
@@ -1188,9 +1539,9 @@ async function toggleReceive() {
     }
     await refreshStatus();
   } catch (err) {
-    showToast(err.message, { tone: "err", duration: 3200 });
+    showToast(err.message, { tone: "danger", duration: 3200 });
   } finally {
-    recvBtn.disabled = false;
+    topRecvBtn.disabled = false;
   }
 }
 
@@ -1200,7 +1551,7 @@ async function setGate(conversation, mode) {
     showToast(`群聊档位已调整为 ${mode}`, { tone: "ok" });
     await refreshGates();
   } catch (err) {
-    showToast(err.message, { tone: "err", duration: 3200 });
+    showToast(err.message, { tone: "danger", duration: 3200 });
   }
 }
 
@@ -1220,7 +1571,7 @@ async function refreshLinks() {
     lastPlatforms = data.platforms || [];
     renderLinks(lastLinks, lastPlatforms);
   } catch (err) {
-    patchText(linkStatusHint, `读取链接设置失败：${err.message}`);
+    patchText(linkStatusSub, `读取链接设置失败：${err.message}`);
   }
 }
 
@@ -1231,7 +1582,7 @@ async function refreshGates() {
     renderGates(lastGates);
   } catch (err) {
     gateListEl.textContent = "";
-    gateListEl.append(el("div", "sk-empty", `读取群聊档位失败：${err.message}`));
+    gateListEl.append(createEmptyState({ compact: true, icon: "inbox", title: "读取群聊档位失败", description: err.message }).el);
   }
 }
 
@@ -1259,7 +1610,7 @@ function connectSSE() {
   eventSource = new EventSource("/api/events");
   eventSource.addEventListener("ready", () => {
     patchText(sseBadge, "实时流已连");
-    sseBadge.className = "hud-badge sm tone-ok";
+    sseBadge.className = "hud-badge xs tone-ok";
   });
   eventSource.addEventListener("status", (ev) => {
     try {
@@ -1279,15 +1630,20 @@ function connectSSE() {
   });
   eventSource.onerror = () => {
     patchText(sseBadge, "重连中");
-    sseBadge.className = "hud-badge sm tone-warn";
+    sseBadge.className = "hud-badge xs tone-warn";
   };
 }
 
 async function refreshAll(notify = false) {
-  await Promise.all([refreshStatus(), refreshLinks(), refreshGates()]);
+  const jobs = [refreshStatus()];
+  if (activeView === "history") jobs.push(refreshHistory(true));
+  if (activeView === "links") jobs.push(refreshLinks());
+  if (activeView === "gates") jobs.push(refreshGates());
+  await Promise.all(jobs);
   if (notify) showToast("已刷新", { duration: 1200 });
 }
 
 // ---------------- Boot ----------------
+switchView(activeView);
 await Promise.all([refreshStatus(), loadInitialLogs()]);
 connectSSE();
