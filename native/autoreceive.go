@@ -31,13 +31,8 @@ func (s *shell) initSettings() {
 	}
 	s.recvMu.Lock()
 	s.autoRecv.Store(on)
-	if s.a != nil {
-		s.a.post(func() {})
-	}
 	s.recvMu.Unlock()
 	s.settings.Store(st)
-	s.loadAppearance(st)
-	s.loadMainView(st)
 }
 
 // maybeAutoReceive 宿主 start 返回以后调：开着、并且现在正好是只看历史或本地可用，才开始接收。
@@ -123,77 +118,19 @@ func logAutoReceiveEnd(r receiveResult, logf func(string, ...any)) {
 func (s *shell) setAutoReceive(on bool) error {
 	st := s.settings.Load()
 	if st == nil {
-		err := errors.New("没找到数据目录，改不了这个开关")
-		s.reportSettingsError(err)
-		return err
+		return errors.New("没找到数据目录，改不了这个开关")
 	}
 	s.recvMu.Lock()
 	defer s.recvMu.Unlock()
 	if err := st.SetAutoReceive(on); err != nil {
 		s.logf("改启动后自动接收 QQ 失败：%v", err)
-		s.reportSettingsError(err)
 		return err
 	}
 	s.autoRecv.Store(on)
-	if s.a != nil {
-		s.a.post(func() {})
-	}
 	if on {
 		s.logf("启动后自动接收 QQ：已打开")
 	} else {
 		s.logf("启动后自动接收 QQ：已关闭")
 	}
 	return nil
-}
-
-// reportSettingsError 把失败原因放进状态区（和"改开机启动失败"一个位置），写界面状态要回到界面线程
-func (s *shell) reportSettingsError(err error) {
-	s.a.post(func() { s.a.status = "改启动后自动接收失败：" + err.Error() })
-}
-
-func (s *shell) loadAppearance(st *desksettings.Store) {
-	s.loadBundledFont()
-	settings, err := st.Appearance()
-	reset := errors.Is(err, desksettings.ErrTextReset)
-	if err != nil {
-		s.logf("读主题失败，使用默认：%v", err)
-	}
-	if reset {
-		// 不合法的字号/字体已重置为默认：写回一次，下次启动不再重报。
-		if werr := st.SetAppearance(settings); werr != nil {
-			s.logf("存主题失败：%v", werr)
-		}
-	}
-	s.a.post(func() {
-		a := s.a
-		// 启动读取晚到时，用户已经改过的外观不能被旧快照覆盖。
-		if a.look.revision == 0 {
-			a.look.settings, a.look.inited = settings, true
-			if err != nil {
-				a.look.notice = "读主题失败，已用默认：" + err.Error()
-			}
-		}
-		a.look.save = func(v desksettings.Appearance, revision uint64) { go s.writeAppearance(st, v, revision) }
-		if a.look.revision > 0 {
-			a.look.save(a.look.settings, a.look.revision)
-		}
-	})
-}
-
-func (s *shell) writeAppearance(st *desksettings.Store, v desksettings.Appearance, revision uint64) {
-	s.themeMu.Lock()
-	defer s.themeMu.Unlock()
-	if revision <= s.themeWritten {
-		return
-	}
-	if err := st.SetAppearance(v); err != nil {
-		s.logf("存主题失败：%v", err)
-		s.a.post(func() {
-			if s.a.look.revision == revision {
-				s.a.look.notice = "主题已应用，但没有存上：" + err.Error()
-			}
-		})
-		return
-	}
-	s.themeWritten = revision
 }

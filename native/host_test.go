@@ -23,6 +23,8 @@ func refuseDial(context.Context, string, string) (net.Conn, error) {
 	return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
 }
 
+const uiWaitLimit = 5 * time.Second
+
 // hostFixture 用真实迁移建临时 Go 库；配置里一个编造的小号没写协议端地址，receive 一定开不了。
 func hostFixture(t *testing.T) backend.Options {
 	t.Helper()

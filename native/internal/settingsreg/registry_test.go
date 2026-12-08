@@ -149,7 +149,7 @@ func TestConstraintsAndEffect(t *testing.T) {
 	for _, e := range entries {
 		byEntry[e.Key] = e
 	}
-	for _, tc := range []struct{ key, effect string }{{"plugins.sessions", "重启接收"}, {"reply.deny", "重启接收"}, {"linkReader.proxy", "重启接收"}, {"linkReader.expand.startEmoji", "立即"}, {"agent.maxLive", "重启接收"}, {"agent.context.window", "下一轮对话"}, {"linkReader.expand.enabled", "立即"}, {"desktop.appearance", "立即"}} {
+	for _, tc := range []struct{ key, effect string }{{"plugins.sessions", "重启接收"}, {"reply.deny", "重启接收"}, {"linkReader.proxy", "重启接收"}, {"linkReader.expand.startEmoji", "立即"}, {"agent.maxLive", "重启接收"}, {"agent.context.window", "下一轮对话"}, {"linkReader.expand.enabled", "立即"}, {"desktop.appearance", "尚未生效"}} {
 		if got := byEntry[tc.key].Effect; got != tc.effect {
 			t.Errorf("%s 生效时间 %s", tc.key, got)
 		}
@@ -346,7 +346,7 @@ func TestInertKeysAreHonest(t *testing.T) {
 		"console.host", "console.port", "charactersDir", "characters.*.groupReminder", "characters.*.topic",
 		"qq.qqDir", "qq.qqDataDir", "qq.protocolDir", "qq.protocolLogDir",
 		"agent.lifecycle.recoverInputs", "agent.budget.maxCostMicros", "agent.context.topicCompactAt",
-		"trace.debug", "desktop.autostart", "desktop.closeBehavior", "card.*.avatar", "desktop.newInterface", "platform.connection",
+		"trace.debug", "desktop.appearance", "desktop.panes", "desktop.autostart", "desktop.closeBehavior", "card.*.avatar", "desktop.newInterface", "platform.connection",
 		"characters.*.adultPreset", "notifications.alerts", "notifications.autostart", "occupation", "platform.selectedAccount",
 		"shortcuts.registered", "plugins.builtins", "backup.mediaRetention",
 	}

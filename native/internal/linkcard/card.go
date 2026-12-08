@@ -6,20 +6,18 @@ import (
 	"context"
 	"errors"
 	"image"
-	"image/color"
-	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"io"
-	"math"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	// Steam 创意工坊等站的封面是 WebP，常是 VP8X 扩展格式（x/image/webp 只认基础格式，会报 invalid format）；
-	// 这个纯 Go 解码器认全部 WebP（含动图，取第一帧），导入后 image.Decode 才认。根包的动图解码也用它。
+	// 这个纯 Go 解码器认全部 WebP（含动图，取第一帧），导入后 image.Decode 才认。
 	_ "github.com/gen2brain/vpx/webp"
+
+	"sumika-native/internal/assets/svgdoc"
 )
 
 const Width = 720
@@ -31,17 +29,16 @@ const maxHeight = 960
 const (
 	DefaultTweetMaxHeight = 0
 	TweetHardMaxHeight    = 8000
-	// tweetMinMaxHeight 是封顶值的下限：再小连头像加一两行字都排不下
-	TweetMinMaxHeight = 480
+	TweetMinMaxHeight     = 480
 )
 const maxEncoded = 2_000_000
 
 // 通用链接卡片的浅色底板配色与默认字体（沿用原有纯白浅色卡片样式）。
 var (
-	cardBackground = ui.RGB(255, 255, 255)
-	cardSurface    = ui.RGB(255, 255, 255)
-	cardText       = ui.RGB(0, 0, 0)
-	cardTextMuted  = ui.RGB(153, 153, 153)
+	cardBackground = rgb(255, 255, 255)
+	cardSurface    = rgb(255, 255, 255)
+	cardText       = rgb(0, 0, 0)
+	cardTextMuted  = rgb(153, 153, 153)
 )
 
 const cardDefaultFont = ""
@@ -50,7 +47,7 @@ const cardDefaultFont = ""
 type Data struct {
 	Title, Author, DateDuration string
 	Stats                       []string
-	Cover                       *ui.Bitmap
+	Cover                       *Bitmap
 	// CoverIssue 非空说明有封面但没取到或解不开：画一块占位并写这句话。
 	// Cover 和 CoverIssue 都空说明这个页面本来就没有封面（比如 Mastodon 帖子），不画封面区。
 	CoverIssue string
@@ -69,25 +66,16 @@ type Output struct {
 	Coverage *Coverage
 }
 
-// Options 是渲染器的设置；零值能用（配色按北京时间、字体从 exe 旁的 fonts/ 和系统字体目录找）。
+// Options 是渲染器的设置；零值能用（配色按北京时间、字体从 exe 旁的 fonts/ 和开发目录找）。
 type Options struct {
-	// Theme 每次画推特卡片时问一次：auto / light / dark（linkReader.expand.tweetCard.theme）；nil 当 auto
-	Theme func() string
-	// MaxHeight 每次画推特卡片时问一次：卡片高度封顶（图上像素，linkReader.expand.tweetCard.maxHeight）；
-	// 0 不封顶（长推文整张画出来，硬上限 TweetHardMaxHeight）；nil 或负数当 DefaultTweetMaxHeight（0，不封顶）
-	MaxHeight func() int
-	// Now 是时钟，配色按它的北京时间；nil 用 time.Now
-	Now func() time.Time
-	// Logf 记字体没加载、缺字兜底这类事；nil 不记
-	Logf func(string, ...any)
-	// FontPaths 是文渊圆体的候选文件，取第一个读得到的；空就找 exe 旁边 fonts/ 里的
-	FontPaths []string
-	// FallbackFontPaths 是 Maple Mono NF CN 常规体的候选文件（同目录的 -Bold 一起注册）；nil 找系统和当前用户的字体目录，空切片表示不用
+	Theme             func() string
+	MaxHeight         func() int
+	Now               func() time.Time
+	Logf              func(string, ...any)
+	FontPaths         []string
 	FallbackFontPaths []string
-	// EmojiDir 是 Twemoji 的 SVG 目录（文件名是码位，如 1f44d.svg）；空就找 exe 旁边的 twemoji/，再找本机开发用的 native/twemoji。
-	// 都没有时表情交字体画，并写一条加载问题
-	EmojiDir string
-	// register 只给测试换：注册字体给 mygo；nil 直接用 ui.RegisterFont（mygo v0.11+ 已内置按字族与内容去重）
+	EmojiDir          string
+	// register 只给测试观测字体加载回调；nil 表示无需额外注册回调。
 	register func([]byte, string) error
 }
 type request struct {
@@ -102,7 +90,7 @@ type response struct {
 	err error
 }
 
-// Renderer 独占离屏 Context；并发调用排入同一个 worker。
+// Renderer 独占离屏渲染 worker；并发调用排入同一个 worker。
 type Renderer struct {
 	jobs         chan request
 	stop         chan struct{}
@@ -111,19 +99,18 @@ type Renderer struct {
 	warmupOnce   sync.Once
 	opt          Options
 	useFontCache bool
-	fonts        *fontSet // 第一次画推特卡片或后台预热时在 worker 里加载
+	fonts        *fontSet
 }
 
 func New() *Renderer { return NewWith(Options{}) }
 
-// NewWith 按设置建渲染器（推特卡片要配色、时钟、字体）。
 func NewWith(o Options) *Renderer {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
 	useFontCache := o.register == nil
 	if o.register == nil {
-		o.register = ui.RegisterFont
+		o.register = func([]byte, string) error { return nil }
 	}
 	r := &Renderer{jobs: make(chan request), stop: make(chan struct{}), done: make(chan struct{}), opt: o, useFontCache: useFontCache}
 	go func() {
@@ -160,7 +147,6 @@ func NewWith(o Options) *Renderer {
 	return r
 }
 
-// tweetCap 是这一刻推特卡片的高度封顶（图上像素）：0 是不封顶；超过硬上限的按硬上限，太小的按下限。
 func (r *Renderer) tweetCap() int {
 	v := DefaultTweetMaxHeight
 	if r.opt.MaxHeight != nil {
@@ -174,13 +160,10 @@ func (r *Renderer) tweetCap() int {
 	return v
 }
 
-// Uncapped 说现在推特卡片是不是不封顶（宿主据此决定要不要把长文里的配图按段落位置交进来）。
 func (r *Renderer) Uncapped() bool { return r.tweetCap() == 0 }
 
 func (r *Renderer) Close() { r.once.Do(func() { close(r.stop) }); <-r.done }
 
-// WarmupFonts 在渲染 worker 中异步预热推特卡片字体（如 48 MB 文渊圆体），
-// 消除首张推特卡片渲染时的读盘与字表解析卡顿。幂等、不阻塞调用方，也不会阻挡 Close。
 func (r *Renderer) WarmupFonts() {
 	if r == nil {
 		return
@@ -210,12 +193,10 @@ func (r *Renderer) Render(ctx context.Context, d Data) (Output, error) {
 	return r.submit(ctx, request{ctx: ctx, data: d, done: make(chan response, 1)})
 }
 
-// RenderTweet 画一张推特卡片（tweet.go）；文字须由宿主先过文字守卫（Tweet.Semantic）。
 func (r *Renderer) RenderTweet(ctx context.Context, t Tweet) (Output, error) {
 	return r.submit(ctx, request{ctx: ctx, tweet: &t, done: make(chan response, 1)})
 }
 
-// renderTweet 在 worker 里跑：字体第一次用时加载（若已后台预热则直接复用），加载问题和缺字写日志
 func (r *Renderer) renderTweet(t Tweet) (Output, error) {
 	r.ensureFonts()
 	setting := ThemeAuto
@@ -262,8 +243,8 @@ func (r *Renderer) submit(ctx context.Context, j request) (Output, error) {
 }
 
 // DecodeCover 在分配像素之前检查实际容器尺寸，不把封面尺寸当视频尺寸。
-func DecodeCover(b []byte) (*ui.Bitmap, error) { return DecodeCoverReader(bytes.NewReader(b)) }
-func DecodeCoverReader(r io.ReadSeeker) (*ui.Bitmap, error) {
+func DecodeCover(b []byte) (*Bitmap, error) { return DecodeCoverReader(bytes.NewReader(b)) }
+func DecodeCoverReader(r io.ReadSeeker) (*Bitmap, error) {
 	cfg, _, err := image.DecodeConfig(r)
 	if err != nil {
 		return nil, err
@@ -278,72 +259,93 @@ func DecodeCoverReader(r io.ReadSeeker) (*ui.Bitmap, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ui.NewBitmap(img), nil
+	return NewBitmap(img), nil
 }
 
 func render(d Data) (Output, error) {
+	fs := getDefaultCardFonts()
 	var out Output
-	var layoutErr error
-	h := 0
-	bg := cardBackground
-	img := ui.Render(func(c *ui.Context) {
-		c.Root().Background(ui.Transparent) // 根节点默认铺主题底色（不透明），文字落在上面会按子像素画
-		out.Layout = out.Layout[:0]
-		y := 24
-		// 不给整张画布铺不透明底：文字落在不透明背景上会按子像素（LCD）抗锯齿画，一像素宽的竖线和字边带红蓝彩边（新 B-3）。
-		// 先画在透明画布上（灰度抗锯齿），出图前再合到背景色上（render 末尾）。
-		if d.Cover != nil || d.CoverIssue != "" {
-			ui.Box(c).Absolute().Left(24).Top(float32(y)).Size(672, 378).Background(cardSurface).Radius(16).Clip().Children(func() {
-				if d.Cover != nil {
-					ui.Image(c, d.Cover).Fill().Fit(ui.Contain)
-				} else {
-					ui.Text(c, "封面不可用").FontSize(24).TextColor(cardTextMuted)
-				}
-			})
-			out.Layout = append(out.Layout, FieldLayout{Name: "cover", X: 24, Y: y, W: 672, H: 378})
-			y += 378 + 16
-		}
-		add := func(name, text string, size, line float32, limit int, gap int) {
-			if strings.TrimSpace(text) == "" {
-				return // 没有的字段不占一行（以前卡片下面空出一块，Steam、Spotify、TikTok 样张）
-			}
-			_, measured := c.MeasureText(672, ui.Span{Text: text, Font: cardDefaultFont, Size: size})
-			// 只用实际字体度量确定行数；固定行高与绘制使用同一字阶。
-			_, one := c.MeasureText(0, ui.Span{Text: "国Ag", Font: cardDefaultFont, Size: size})
-			n := max(1, int(math.Ceil(float64(measured/max(one, 1)))))
-			if limit > 0 {
-				n = min(n, limit)
-			}
-			height := n * int(line)
-			if y+height+26 > maxHeight {
-				layoutErr = errors.New("卡片关键数据无法在960像素内排完")
-				return
-			}
-			ui.Text(c, text).Absolute().Left(24).Top(float32(y)).Size(672, float32(height)).Font(cardDefaultFont).FontSize(size).FixedLineHeight(line).MaxLines(n).TextColor(cardText)
-			out.Layout = append(out.Layout, FieldLayout{Name: name, Text: text, X: 24, Y: y, W: 672, H: height})
-			y += height + gap
-		}
-		add("title", d.Title, 30, 40, 2, 16)
-		add("author", d.Author, 28, 36, 1, 16)
-		add("date-duration", d.DateDuration, 24, 32, 0, 0)
-		for _, s := range d.Stats {
-			add("stats", s, 24, 32, 0, 0)
-		}
-		if d.CoverIssue != "" {
-			add("cover-issue", d.CoverIssue, 24, 32, 0, 0)
-		}
-		h = y + 26
-	}, Width, maxHeight, 1)
-	if layoutErr != nil {
-		return Output{}, layoutErr
+	type textItem struct {
+		layout textLayout
+		x, y   int
+		w, h   int
 	}
+	var items []textItem
+
+	y := 24
+	hasCover := d.Cover != nil || d.CoverIssue != ""
+	coverY := y
+	if hasCover {
+		out.Layout = append(out.Layout, FieldLayout{Name: "cover", X: 24, Y: y, W: 672, H: 378})
+		y += 378 + 16
+	}
+
+	add := func(name, text string, size, line float32, limit int, gap int) error {
+		if strings.TrimSpace(text) == "" {
+			return nil
+		}
+		tl := shapeRichLayout(fs, []textSpan{{Text: text}}, size, line, 400, 672, limit, cardText, plainFeatures)
+		n := max(1, len(tl.lines))
+		height := n * int(line)
+		// Normalize each line's Y/Height to the fixed grid line height.
+		for i := range tl.lines {
+			tl.lines[i].y = float32(i) * line
+			tl.lines[i].height = line
+		}
+		tl.h = float32(height)
+		if y+height+26 > maxHeight {
+			return errors.New("卡片关键数据无法在960像素内排完")
+		}
+		out.Layout = append(out.Layout, FieldLayout{Name: name, Text: text, X: 24, Y: y, W: 672, H: height})
+		items = append(items, textItem{layout: tl, x: 24, y: y, w: 672, h: height})
+		y += height + gap
+		return nil
+	}
+
+	if err := add("title", d.Title, 30, 40, 2, 16); err != nil {
+		return Output{}, err
+	}
+	if err := add("author", d.Author, 28, 36, 1, 16); err != nil {
+		return Output{}, err
+	}
+	if err := add("date-duration", d.DateDuration, 24, 32, 0, 0); err != nil {
+		return Output{}, err
+	}
+	for _, s := range d.Stats {
+		if err := add("stats", s, 24, 32, 0, 0); err != nil {
+			return Output{}, err
+		}
+	}
+	if d.CoverIssue != "" {
+		if err := add("cover-issue", d.CoverIssue, 24, 32, 0, 0); err != nil {
+			return Output{}, err
+		}
+	}
+	h := y + 26
 	if h > maxHeight {
 		return Output{}, errors.New("卡片高度超限")
 	}
-	flat := image.NewRGBA(img.Bounds())
-	draw.Draw(flat, flat.Bounds(), &image.Uniform{C: color.RGBA{R: bg.R, G: bg.G, B: bg.B, A: 255}}, image.Point{}, draw.Src)
-	draw.Draw(flat, flat.Bounds(), img, img.Bounds().Min, draw.Over)
-	if err := encode(&out, flat, h); err != nil {
+
+	img := image.NewRGBA(image.Rect(0, 0, Width, h))
+	fillSolid(img, cardBackground)
+
+	if hasCover {
+		cr := svgdoc.Rect{X: 24, Y: float32(coverY), W: 672, H: 378}
+		svgdoc.FillRoundedRect(img, nil, cr, 16, cardSurface)
+		if d.Cover != nil {
+			var cp svgdoc.Path
+			cp.AppendRoundedRect(float64(cr.X), float64(cr.Y), float64(cr.W), float64(cr.H), 16, 16)
+			clip := svgdoc.MaskPath(image.Rect(24, coverY, 24+672, coverY+378), &cp, false)
+			drawBitmapFit(img, clip, d.Cover, cr, false)
+		} else {
+			tl := shapeRichLayout(fs, []textSpan{{Text: "封面不可用"}}, 24, 32, 400, 672, 1, cardTextMuted, plainFeatures)
+			drawTextLayout(img, nil, tl, 24, float32(coverY)+(378-tl.h)/2, 672, 1, alignCenter)
+		}
+	}
+	for _, it := range items {
+		drawTextLayout(img, nil, it.layout, float32(it.x), float32(it.y), float32(it.w), 1, alignStart)
+	}
+	if err := encode(&out, img, h); err != nil {
 		return Output{}, err
 	}
 	return out, nil
@@ -365,8 +367,6 @@ func (w boundedBuffer) Write(p []byte) (int, error) {
 	return w.buf.Write(p)
 }
 
-// likelyExceedsPNG 对超长卡片抽样估算像素复杂度：纯文字长图背景大片均一仍适合 PNG，
-// 含多张大配图或高熵纹理的超长卡片直接跳过注定超限的 PNG 编码，直出 JPEG 90。
 func likelyExceedsPNG(img *image.RGBA, h int) bool {
 	if h < cardDirectJPEGHeight {
 		return false
@@ -404,8 +404,6 @@ func likelyExceedsPNG(img *image.RGBA, h int) bool {
 	return samples > 0 && int64(w)*int64(maxY)*int64(varied)/int64(samples) > 700_000
 }
 
-// encode 把渲染出的图裁到 h 高：普通卡片用 PNG BestSpeed（超 2 MB 提前中断改 JPEG 90/80/70）；
-// 超长且高复杂度的多图卡片直接跳过注定超限的 PNG，直出 JPEG 90/80/70，再超就报错。
 func encode(out *Output, img *image.RGBA, h int) error {
 	out.Width, out.Height = Width, h
 	cropped := img.SubImage(image.Rect(0, 0, Width, h))
@@ -425,7 +423,6 @@ func encode(out *Output, img *image.RGBA, h int) error {
 			return err
 		}
 	}
-	// 超过 2 MB 改 JPEG 90；很高的推特卡片（不封顶的长推文）还可能超，再降到 80、70
 	for _, q := range []int{90, 80, 70} {
 		b.Reset()
 		if err := jpeg.Encode(&b, cropped, &jpeg.Options{Quality: q}); err != nil {

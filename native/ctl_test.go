@@ -18,8 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
-
 	backend "sumika-native/internal/app"
 	"sumika-native/internal/ctlproto"
 	"sumika-native/internal/ctlserver"
@@ -60,10 +58,8 @@ func newCtlEnvWith(t *testing.T, demo bool, opt backend.Options) *ctlEnv {
 	t.Helper()
 	e := &ctlEnv{name: testPipeName(t), log: &stateLog{}}
 	e.opt = opt
-	ctx, cancel := context.WithCancel(context.Background())
-	a := &app{ctx: ctx, cancel: cancel}
-	a.postFn = func(f func()) { e.posted.Add(1); f() }
-	e.sh = newShell(a, e.opt, demo)
+	e.sh = newShell(e.opt, demo)
+	e.sh.openConsoleFn = func() { e.posted.Add(1) }
 	noLoginSwitch(e.sh)
 	e.sh.ctlPipe = e.name
 	if !demo {
@@ -76,7 +72,9 @@ func newCtlEnvWith(t *testing.T, demo bool, opt backend.Options) *ctlEnv {
 		if e.sh.host != nil {
 			e.sh.host.shutdown()
 		}
-		cancel()
+		if e.sh.baseCancel != nil {
+			e.sh.baseCancel()
+		}
 	})
 	e.waitListening(t)
 	return e
@@ -306,9 +304,7 @@ func TestCtlWindowShowGoesToTheUIThread(t *testing.T) {
 	if r := e.ask(t, ctlproto.Request{Cmd: "window", Args: []string{"show"}}); !r.OK {
 		t.Fatalf("%+v", r)
 	}
-	if e.posted.Load() != before+1 {
-		t.Fatalf("window show 应当恰好回界面线程一次，实际 %d 次", e.posted.Load()-before)
-	}
+	waitUntil(t, "window show 打开控制台", func() bool { return e.posted.Load() == before+1 })
 }
 
 func TestCtlLogsReadTheDeskLog(t *testing.T) {
@@ -359,7 +355,7 @@ func TestCtlGateInArchive(t *testing.T) {
 	set.Close()
 
 	e := &ctlEnv{name: testPipeName(t), log: &stateLog{}, opt: opt}
-	e.sh = newShell(&app{ctx: context.Background()}, opt, false)
+	e.sh = newShell(opt, false)
 	noLoginSwitch(e.sh)
 	e.sh.ctlPipe = e.name
 	e.sh.host = newHost(opt, e.log.add)
@@ -452,11 +448,7 @@ func TestCtlQuitGoesThroughBeforeQuit(t *testing.T) {
 	t.Parallel()
 	name := testPipeName(t)
 	opt := hostFixture(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	a := &app{ctx: ctx, cancel: cancel}
-	a.postFn = func(f func()) { f() } // 测试里没有界面线程：直接在调用的线程里做
-	sh := newShell(a, opt, false)
+	sh := newShell(opt, false)
 	noLoginSwitch(sh)
 	sh.ctlPipe = name
 
@@ -470,8 +462,6 @@ func TestCtlQuitGoesThroughBeforeQuit(t *testing.T) {
 	// 宿主每次发布状态都记一笔；收到"正在退出"那一刻试着连一下管道：此时管道必须已经关了
 	sh.host = newHost(opt, func(st hostState) {
 		if st.Phase == phaseStopping {
-			// 只有"管道不存在"才算已关；别的错误（比如负载下拨号超时）说明没法判断，记成状态不明让测试红，
-			// 不当成已关放过——不然管道其实还开着、只是拨号慢，回归就漏了
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			c, err := ctlproto.Dial(ctx, name)
@@ -488,19 +478,14 @@ func TestCtlQuitGoesThroughBeforeQuit(t *testing.T) {
 		note("宿主:%s", st.Phase)
 	})
 	var nQuit atomic.Int32
-	finished := make(chan bool, 1) // 第二次 beforeQuit 有没有被拦
+	finished := make(chan struct{})
 	sh.quitApp = func() {
 		n := nQuit.Add(1)
 		note("quitApp#%d", n)
-		if n == 2 {
-			note("收尾完时 ctx 已取消=%v", a.ctx.Err() != nil)
-		}
-		ev := &mygo.QuitEvent{}
-		go func() { // mygo.App.Quit 回到界面线程、触发 OnBeforeQuit：测试里用一个 goroutine 代替
-			sh.beforeQuit(ev)
-			if n == 2 {
-				finished <- ev.DefaultPrevented()
-			}
+		go func() {
+			sh.shutdown()
+			note("收尾完时 ctx 已取消=%v", sh.baseCtx().Err() != nil)
+			close(finished)
 		}()
 	}
 	sh.initSettings()
@@ -514,10 +499,7 @@ func TestCtlQuitGoesThroughBeforeQuit(t *testing.T) {
 		t.Fatalf("客户端应拿到「正在退出」：%+v", r)
 	}
 	select {
-	case prevented := <-finished:
-		if prevented {
-			t.Fatal("收尾完以后的那一次 beforeQuit 不该再拦")
-		}
+	case <-finished:
 	case <-time.After(30 * time.Second):
 		mu.Lock()
 		defer mu.Unlock()
@@ -526,15 +508,15 @@ func TestCtlQuitGoesThroughBeforeQuit(t *testing.T) {
 	mu.Lock()
 	got := strings.Join(order, " → ")
 	mu.Unlock()
-	const want = "宿主:starting → 宿主:archive → quitApp#1 → 宿主开始收尾时管道已关 → 宿主:stopping → 宿主:stopped → quitApp#2 → 收尾完时 ctx 已取消=true"
+	const want = "宿主:starting → 宿主:archive → quitApp#1 → 宿主开始收尾时管道已关 → 宿主:stopping → 宿主:stopped → 收尾完时 ctx 已取消=true"
 	if got != want {
 		t.Fatalf("退出的先后不对：\n得到 %s\n应是 %s", got, want)
 	}
-	if sh.quit != quitStopped {
-		t.Fatalf("外壳的退出状态是 %d", sh.quit)
+	if sh.quit.Load() != quitStopped {
+		t.Fatalf("外壳的退出状态是 %d", sh.quit.Load())
 	}
-	if nQuit.Load() != 2 {
-		t.Fatalf("quitApp 被调了 %d 次，应是 2 次（命令一次，收尾完最后一次）", nQuit.Load())
+	if nQuit.Load() != 1 {
+		t.Fatalf("quitApp 被调了 %d 次，应是 1 次", nQuit.Load())
 	}
 	// 管道关了、数据锁放了、同一组还能再开
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 3*time.Second)
@@ -556,7 +538,7 @@ func TestCtlQuitGoesThroughBeforeQuit(t *testing.T) {
 func TestCtlNotStartedAfterQuitBegan(t *testing.T) {
 	t.Parallel()
 	name := testPipeName(t)
-	sh := newShell(&app{}, backend.Options{}, true)
+	sh := newShell(backend.Options{}, true)
 	sh.ctlPipe = name
 	sh.closeCtl()
 	done := make(chan struct{})
@@ -645,6 +627,52 @@ func TestCtlReceiveStopWhenBackendWasAlreadyDown(t *testing.T) {
 	}
 }
 
+// phaseLocalOptions 构造零 QQ 小号的临时配置，使宿主启动进入本地可用（phaseLocal）阶段。
+func phaseLocalOptions(t *testing.T, initialized bool) backend.Options {
+	t.Helper()
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	cfgDir := filepath.Join(data, "config")
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "sumika.yml"), []byte("dataDir: ./data\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	exDir := filepath.Join(root, "characters", "example")
+	if err := os.MkdirAll(exDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(exDir, "character.yml"), []byte("name: 示例角色\ncolor: \"#8a7cff\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(exDir, "character.md"), []byte("示例角色提示词。\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if initialized {
+		p, err := paths.Init(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		set, err := store.OpenGo(p, "local", "qq")
+		if err != nil {
+			t.Fatal(err)
+		}
+		set.Close()
+		cardDir := filepath.Join(data, "characters", "example", "card")
+		if err := os.MkdirAll(cardDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cardDir, "character.yml"), []byte("name: 示例角色\ncolor: \"#8a7cff\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cardDir, "character.md"), []byte("示例角色提示词。\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return backend.Options{Root: root, DataDir: data, DialContext: refuseDial}
+}
+
 // 本地可用阶段 receive stop：不动后台，回复就是宿主那句，退出码照“没什么可停”算成功。
 func TestCtlReceiveStopInLocalPhaseKeepsBackend(t *testing.T) {
 	t.Parallel()
@@ -663,8 +691,8 @@ func TestCtlReceiveStopInLocalPhaseKeepsBackend(t *testing.T) {
 	}
 }
 
-// 管道名被别的进程占了（抢注）：控制接口开不成，不能只悄悄写一行日志；状态区要有一句，主人看得到
-func TestCtlPipeTakenShowsInStatusArea(t *testing.T) {
+// 管道名被别的进程占了（抢注）：控制接口开不成时直接返回、不挂残缺服务端。
+func TestCtlPipeTakenLeavesNoServer(t *testing.T) {
 	t.Parallel()
 	name := testPipeName(t)
 	squatter, err := ctlserver.ListenPipe(name)
@@ -672,15 +700,10 @@ func TestCtlPipeTakenShowsInStatusArea(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer squatter.Close()
-	a := &app{ctx: context.Background()}
-	a.postFn = func(f func()) { f() }
-	sh := newShell(a, hostFixture(t), false)
+	sh := newShell(hostFixture(t), false)
 	noLoginSwitch(sh)
 	sh.ctlPipe = name
 	sh.startCtl() // 开不成就直接返回
-	if !strings.Contains(a.status, "本机控制接口没开成") || strings.Contains(a.status, "S-1-5") || strings.Contains(a.status, "pipe") {
-		t.Fatalf("状态区：%q", a.status)
-	}
 	if sh.ctl != nil {
 		t.Fatal("没开成就不该有服务端")
 	}

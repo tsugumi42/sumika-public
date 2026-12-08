@@ -16,8 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
-
 	backend "sumika-native/internal/app"
 	"sumika-native/internal/applog"
 	"sumika-native/internal/config"
@@ -181,7 +179,7 @@ func (s *shell) startHeartbeat() {
 		return watchdog.Snapshot{Version: version, Phase: hs.Phase, RunningTurns: runningTurnsOf(hs)}
 	}, s.logf)
 	s.beat.Store(b)
-	go b.Run(s.a.base())
+	go b.Run(s.baseCtx())
 	who := "没有守护进程"
 	if watchedBy != "" {
 		who = "由守护进程拉起"
@@ -235,7 +233,7 @@ func (s *shell) useWatchedAutostart() {
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = real
 	}
-	a := watchdog.Autostart{Store: watchdog.RegistryRunStore(), Name: mygo.App.Name(), Exe: exe}
+	a := watchdog.Autostart{Store: watchdog.RegistryRunStore(), Name: appName, Exe: exe}
 	s.autostart = &a
 	s.openAtLogin, s.setOpenAtLogin = a.On, a.Set
 }

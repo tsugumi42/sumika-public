@@ -411,11 +411,6 @@ func TestRealGraphLinkreaderAndBare(t *testing.T) {
 	if slices.Contains(r.Pkgs, Module) {
 		t.Fatalf("改 linkreader 不应带根包：%v", r.Pkgs)
 	}
-	if real.Bare[Module+"/internal/segview"] {
-		if !slices.Contains(r.Pkgs, Module+"/internal/chatui") || slices.Contains(r.Pkgs, Module+"/internal/segview") {
-			t.Fatalf("应穿透 bare segview 带上 chatui：%v", r.Pkgs)
-		}
-	}
 	tr := Pick([]string{"native/internal/linkreader/reader_test.go"}, real)
 	if tr.Full || !reflect.DeepEqual(tr.Pkgs, []string{Module + "/internal/linkreader", ArchPkg}) {
 		t.Fatalf("只改 reader_test.go 应只测自身和 archcheck：%+v", tr)

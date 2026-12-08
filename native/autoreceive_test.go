@@ -7,18 +7,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
-
 	backend "sumika-native/internal/app"
 	"sumika-native/internal/datalock"
 	"sumika-native/internal/desksettings"
+	"sumika-native/internal/traywin"
 )
 
 // autoShell 是接了真宿主的外壳（没有窗口和托盘）：外壳里和自动接收有关的部分都不碰界面
 func autoShell(t *testing.T, opt backend.Options) (*shell, *stateLog) {
 	t.Helper()
 	log := &stateLog{}
-	sh := newShell(&app{}, opt, false)
+	sh := newShell(opt, false)
 	noLoginSwitch(sh)
 	sh.host = newHost(opt, log.add)
 	return sh, log
@@ -43,11 +42,12 @@ func sawPhase(l *stateLog, phase string) bool {
 
 func settingsFileOf(opt backend.Options) string { return desksettings.New(opt.DataDir).File() }
 
-func menuItem(t *testing.T, sh *shell, label string) *mygo.MenuItem {
+func menuItem(t *testing.T, sh *shell, label string) *traywin.MenuItem {
 	t.Helper()
-	for _, it := range sh.menu().Items() {
+	for _, it := range sh.menu() {
 		if it.Label == label {
-			return it
+			cp := it
+			return &cp
 		}
 	}
 	return nil
@@ -170,7 +170,7 @@ func TestTrayMenuAutoReceiveItem(t *testing.T) {
 	t.Parallel()
 	opt := hostFixture(t)
 	sh, _ := autoShell(t, opt)
-	if it := menuItem(t, sh, "启动后自动接收 QQ"); it == nil || it.Type != mygo.MenuItemCheckbox || it.Checked || !it.Disabled {
+	if it := menuItem(t, sh, "启动后自动接收 QQ"); it == nil || it.Checked || !it.Disabled {
 		t.Fatalf("设置还没读出来时应有一个没勾、点不了的勾选项：%+v", it)
 	}
 	sh.initSettings()
@@ -178,8 +178,7 @@ func TestTrayMenuAutoReceiveItem(t *testing.T) {
 	if it == nil || it.Checked || it.Disabled {
 		t.Fatalf("读出来以后应能点、没勾：%+v", it)
 	}
-	it.Checked = true // 点击时先翻转勾选，再调 Click
-	it.Click(it, nil)
+	it.OnClick()
 	waitUntil(t, "点击后开关变成开", func() bool { return sh.autoRecv.Load() })
 	if on, err := desksettings.New(opt.DataDir).AutoReceive(); !on || err != nil {
 		t.Fatalf("文件里没有记下：%v %v", on, err)
@@ -188,7 +187,7 @@ func TestTrayMenuAutoReceiveItem(t *testing.T) {
 		t.Fatalf("再弹出菜单应是勾着的：%+v", it)
 	}
 
-	demo := newShell(&app{}, opt, true)
+	demo := newShell(opt, true)
 	noLoginSwitch(demo)
 	if it := menuItem(t, demo, "启动后自动接收 QQ"); it != nil {
 		t.Fatal("演示数据不碰任何数据目录，不该有这一项")

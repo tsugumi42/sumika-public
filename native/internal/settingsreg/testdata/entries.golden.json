@@ -5107,7 +5107,7 @@
    "mode": "system",
    "textSize": 15
   },
-  "Effect": "立即",
+  "Effect": "尚未生效",
   "Key": "desktop.appearance",
   "Max": null,
   "MaxExclusive": false,
@@ -5115,8 +5115,8 @@
   "MinExclusive": false,
   "Name": "外观",
   "Options": null,
-  "ReadOnly": false,
-  "Reason": "",
+  "ReadOnly": true,
+  "Reason": "原 mygo 桌面窗口已退役，现改用本地 PWA 控制台。",
   "Storage": "桌面设置",
   "Type": "对象"
  },
@@ -5128,7 +5128,7 @@
    "thirdOpen": false,
    "thirdWidth": 0
   },
-  "Effect": "立即",
+  "Effect": "尚未生效",
   "Key": "desktop.panes",
   "Max": null,
   "MaxExclusive": false,
@@ -5137,7 +5137,7 @@
   "Name": "分栏布局",
   "Options": null,
   "ReadOnly": true,
-  "Reason": "请通过拖动窗口分栏修改。",
+  "Reason": "原 mygo 桌面窗口已退役，现改用本地 PWA 控制台。",
   "Storage": "桌面设置",
   "Type": "对象"
  },
