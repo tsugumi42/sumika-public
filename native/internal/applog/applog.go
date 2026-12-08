@@ -121,7 +121,15 @@ func ParseLevel(s string) (slog.Level, bool) {
 	return 0, false
 }
 
-// Root 是一个进程一份的日志出口。file 为 nil 时所有行都丢（测试和没有数据目录的情况）。
+// Entry represents a single formatted and redacted log event delivered to live subscribers.
+type Entry struct {
+	Time    time.Time
+	Level   string
+	Module  string
+	Message string
+}
+
+// Root 是一个进程一份的日志出口。file 为 nil 时所有行不写磁盘，但仍可推送给实时订阅者。
 type Root struct {
 	file *filelog.Logger
 	now  func() time.Time // 行的时间；测试换假时钟
@@ -130,6 +138,10 @@ type Root struct {
 	min    slog.Level            // 全局最低级别，默认 INFO
 	mods   map[string]slog.Level // 按模块覆盖
 	redact func(string) string   // Slog 路径的打码函数；nil = 不打码
+
+	subMu  sync.Mutex
+	subSeq uint64
+	subs   map[uint64]chan Entry
 }
 
 // New 建一个出口。级别默认 INFO：调试级别默认不写（规格第十节）。
@@ -253,16 +265,63 @@ func (r *Root) Enabled(m Module, l slog.Level) bool {
 	return l >= min
 }
 
+// Subscribe registers a live log subscriber receiving redacted entries as they are written.
+// Slow subscribers drop overflow entries instead of blocking writers.
+func (r *Root) Subscribe(buf int) (<-chan Entry, func()) {
+	if buf <= 0 {
+		buf = 128
+	}
+	ch := make(chan Entry, buf)
+	r.subMu.Lock()
+	if r.subs == nil {
+		r.subs = map[uint64]chan Entry{}
+	}
+	r.subSeq++
+	id := r.subSeq
+	r.subs[id] = ch
+	r.subMu.Unlock()
+
+	var once sync.Once
+	cancel := func() {
+		once.Do(func() {
+			r.subMu.Lock()
+			if cur, ok := r.subs[id]; ok {
+				delete(r.subs, id)
+				close(cur)
+			}
+			r.subMu.Unlock()
+		})
+	}
+	return ch, cancel
+}
+
+func (r *Root) broadcast(e Entry) {
+	r.subMu.Lock()
+	defer r.subMu.Unlock()
+	for _, ch := range r.subs {
+		select {
+		case ch <- e:
+		default:
+		}
+	}
+}
+
 // write 拼出一行交给 filelog（它加时间、转义换行、选文件）。body 是 `消息`，级别和模块在这里加上。
 func (r *Root) write(m Module, at time.Time, l slog.Level, msg string) {
-	if r.file == nil {
-		return
-	}
 	name := m.name
 	if name == "" {
 		name = Misc.name // 包外造出的零值 Module：不写空模块名，读取侧会把它认成坏行
 	}
-	r.file.Line(at, levelWord(l)+" "+name+" "+msg)
+	lv := levelWord(l)
+	if r.file != nil {
+		r.file.Line(at, lv+" "+name+" "+msg)
+	}
+	r.broadcast(Entry{
+		Time:    at,
+		Level:   lv,
+		Module:  name,
+		Message: msg,
+	})
 }
 
 // logfAt 给出一个固定级别、固定模块的 Printf 形状函数。级别不够时直接返回，不做 Sprintf 和打码。

@@ -27,9 +27,11 @@ import (
 	"sumika-native/internal/ctlserver"
 	"sumika-native/internal/desksettings"
 	"sumika-native/internal/envcheck"
+	"sumika-native/internal/protocolctl"
 	"sumika-native/internal/resstat"
 	"sumika-native/internal/storagestat"
 	"sumika-native/internal/watchdog"
+	"sumika-native/internal/webctl"
 	"sumika-native/internal/winshell"
 )
 
@@ -96,6 +98,12 @@ type shell struct {
 	ctl       *ctlserver.Server
 	ctlClosed bool
 	ctlPipe   string
+
+	// 本地 Web 控制台（PWA，webctl.go）：回环 HTTP/SSE 服务与协议端托管器
+	webMu     sync.Mutex
+	web       *webctl.Server
+	webClosed bool
+	proto     *protocolctl.Manager
 
 	// 以下只在界面线程读写
 	quit               int
@@ -305,7 +313,8 @@ func (s *shell) ready() {
 		s.openLogAndRoute() // 先开日志、再起宿主：宿主和后台的第一行就进文件
 		logIcon()
 		s.initSettings()
-		go s.startCtl() // 日志开了、数据目录定了就开管道；后台还在起也能回 status（阶段 starting）
+		go s.startCtl()    // 日志开了、数据目录定了就开管道；后台还在起也能回 status（阶段 starting）
+		go s.startWebCtl() // 同步开启本地回环 Web 控制台（PWA，默认 http://localhost:7720）
 		s.migrateAutostart()
 		s.startHeartbeat()
 		s.host.start()
@@ -455,6 +464,9 @@ func (s *shell) menu() *mygo.Menu {
 		{Label: "打开主窗口", Click: func(*mygo.MenuItem, *mygo.Window) { s.showMain() }},
 		{Label: "查看后台状态", Click: func(*mygo.MenuItem, *mygo.Window) { s.a.rail = 3; s.showMain() }},
 	}
+	if s.webURL() != "" {
+		items = append(items, &mygo.MenuItem{Label: "打开 Web 控制台（PWA）", Click: func(*mygo.MenuItem, *mygo.Window) { go s.openWebConsole() }})
+	}
 	if !s.demo {
 		busy := s.quit != quitRunning || st.Phase == phaseStarting || st.Phase == phaseSwitching
 		if st.Phase == phaseReceiving {
@@ -483,7 +495,8 @@ func (s *shell) menu() *mygo.Menu {
 
 // beforeQuit 唯一的退出入口：菜单、系统退出请求都走这里（规格 3.3）
 func (s *shell) beforeQuit(e *mygo.QuitEvent) {
-	s.closeCtl() // 第一步：先关本机控制接口，不再收新命令，在途的收到"正在退出"；quit 命令的回复早在退出请求之前就发完了
+	s.closeCtl()    // 第一步：先关本机控制接口，不再收新命令，在途的收到"正在退出"；quit 命令的回复早在退出请求之前就发完了
+	s.closeWebCtl() // 同步关闭本地 Web 控制台监听（不阻塞界面线程）
 	switch s.quit {
 	case quitStopped:
 		return // 收尾完了：放行
