@@ -18,7 +18,13 @@ const PREF_DENSITY = "sumika.pwa.density";
 let deferredInstallPrompt = null;
 let lastStatus = null;
 let lastLinks = null;
+let lastPlatforms = [];
 let lastGates = [];
+let historyConvs = [];
+let historySelectedConv = "__recent_images__";
+let historyImagesOnly = false;
+let historyNextCursor = "";
+let historyMessages = [];
 let eventSource = null;
 
 // ---------------- Service Worker & PWA Install ----------------
@@ -312,22 +318,27 @@ const mainHead = el("div", "sk-main-head");
 const sseBadge = el("span", "hud-badge sm", "实时流未连");
 
 const panelOverview = el("div", "sk-tab-panel");
+const panelHistory = el("div", "sk-tab-panel");
 const panelLinks = el("div", "sk-tab-panel");
 const panelGates = el("div", "sk-tab-panel");
+panelHistory.hidden = true;
 panelLinks.hidden = true;
 panelGates.hidden = true;
 
 const tabs = createTabs({
   items: [
     { id: "overview", label: "启动总览", title: "四步连接流水线与运行摘要" },
-    { id: "links", label: "链接解析", title: "热生效调整链接展开与视频/图片规则" },
+    { id: "history", label: "历史与识图", title: "查看 QQ 历史记录、近期图片流与外部识图 API" },
+    { id: "links", label: "链接解析", title: "热生效调整链接展开、站点开关与会话名单" },
     { id: "gates", label: "群聊闸门", title: "查看各群档位，支持紧急调低为关闭或试运行" },
   ],
   activeId: "overview",
   onChange: (id) => {
     panelOverview.hidden = id !== "overview";
+    panelHistory.hidden = id !== "history";
     panelLinks.hidden = id !== "links";
     panelGates.hidden = id !== "gates";
+    if (id === "history") refreshHistory(true);
     if (id === "links") refreshLinks();
     if (id === "gates") refreshGates();
   },
@@ -335,7 +346,7 @@ const tabs = createTabs({
 
 mainHead.append(tabs.el, sseBadge);
 const tabBody = el("div", "sk-tab-body hud-scroll");
-tabBody.append(panelOverview, panelLinks, panelGates);
+tabBody.append(panelOverview, panelHistory, panelLinks, panelGates);
 mainWrap.append(mainHead, tabBody);
 wb.main.append(mainWrap);
 
@@ -347,7 +358,116 @@ const alertsSec = createDrawerSection({ title: "运行提醒", collapsible: fals
 const alertsListEl = alertsSec.addContainer("", "sk-alert-list");
 panelOverview.append(pipelineEl, overviewKVSec.el, alertsSec.el);
 
-// -- Tab 2: LinkReader Inspector --
+// -- Tab 2: QQ History & Image Recognition Feed --
+const histBar = el("div", "sk-hist-bar");
+const histConvSelect = createSelect({
+  title: "选择要查看的 QQ 群聊、私聊或全局近期图片流",
+  size: "sm",
+  options: [{ value: "__recent_images__", label: "全部近期图片（识图流）", selected: true }],
+  onChange: (val) => {
+    historySelectedConv = val;
+    historyNextCursor = "";
+    historyMessages = [];
+    loadHistoryContent(false);
+  },
+});
+
+const histOnlyImgInp = h("input", {
+  type: "checkbox",
+  class: "hud-switch-input",
+  checked: false,
+  onChange: () => {
+    historyImagesOnly = histOnlyImgInp.checked;
+    if (historySelectedConv !== "__recent_images__") {
+      historyNextCursor = "";
+      historyMessages = [];
+      loadHistoryContent(false);
+    }
+  },
+});
+const histOnlyImgLabel = h("label", { class: "hud-switch-row", title: "在会话历史中仅保留包含图片的消息" }, el("span", "", "仅看含图"), histOnlyImgInp);
+
+const histRefreshBtn = h(
+  "button",
+  {
+    type: "button",
+    class: "hud-btn sm",
+    onClick: () => refreshHistory(true),
+  },
+  createIcon("retry", 13),
+  el("span", "", "刷新")
+);
+
+const histCopyApiBtn = h(
+  "button",
+  {
+    type: "button",
+    class: "hud-btn sm accent",
+    title: "复制可供外部自动识图工具直接拉取的本机 HTTP JSON 接口地址",
+    onClick: () => {
+      const origin = location.origin;
+      const apiUrl = historySelectedConv === "__recent_images__"
+        ? `${origin}/api/history/images/recent?limit=30&sinceSeq=0`
+        : `${origin}/api/history/images/recent?conversation=${encodeURIComponent(historySelectedConv)}&limit=30&sinceSeq=0`;
+      navigator.clipboard?.writeText(apiUrl).then(
+        () => showToast("已复制识图接口地址", { tone: "ok" }),
+        () => showToast(apiUrl, { duration: 4000 })
+      );
+    },
+  },
+  createIcon("copy", 13),
+  el("span", "", "复制识图 API")
+);
+
+histBar.append(histConvSelect, histOnlyImgLabel, histRefreshBtn, histCopyApiBtn);
+const histInfoHint = el("div", "hud-hint hud-selectable", "外部识图工具可直接 GET /api/history/images/recent?sinceSeq=0 获取最新图片元信息与原图地址（无需登录，仅本机回环可访问）。");
+const histContentEl = el("div", "sk-msg-list");
+const histMoreBtn = h("button", {
+  type: "button",
+  class: "hud-btn sm",
+  text: "加载更早消息",
+  style: { display: "none", alignSelf: "center" },
+  onClick: () => loadHistoryContent(true),
+});
+panelHistory.append(histBar, histInfoHint, histContentEl, histMoreBtn);
+
+// Lightbox for full-res image inspection
+const lightboxImg = h("img", { class: "sk-lightbox-img", alt: "原图预览" });
+const lightboxInfo = el("span", "hud-badge sm", "");
+const lightboxCopyBtn = h("button", { type: "button", class: "hud-btn sm accent", text: "复制原图地址" });
+const lightboxOpenBtn = h("button", { type: "button", class: "hud-btn sm", text: "新标签打开" });
+const lightboxCloseBtn = h("button", { type: "button", class: "hud-btn sm ghost icon-only", title: "关闭" }, createIcon("close", 14));
+const lightboxEl = h(
+  "div",
+  { class: "sk-lightbox", hidden: true },
+  lightboxImg,
+  h("div", { class: "sk-lightbox-bar" }, lightboxInfo, lightboxCopyBtn, lightboxOpenBtn, lightboxCloseBtn)
+);
+let currentLightboxURL = "";
+function openLightbox(img) {
+  currentLightboxURL = `${location.origin}${img.url}`;
+  lightboxImg.src = img.url;
+  const dim = img.width && img.height ? `${img.width}×${img.height}` : "原图";
+  patchText(lightboxInfo, `${dim} · ${String(img.hash || "").slice(0, 12)}`);
+  lightboxEl.hidden = false;
+}
+function closeLightbox() {
+  lightboxEl.hidden = true;
+  lightboxImg.src = "";
+}
+lightboxCloseBtn.addEventListener("click", closeLightbox);
+lightboxEl.addEventListener("click", (e) => { if (e.target === lightboxEl) closeLightbox(); });
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !lightboxEl.hidden) closeLightbox(); });
+lightboxCopyBtn.addEventListener("click", () => {
+  if (!currentLightboxURL) return;
+  navigator.clipboard?.writeText(currentLightboxURL).then(() => showToast("已复制原图 URL", { tone: "ok" }));
+});
+lightboxOpenBtn.addEventListener("click", () => {
+  if (currentLightboxURL) window.open(currentLightboxURL, "_blank", "noopener");
+});
+document.body.append(lightboxEl);
+
+// -- Tab 3: LinkReader Inspector --
 const linkStatusHint = el("div", "hud-hint", "加载链接解析设置中…");
 const linkInspector = createInspector({
   searchable: true,
@@ -378,13 +498,15 @@ async function updateLinkSetting(key, payload) {
       ...payload,
     });
     lastLinks = data.links;
-    renderLinks(lastLinks);
+    if (Array.isArray(data.platforms)) lastPlatforms = data.platforms;
+    renderLinks(lastLinks, lastPlatforms);
     showToast("链接设置已热生效", { tone: "ok", duration: 1500 });
   } catch (err) {
     showToast(err.message, { tone: "err" });
     if (err.data?.links) {
       lastLinks = err.data.links;
-      renderLinks(lastLinks);
+      if (Array.isArray(err.data.platforms)) lastPlatforms = err.data.platforms;
+      renderLinks(lastLinks, lastPlatforms);
     } else {
       refreshLinks();
     }
@@ -461,7 +583,44 @@ linkControls.imageMaxMB = linkMediaSec.addSlider({
   onInput: (v) => scheduleLinkSetting("imageMaxMB", { int: Math.round(v) }),
 });
 
-panelLinks.append(linkStatusHint, linkInspector.el);
+// Proxy, Conversation Allow/Block List, and Per-Platform Switches
+const linkNetSec = createDrawerSection({ title: "代理与会话展开名单", collapsed: false });
+const proxyInput = h("input", {
+  type: "text",
+  class: "sm",
+  placeholder: "http://127.0.0.1:7897（留空直连）",
+});
+const proxySaveBtn = h("button", {
+  type: "button",
+  class: "hud-btn sm accent",
+  text: "保存代理",
+  onClick: () => updateLinkSetting("proxy", { text: proxyInput.value.trim() }),
+});
+const proxyWrap = linkNetSec.addContainer("", "sk-pwd-form");
+proxyWrap.append(proxyInput, proxySaveBtn);
+
+let linkListMode = "whitelist";
+let linkSelectedConvs = new Set();
+const linkListModeSel = linkNetSec.addSelect({
+  label: "名单模式",
+  title: "决定下方勾选的会话是允许展开的白名单还是排除的黑名单",
+  options: [
+    { value: "whitelist", label: "仅展开已勾选会话（白名单）" },
+    { value: "blacklist", label: "排除已勾选会话（黑名单）" },
+  ],
+  onChange: (val) => {
+    linkListMode = val;
+    if (!linkSyncing) {
+      updateLinkSetting("list", { mode: linkListMode, conversations: [...linkSelectedConvs] });
+    }
+  },
+});
+const linkConvGridEl = linkNetSec.addContainer("", "sk-platform-grid");
+
+const linkSitesSec = createDrawerSection({ title: "各站点独立开关", collapsed: false });
+const linkPlatformsGridEl = linkSitesSec.addContainer("", "sk-platform-grid");
+
+panelLinks.append(linkStatusHint, linkInspector.el, linkNetSec.el, linkSitesSec.el);
 
 // -- Tab 3: Group Gates --
 const gateHint = el("div", "hud-hint", "控制面支持查看全部群聊档位，并可紧急调低为「关闭」或「试运行」；正式开口保持由主配置确认。");
@@ -738,7 +897,7 @@ function renderStatus(data) {
   }
 }
 
-function renderLinks(view) {
+function renderLinks(view, platforms = lastPlatforms) {
   if (!view) return;
   const cfg = view.Configured || {};
   const exp = cfg.Expand || {};
@@ -755,7 +914,193 @@ function renderLinks(view) {
   linkControls.translateEnabled.setValue(Boolean(exp.Translate?.Enabled), false);
   linkControls.stripHashtags.setValue(Boolean(exp.StripTrailingHashtags), false);
   linkControls.imageMaxMB.setValue(Number(exp.ImageMaxMB) || 20, false);
+
+  proxyInput.value = cfg.Proxy || "";
+  linkListMode = exp.Mode || "whitelist";
+  linkListModeSel.setValue(linkListMode, false);
+  linkSelectedConvs = new Set(exp.Conversations || []);
   linkSyncing = false;
+
+  // Render known QQ conversations checklist
+  linkConvGridEl.textContent = "";
+  const known = view.KnownConversations || [];
+  if (known.length === 0) {
+    linkConvGridEl.append(el("div", "sk-empty", "当前暂无已知 QQ 会话记录"));
+  } else {
+    for (const c of known) {
+      const checked = linkSelectedConvs.has(c.ID);
+      const cb = h("input", {
+        type: "checkbox",
+        checked,
+        onChange: () => {
+          if (cb.checked) linkSelectedConvs.add(c.ID);
+          else linkSelectedConvs.delete(c.ID);
+          updateLinkSetting("list", { mode: linkListMode, conversations: [...linkSelectedConvs] });
+        },
+      });
+      const labelText = c.Name || c.Target || maskConversation(c.ID);
+      linkConvGridEl.append(
+        h("label", { class: "hud-check-row", title: `${labelText} (${c.Target || c.ID})` }, cb, el("span", "hud-truncate", labelText))
+      );
+    }
+  }
+
+  // Render per-platform switches
+  linkPlatformsGridEl.textContent = "";
+  for (const p of platforms || []) {
+    const sw = h("input", {
+      type: "checkbox",
+      class: "hud-switch-input",
+      checked: Boolean(p.enabled),
+      onChange: () => updateLinkSetting("platformEnabled", { site: p.id, bool: sw.checked }),
+    });
+    linkPlatformsGridEl.append(
+      h("label", { class: "hud-switch-row", title: `平台键：${p.id}` }, el("span", "hud-truncate", p.label || p.id), sw)
+    );
+  }
+}
+
+function fmtTimestamp(ms) {
+  if (!ms) return "--";
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+async function refreshHistory(reloadConvs = false) {
+  if (reloadConvs) {
+    try {
+      const data = await apiGet("/api/history/conversations?limit=100");
+      historyConvs = data.conversations || [];
+      const opts = [{ value: "__recent_images__", label: "全部近期图片（识图流）" }];
+      for (const c of historyConvs) {
+        const tag = c.scene === "group" ? "群" : "私";
+        const name = c.title || maskConversation(c.conversation);
+        opts.push({ value: c.conversation, label: `[${tag}] ${name}` });
+      }
+      const valid = opts.some((o) => o.value === historySelectedConv);
+      if (!valid) historySelectedConv = "__recent_images__";
+      histConvSelect.setOptions(opts, historySelectedConv);
+    } catch (err) {
+      histContentEl.textContent = "";
+      histContentEl.append(el("div", "sk-empty", `读取 QQ 会话失败：${err.message}`));
+      return;
+    }
+  }
+  await loadHistoryContent(false);
+}
+
+async function loadHistoryContent(append) {
+  if (historySelectedConv === "__recent_images__") {
+    histMoreBtn.style.display = "none";
+    try {
+      const data = await apiGet("/api/history/images/recent?limit=48");
+      renderRecentImages(data.images || []);
+    } catch (err) {
+      histContentEl.textContent = "";
+      histContentEl.append(el("div", "sk-empty", `加载近期图片失败：${err.message}`));
+    }
+    return;
+  }
+
+  try {
+    const qs = new URLSearchParams({
+      conversation: historySelectedConv,
+      limit: "50",
+    });
+    if (historyImagesOnly) qs.set("imagesOnly", "1");
+    if (append && historyNextCursor) qs.set("cursor", historyNextCursor);
+    const data = await apiGet(`/api/history/messages?${qs.toString()}`);
+    const pageMsgs = data.messages || [];
+    historyNextCursor = data.nextCursor || "";
+    histMoreBtn.style.display = data.hasMore && historyNextCursor ? "" : "none";
+    historyMessages = append ? [...pageMsgs, ...historyMessages] : pageMsgs;
+    renderHistoryMessages(historyMessages);
+  } catch (err) {
+    histContentEl.textContent = "";
+    histContentEl.append(el("div", "sk-empty", `读取消息历史失败：${err.message}`));
+  }
+}
+
+function renderRecentImages(images) {
+  histContentEl.textContent = "";
+  if (!images || images.length === 0) {
+    histContentEl.append(el("div", "sk-empty", "近期暂无已下载的 QQ 图片记录"));
+    return;
+  }
+  const grid = el("div", "sk-img-grid");
+  for (const img of images) {
+    const thumb = h("img", { class: "sk-img-thumb", src: img.thumbUrl, loading: "lazy", alt: img.summary || "图片" });
+    const wrap = h("div", { class: "sk-img-thumb-wrap", onClick: () => openLightbox(img) }, thumb);
+    const dim = img.width && img.height ? `${img.width}×${img.height}` : (img.animated ? "动图" : "图片");
+    const copyBtn = h(
+      "button",
+      {
+        type: "button",
+        class: "hud-btn xs ghost icon-only",
+        title: "复制此图原图 URL（供识图工具使用）",
+        onClick: (e) => {
+          e.stopPropagation();
+          navigator.clipboard?.writeText(`${location.origin}${img.url}`).then(() => showToast("已复制原图 URL", { tone: "ok" }));
+        },
+      },
+      createIcon("copy", 12)
+    );
+    const card = h(
+      "div",
+      { class: "sk-img-card" },
+      wrap,
+      h(
+        "div",
+        { class: "sk-img-meta" },
+        el("div", "sk-img-title", `${img.title || maskConversation(img.conversation)} · ${img.senderName || "群友"}`),
+        h("div", { class: "sk-img-sub" }, el("span", "hud-truncate", `${fmtTimestamp(img.createdAt)} · ${dim}`), copyBtn)
+      )
+    );
+    grid.append(card);
+  }
+  histContentEl.append(grid);
+}
+
+function renderHistoryMessages(msgs) {
+  histContentEl.textContent = "";
+  if (!msgs || msgs.length === 0) {
+    histContentEl.append(el("div", "sk-empty", historyImagesOnly ? "当前页没有含图消息" : "暂无消息记录"));
+    return;
+  }
+  // Display newest first for quick scanning in console
+  const ordered = [...msgs].reverse();
+  for (const m of ordered) {
+    const row = h(
+      "div",
+      { class: "sk-msg-row" },
+      h(
+        "div",
+        { class: "sk-msg-head" },
+        el("span", "sk-msg-who", m.displayName || m.actorId || "未知"),
+        el("span", "sk-msg-time", `${fmtTimestamp(m.createdAt)} · #${m.seq}`)
+      )
+    );
+    if (m.text) {
+      row.append(el("div", "sk-msg-text hud-selectable", m.text));
+    }
+    if (m.images && m.images.length > 0) {
+      const thumbs = el("div", "sk-msg-thumbs");
+      for (const img of m.images) {
+        thumbs.append(
+          h("img", {
+            class: "sk-msg-thumb",
+            src: img.thumbUrl,
+            loading: "lazy",
+            title: `点击预览原图（${img.width || "?"}×${img.height || "?"}）`,
+            onClick: () => openLightbox(img),
+          })
+        );
+      }
+      row.append(thumbs);
+    }
+    histContentEl.append(row);
+  }
 }
 
 function renderGates(groups) {
@@ -872,7 +1217,8 @@ async function refreshLinks() {
   try {
     const data = await apiGet("/api/links");
     lastLinks = data.links;
-    renderLinks(lastLinks);
+    lastPlatforms = data.platforms || [];
+    renderLinks(lastLinks, lastPlatforms);
   } catch (err) {
     patchText(linkStatusHint, `读取链接设置失败：${err.message}`);
   }

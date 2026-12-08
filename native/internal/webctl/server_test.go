@@ -27,6 +27,7 @@ type fakeBackend struct {
 	linkView   api.LinkSettingsView
 	lastGate   string
 	lastMode   string
+	reader     api.Reader
 }
 
 func (f *fakeBackend) Status(context.Context) (ctlproto.Status, error) {
@@ -79,6 +80,7 @@ func (f *fakeBackend) SetLinkSettings(_ context.Context, ch api.LinkSettingsChan
 	}
 	return f.linkView, nil
 }
+func (f *fakeBackend) Reader() api.Reader             { return f.reader }
 func (f *fakeBackend) Protocol() *protocolctl.Manager { return f.proto }
 func (f *fakeBackend) SaveProtocolPassword(_ context.Context, pwd string) error {
 	f.password = pwd
