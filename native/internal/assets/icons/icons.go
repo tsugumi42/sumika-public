@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/egoist/mygo/ui"
+	"sumika-native/internal/assets/svgdoc"
 )
 
 type entry struct{ name, line, fill string }
@@ -85,11 +85,11 @@ func Markup(name string, fill bool) (string, error) {
 
 var (
 	mu    sync.Mutex
-	cache = map[string]*ui.SVG{}
+	cache = map[string]*svgdoc.Doc{}
 )
 
-// SVG 返回能直接给 mygo 画的图标（解析结果按名字和样式缓存，同一个指针可以到处用）。
-func SVG(name string, fill bool) (*ui.SVG, error) {
+// SVG 返回解析后的矢量图标（按名字和样式缓存，同一个指针可并发绘制）。
+func SVG(name string, fill bool) (*svgdoc.Doc, error) {
 	key := name
 	if fill {
 		key += "#fill"
@@ -103,7 +103,7 @@ func SVG(name string, fill bool) (*ui.SVG, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := ui.ParseSVG([]byte(m))
+	s, err := svgdoc.Parse([]byte(m))
 	if err != nil {
 		return nil, fmt.Errorf("assets/icons: %q 解析失败：%w", name, err)
 	}
@@ -112,7 +112,7 @@ func SVG(name string, fill bool) (*ui.SVG, error) {
 }
 
 // Must 同 SVG，取不到就 panic。图标名是代码里写的常量，写错应当在测试里就红。
-func Must(name string, fill bool) *ui.SVG {
+func Must(name string, fill bool) *svgdoc.Doc {
 	s, err := SVG(name, fill)
 	if err != nil {
 		panic(err)

@@ -9,8 +9,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func TestCardKeepsReadableFields(t *testing.T) {
@@ -19,7 +17,7 @@ func TestCardKeepsReadableFields(t *testing.T) {
 	draw.Draw(cover, cover.Bounds(), &image.Uniform{C: color.RGBA{R: 180, G: 210, B: 240, A: 255}}, image.Point{}, draw.Src)
 	renderer := New()
 	defer renderer.Close()
-	d := Data{Title: strings.Repeat("纸船试航😀LongTitle ", 8), Author: "UP主：纸灯实验室", DateDuration: "2026-11-01 18:30 +08:00｜02:15", Stats: []string{"播放 0｜收藏 未返回｜转发 4｜评论 8", "弹幕 6｜点赞 52｜投币 10"}, Cover: ui.NewBitmap(cover)}
+	d := Data{Title: strings.Repeat("纸船试航😀LongTitle ", 8), Author: "UP主：纸灯实验室", DateDuration: "2026-11-01 18:30 +08:00｜02:15", Stats: []string{"播放 0｜收藏 未返回｜转发 4｜评论 8", "弹幕 6｜点赞 52｜投币 10"}, Cover: NewBitmap(cover)}
 	out, err := renderer.Render(context.Background(), d)
 	if err != nil {
 		t.Fatal(err)

@@ -5,7 +5,6 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -13,11 +12,11 @@ import (
 	"testing"
 )
 
-// 桌面界面已经切换为纯 Go 托盘 + 本地回环 PWA 控制台（internal/traywin + internal/webctl）。
+// 桌面界面已经切换为纯 Go 托盘 + 本地回环 PWA 控制台（internal/traywin + internal/webctl），
+// 离屏链接/推文卡片渲染已切换为纯 Go（go-text/typesetting + internal/assets/svgdoc）。
 // 本文件守住两条棘轮：
 //  1. 全仓禁止再引入 MewTypeUI / CrychicUI / mygo-m3e 等已退役组件库；
-//  2. 全仓禁止再引入 mygo 桌面窗口框架（github.com/egoist/mygo 根包及窗口/传输子包）；
-//     github.com/egoist/mygo/ui 仅临时放行给后端离屏链接卡片渲染（internal/linkcard 及配套素材包），待 Phase 4 彻底替换。
+//  2. 全仓禁止再引入任何 github.com/egoist/mygo 包（零放行）。
 
 type uiKit struct{ name, module string }
 
@@ -28,13 +27,6 @@ var retiredUIKits = []uiKit{
 }
 
 const mygoModule = "github.com/egoist/mygo"
-
-// mygoUIAllowedDirs 是 Phase 4 替换离屏卡片渲染前临时允许 import github.com/egoist/mygo/ui 的目录。
-var mygoUIAllowedDirs = map[string]bool{
-	"internal/linkcard":     true,
-	"internal/assets/emoji": true,
-	"internal/assets/icons": true,
-}
 
 func kitOf(importPath string) string {
 	for _, k := range retiredUIKits {
@@ -146,16 +138,12 @@ func TestNoLegacyUIKitsAndMygoDesktop(t *testing.T) {
 	sort.Strings(files)
 
 	for _, f := range files {
-		dir := path.Dir(f)
 		for _, imp := range scan.byFile[f] {
 			if k := kitOf(imp); k != "" {
 				t.Errorf("%s import 了已退役组件库 %s（%s）", f, k, imp)
 			}
 			if isMygoImport(imp) {
-				if imp == mygoModule+"/ui" && mygoUIAllowedDirs[dir] {
-					continue
-				}
-				t.Errorf("%s import 了 %s：mygo 桌面界面已移除，仅 Phase 4 前的离屏卡片渲染包（internal/linkcard、internal/assets/emoji、internal/assets/icons）临时允许 import mygo/ui", f, imp)
+				t.Errorf("%s import 了 %s：mygo 已全仓移除，禁止再次引入", f, imp)
 			}
 		}
 	}

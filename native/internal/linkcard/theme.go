@@ -1,11 +1,11 @@
 package linkcard
 
 import (
+	"image/color"
+	"math"
 	"time"
 	// Windows 上不靠系统时区库：用 Go 自带的时区数据找 Asia/Shanghai
 	_ "time/tzdata"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // 推特卡片的配色：照 react-tweet 的 light 和 dark（就是 X 的“昏暗”）两套变量
@@ -35,20 +35,33 @@ func ThemeAt(setting string, now time.Time) string {
 	return ThemeDark
 }
 
+func rgb(r, g, b uint8) color.RGBA { return color.RGBA{R: r, G: g, B: b, A: 255} }
+
+func withAlpha(c color.RGBA, a float32) color.RGBA {
+	if a < 0 {
+		a = 0
+	}
+	if a > 1 {
+		a = 1
+	}
+	c.A = uint8(math.Round(float64(a * 255)))
+	return c
+}
+
 type tweetColors struct {
-	bg, border, text, secondary, blue, placeholder ui.Color
-	badgeBlue, badgeGold, badgeGray                ui.Color
+	bg, border, text, secondary, blue, placeholder color.RGBA
+	badgeBlue, badgeGold, badgeGray                color.RGBA
 }
 
 func colorsFor(theme string) tweetColors {
 	c := tweetColors{
-		bg: ui.RGB(255, 255, 255), border: ui.RGB(207, 217, 222), text: ui.RGB(15, 20, 25), secondary: ui.RGB(83, 100, 113),
-		blue: ui.RGB(29, 155, 240), placeholder: ui.RGB(247, 249, 249),
+		bg: rgb(255, 255, 255), border: rgb(207, 217, 222), text: rgb(15, 20, 25), secondary: rgb(83, 100, 113),
+		blue: rgb(29, 155, 240), placeholder: rgb(247, 249, 249),
 	}
 	if theme == ThemeDark {
-		c.bg, c.border, c.text, c.secondary, c.placeholder = ui.RGB(21, 32, 43), ui.RGB(66, 83, 100), ui.RGB(247, 249, 249), ui.RGB(139, 152, 165), ui.RGB(30, 39, 50)
+		c.bg, c.border, c.text, c.secondary, c.placeholder = rgb(21, 32, 43), rgb(66, 83, 100), rgb(247, 249, 249), rgb(139, 152, 165), rgb(30, 39, 50)
 	}
 	// 认证标：蓝、金、灰。蓝和灰照 react-tweet；金是商家认证常见的金黄
-	c.badgeBlue, c.badgeGold, c.badgeGray = ui.RGB(29, 155, 240), ui.RGB(226, 176, 22), ui.RGB(130, 154, 171)
+	c.badgeBlue, c.badgeGold, c.badgeGray = rgb(29, 155, 240), rgb(226, 176, 22), rgb(130, 154, 171)
 	return c
 }

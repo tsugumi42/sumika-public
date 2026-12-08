@@ -14,7 +14,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/egoist/mygo/ui"
 	"golang.org/x/image/font/gofont/gomono"
 	"golang.org/x/image/font/gofont/goregular"
 
@@ -24,7 +23,7 @@ import (
 // 测试里的名字、账号、正文都是编的
 
 // swatch 是一张编的图：两色渐变，让裁切和位置看得出来
-func swatch(w, h int, a, b color.RGBA) *ui.Bitmap {
+func swatch(w, h int, a, b color.RGBA) *Bitmap {
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := 0; y < h; y++ {
 		for x := 0; x < w; x++ {
@@ -32,7 +31,7 @@ func swatch(w, h int, a, b color.RGBA) *ui.Bitmap {
 			img.SetRGBA(x, y, color.RGBA{uint8(float64(a.R)*(1-t) + float64(b.R)*t), uint8(float64(a.G)*(1-t) + float64(b.G)*t), uint8(float64(a.B)*(1-t) + float64(b.B)*t), 255})
 		}
 	}
-	return ui.NewBitmap(img)
+	return NewBitmap(img)
 }
 
 var (
@@ -240,8 +239,7 @@ func TestTweetCardPunctTrim(t *testing.T) {
 	}
 	m := r.fonts.measurer()
 	plain := func(s string) float32 {
-		w, _ := ui.ShapeText(s, ui.Font{Family: m.family, Size: 20}, 0).Size()
-		return w
+		return m.widthPlain(s, 20, 400)
 	}
 	got := m.width("謎？！A", 20, 400)
 	if d := plain("謎？！A") - got; d < 9 || d > 11 {

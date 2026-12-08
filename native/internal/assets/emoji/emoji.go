@@ -11,8 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/egoist/mygo/ui"
-
+	"sumika-native/internal/assets/svgdoc"
 	"sumika-native/internal/textclean"
 )
 
@@ -107,7 +106,7 @@ func Names(seq string) []string {
 type Set struct {
 	dir   string
 	mu    sync.Mutex
-	cache map[string]*ui.SVG
+	cache map[string]*svgdoc.Doc
 }
 
 // NewSet 给目录建一个集合；目录为空的集合什么图都取不到。
@@ -139,7 +138,7 @@ func (e *Set) Dir() string {
 }
 
 // SVG 返回表情序列的图；没有目录、没有这张图、解析失败都是 nil。e 为 nil 也行（当成没有目录）。
-func (e *Set) SVG(seq string) *ui.SVG {
+func (e *Set) SVG(seq string) *svgdoc.Doc {
 	if e == nil || e.dir == "" || seq == "" {
 		return nil
 	}
@@ -148,17 +147,17 @@ func (e *Set) SVG(seq string) *ui.SVG {
 	if v, ok := e.cache[seq]; ok {
 		return v
 	}
-	var svg *ui.SVG
+	var svg *svgdoc.Doc
 	for _, name := range Names(seq) {
 		if data, err := os.ReadFile(filepath.Join(e.dir, name)); err == nil {
-			if parsed, err := ui.ParseSVG(data); err == nil {
+			if parsed, err := svgdoc.Parse(data); err == nil {
 				svg = parsed
 				break
 			}
 		}
 	}
 	if e.cache == nil {
-		e.cache = map[string]*ui.SVG{}
+		e.cache = map[string]*svgdoc.Doc{}
 	}
 	e.cache[seq] = svg
 	return svg
