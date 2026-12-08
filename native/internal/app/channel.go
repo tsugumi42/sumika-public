@@ -23,6 +23,7 @@ import (
 	"sumika-native/internal/channel/snowluma"
 	"sumika-native/internal/channel/types"
 	"sumika-native/internal/config"
+	"sumika-native/internal/kwreply"
 	"sumika-native/internal/linkcard"
 	"sumika-native/internal/linkexpand"
 	"sumika-native/internal/linkplugin"
@@ -97,16 +98,18 @@ func (a *App) observeLocalLinks(conversation string, seq int64, text string) {
 	}
 }
 
-// onLinkStored 入库的消息交给链接插件；插件关着就不交：不排队、不取、不展开（渠道入口和本地路径一样看开关）。
+// onLinkStored 入库的消息交给链接插件与关键词回复插件。
 // 放回旧代码（直接挂 a.links.OnStored）就红：TestLinkIngestSkipsWhenPluginOff。
 func (a *App) onLinkStored(s channel.Stored) {
 	if a.pluginActive(linkplugin.ID) {
 		a.links.OnStored(s)
 	}
+	a.onKeywordStored(s)
 }
 
 // closeLinks 先停队列（取消在取的、迟到的不写库），再关共享的取数与短期媒体缓存；没装的跳过
 func (a *App) closeLinks() {
+	a.closeKeywordReply()
 	if a.links != nil {
 		a.links.Close()
 	}
@@ -174,7 +177,7 @@ func (a *App) openChannel(responder **channel.Responder) error {
 	// 名册的合法性由闸门、出口、入库一站的构造各查一次（Roster 的 validate 在 channel 包里不对外）
 	a.roster = roster
 
-	outCfg := channel.OutletConfig{Check: a.checkQQSend, GuardFor: a.guardFor, UnguardedOrigins: map[string]bool{linkOrigin: true}, Pace: a.opt.OutletPace, Degrade: a.degrade, Selfcheck: a.selfcheck.counters}
+	outCfg := channel.OutletConfig{Check: a.checkQQSend, GuardFor: a.guardFor, UnguardedOrigins: map[string]bool{linkOrigin: true, kwreply.Origin: true}, Pace: a.opt.OutletPace, Degrade: a.degrade, Selfcheck: a.selfcheck.counters}
 	repCfg := repeat.Config{GuardFor: func(id string) repeat.Guard { return a.guardFor(id) }, Audience: repeatAudience, CanTrigger: roster.CanTrigger}
 	raw := channel.GateModes(a.set, storedMode(cfg.Group.Mode), a.logfFor(applog.Channel))
 	a.rawQQMode = raw
@@ -348,6 +351,9 @@ func (a *App) openChannel(responder **channel.Responder) error {
 	if err := a.openLinks(); err != nil {
 		return err
 	}
+	if err := a.openKeywordReply(); err != nil {
+		return err
+	}
 	pipeline, err := channel.NewPipeline(channel.PipelineConfig{
 		Stores: a.set, Roster: roster, Seen: a.hub, Chain: chain, Gate: a.dispatch, OnMessage: a.onLinkStored, Logf: a.logfFor(applog.Channel),
 		Aliases: aliases,
@@ -374,6 +380,7 @@ func (a *App) openChannel(responder **channel.Responder) error {
 		OnStored: a.withForwards(a.withMedia(pipeline.OnStored)), OnNotice: func(n channel.Noticed) {
 			if n.Notice.Kind == types.NoticeRecall {
 				a.links.Recall(n.Notice.Conv, n.Target.Seq)
+				a.recallKeywordReply(n.Notice.Conv, n.Target.Seq)
 			}
 			pipeline.OnNotice(n)
 		},

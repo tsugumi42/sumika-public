@@ -50,12 +50,15 @@ type MediaManager struct {
 	flightWG   sync.WaitGroup
 	activeWG   sync.WaitGroup
 
-	cacheMu    sync.Mutex
-	closed     bool
-	cacheBytes int64
-	lru        *list.List
-	entries    map[string]*cachedMedia
-	inflight   map[string]*mediaFlight
+	cacheMu       sync.Mutex
+	closed        bool
+	cacheBytes    int64
+	cacheHits     int64
+	cacheCoalesce int64
+	cacheMisses   int64
+	lru           *list.List
+	entries       map[string]*cachedMedia
+	inflight      map[string]*mediaFlight
 }
 
 func NewMedia(fetch *linkreader.Fetcher, dataDir string) *MediaManager {

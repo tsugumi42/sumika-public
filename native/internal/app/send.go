@@ -10,6 +10,7 @@ import (
 	"sumika-native/internal/channel"
 	"sumika-native/internal/channel/sendlock"
 	"sumika-native/internal/channel/types"
+	"sumika-native/internal/kwreply"
 	"sumika-native/internal/linkplugin"
 	"sumika-native/internal/taskrun"
 )
@@ -150,6 +151,9 @@ func (a *App) checkQQSend(character string, origin string, conv types.Conversati
 	}
 	if origin == linkOrigin {
 		return a.checkLinkParts(character, conv, parts)
+	}
+	if origin == kwreply.Origin {
+		return a.checkKeywordParts(character, conv, parts)
 	}
 	if origin == pokeOrigin {
 		// 防旁路：pokeOrigin 豁免了守卫 full，只允许发无文字的 PartPoke，绝不许夹带文字/图片/转发段。

@@ -15,6 +15,8 @@ import (
 	"sumika-native/internal/applog"
 	"sumika-native/internal/config"
 	"sumika-native/internal/ctlproto"
+	"sumika-native/internal/kwreply"
+	"sumika-native/internal/linkexpand"
 	"sumika-native/internal/protocolctl"
 )
 
@@ -25,6 +27,9 @@ type fakeBackend struct {
 	recvActive bool
 	autoRecv   bool
 	linkView   api.LinkSettingsView
+	cacheStats linkexpand.MediaCacheStats
+	kwCfg      kwreply.Config
+	kwInit     bool
 	lastGate   string
 	lastMode   string
 	reader     api.Reader
@@ -78,7 +83,35 @@ func (f *fakeBackend) SetLinkSettings(_ context.Context, ch api.LinkSettingsChan
 		f.linkView.Configured.Expand.Enabled = ch.Bool
 		f.linkView.Running.Expand.Enabled = ch.Bool
 	}
+	if ch.Key == config.LinkTweetCardTheme {
+		f.linkView.Configured.Expand.TweetCard.Theme = ch.Text
+	}
 	return f.linkView, nil
+}
+func (f *fakeBackend) LinkMediaCacheStats(context.Context) (linkexpand.MediaCacheStats, error) {
+	return f.cacheStats, nil
+}
+func (f *fakeBackend) ClearLinkMediaCache(context.Context) (int, error) {
+	n := f.cacheStats.Entries
+	f.cacheStats.Entries = 0
+	f.cacheStats.Bytes = 0
+	return n, nil
+}
+func (f *fakeBackend) KeywordReplyConfig(context.Context) (kwreply.Config, error) {
+	if !f.kwInit {
+		f.kwCfg = kwreply.DefaultConfig()
+		f.kwInit = true
+	}
+	return f.kwCfg.Clone(), nil
+}
+func (f *fakeBackend) SaveKeywordReplyConfig(_ context.Context, cfg kwreply.Config) (kwreply.Config, error) {
+	valid, err := kwreply.NormalizeAndValidate(cfg)
+	if err != nil {
+		return kwreply.Config{}, err
+	}
+	f.kwCfg = valid
+	f.kwInit = true
+	return valid.Clone(), nil
 }
 func (f *fakeBackend) Reader() api.Reader             { return f.reader }
 func (f *fakeBackend) Protocol() *protocolctl.Manager { return f.proto }
@@ -186,6 +219,44 @@ func TestEndpointsAndGateSpeakBlocked(t *testing.T) {
 	}
 	if err := json.Unmarshal(recLogs.Body.Bytes(), &parsed); err != nil || len(parsed.Entries) != 1 || parsed.Entries[0].Module != "linkplugin" {
 		t.Fatalf("unexpected logs payload: %s", recLogs.Body.String())
+	}
+
+	// Extended link setting key + cache clear.
+	fb.cacheStats = linkexpand.MediaCacheStats{Enabled: true, Entries: 2, Bytes: 4096, MaxBytes: 256 << 20, TTLSeconds: 600, Hits: 3}
+	reqTheme := httptest.NewRequest(http.MethodPost, "http://localhost:7720/api/links", bytes.NewBufferString(`{"key":"tweetCardTheme","version":"v1","text":"dark"}`))
+	reqTheme.Host = "localhost:7720"
+	reqTheme.Header.Set(clientHdr, "pwa")
+	recTheme := httptest.NewRecorder()
+	h.ServeHTTP(recTheme, reqTheme)
+	if recTheme.Code != http.StatusOK || fb.linkView.Configured.Expand.TweetCard.Theme != "dark" {
+		t.Fatalf("expected tweetCardTheme update, code=%d body=%s", recTheme.Code, recTheme.Body.String())
+	}
+
+	reqClear := httptest.NewRequest(http.MethodPost, "http://localhost:7720/api/links/cache/clear", bytes.NewBufferString(`{}`))
+	reqClear.Host = "localhost:7720"
+	reqClear.Header.Set(clientHdr, "pwa")
+	recClear := httptest.NewRecorder()
+	h.ServeHTTP(recClear, reqClear)
+	if recClear.Code != http.StatusOK || fb.cacheStats.Entries != 0 {
+		t.Fatalf("expected cache clear 200, code=%d body=%s", recClear.Code, recClear.Body.String())
+	}
+
+	// Keyword reply GET, POST save, and POST test.
+	reqKWGet := httptest.NewRequest(http.MethodGet, "http://localhost:7720/api/kwreply", nil)
+	reqKWGet.Host = "localhost:7720"
+	recKWGet := httptest.NewRecorder()
+	h.ServeHTTP(recKWGet, reqKWGet)
+	if recKWGet.Code != http.StatusOK || !strings.Contains(recKWGet.Body.String(), "吃什么") {
+		t.Fatalf("unexpected GET /api/kwreply: %d %s", recKWGet.Code, recKWGet.Body.String())
+	}
+
+	reqKWTest := httptest.NewRequest(http.MethodPost, "http://localhost:7720/api/kwreply/test", bytes.NewBufferString(`{"text":"今晚吃什么呀"}`))
+	reqKWTest.Host = "localhost:7720"
+	reqKWTest.Header.Set(clientHdr, "pwa")
+	recKWTest := httptest.NewRecorder()
+	h.ServeHTTP(recKWTest, reqKWTest)
+	if recKWTest.Code != http.StatusOK || !strings.Contains(recKWTest.Body.String(), "是啊 吃什么") {
+		t.Fatalf("unexpected POST /api/kwreply/test: %d %s", recKWTest.Code, recKWTest.Body.String())
 	}
 }
 

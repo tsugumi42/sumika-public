@@ -11,6 +11,7 @@ import (
 	"sumika-native/internal/channel/types"
 	"sumika-native/internal/config"
 	"sumika-native/internal/kernel"
+	"sumika-native/internal/kwreply"
 	"sumika-native/internal/linkexpand"
 	"sumika-native/internal/linkplugin"
 	"sumika-native/internal/linkreader"
@@ -23,6 +24,10 @@ const linkOrigin = "automation:link-reader"
 func (a *App) outletMode(character, origin string, conv types.Conversation) string {
 	if origin == linkOrigin {
 		m, _ := a.linkOutletDecision(character, conv)
+		return m
+	}
+	if origin == kwreply.Origin {
+		m, _ := a.kwReplyOutletDecision(character, conv)
 		return m
 	}
 	if origin == pokeOrigin && conv.Channel == "qq" && conv.Scene == types.SceneGroup {

@@ -1,4 +1,4 @@
-const CACHE_NAME = "sumika-pwa-shell-v2";
+const CACHE_NAME = "sumika-pwa-shell-v3";
 const OFFLINE_HTML = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
