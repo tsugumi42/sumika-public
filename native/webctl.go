@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -251,7 +252,7 @@ func (s *shell) webURL() string {
 func (s *shell) openWebConsole() {
 	target := s.webURL()
 	if target == "" {
-		return
+		target = fmt.Sprintf("http://localhost:%d", s.webListenOptions().Port)
 	}
 	if runtime.GOOS == "windows" {
 		if r, ok := toolchain.Lookup("rundll32"); ok {

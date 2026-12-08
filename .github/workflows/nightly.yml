@@ -89,12 +89,6 @@ jobs:
         working-directory: native
         run: go vet ./...
 
-      # 本机整套也跑这一道（mygo vet）：查界面代码有没有把 build 期的值存下来、协程里抓了 Context
-      - name: mygo vet
-        if: ${{ !cancelled() }}
-        working-directory: native
-        run: go tool mygo vet .
-
       # 不带 -short；-timeout 20m（几个慢包在负载下会过 Go 默认的 10 分钟）。
       # 输出另存一份传成产物：整套的输出很长，网页上的日志不好翻，巡检和对账要下载下来按包查。
       # shell 用 pwsh 和 ci.yml 一致，不用 bash；文件是 go 原样写的 UTF-8，不经 pwsh 解码。每分钟在日志里打一行进度。

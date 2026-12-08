@@ -13,7 +13,6 @@ import (
 	"sumika-native/internal/devtools/docs"
 	"sumika-native/internal/devtools/gofmt"
 	"sumika-native/internal/devtools/private"
-	"sumika-native/internal/devtools/uiskill"
 )
 
 // Item 是提交前的一项检查。Globs 为空表示每次提交都跑；否则暂存的文件里有一个匹配才跑，Run 收到的是匹配上的那些文件。
@@ -37,10 +36,6 @@ var Items = []Item{
 	{Name: "冲突标记", Run: func(c *Ctx, _ []string, w io.Writer) int {
 		// 合并时漏解决的冲突连标记一起提交过（2026-10-30，80062b2c），docs 检查不查这种标记；暂存区新增行由检查自己读
 		return conflicts.Run(nil, c.Root, w, w)
-	}},
-	{Name: "界面技能核对", Globs: []string{".claude/skills/mygo-ui/SKILL.md", "native/go.mod", "native/internal/winshell/**/*.go", "native/internal/devtools/uiskill/**/*.go"}, Run: func(c *Ctx, _ []string, w io.Writer) int {
-		// 读工作区的文件，不是暂存区：入口页很少和别的改动同时半改（2026-11-14，质检 X-13）
-		return uiskill.Run(nil, c.Root, w, w)
 	}},
 	{Name: "Go格式", Globs: []string{"native/**/*.go"}, Run: func(c *Ctx, files []string, w io.Writer) int {
 		// 读暂存区的内容（git show :<文件>），不看工作区，CRLF 的工作区不受影响

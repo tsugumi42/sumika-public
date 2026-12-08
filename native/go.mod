@@ -11,7 +11,6 @@ require (
 	github.com/Microsoft/go-winio v0.6.4
 	github.com/coder/websocket v1.8.15
 	github.com/egoist/mygo v0.11.1
-	github.com/gen2brain/pngn v0.1.3
 	github.com/gen2brain/vpx v0.2.2
 	github.com/goccy/go-yaml v1.19.2
 	github.com/google/jsonschema-go v0.4.3

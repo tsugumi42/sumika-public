@@ -119,7 +119,7 @@ func deskLogLines(t *testing.T, data string) []string {
 func TestDeskLogFileKeepsHostAndBackendLines(t *testing.T) {
 	t.Parallel()
 	opt := logEnv(t)
-	sh := newShell(&app{}, opt, false)
+	sh := newShell(opt, false)
 	sh.host = newHost(sh.opt, func(hostState) {})
 	sh.openLog()
 	if sh.lg.Load() == nil {
@@ -191,7 +191,7 @@ func TestDeskLogUninitializedLookalikeLeavesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	opt := backend.Options{Root: t.TempDir(), DataDir: dir, DialContext: refuseDial}
-	sh := newShell(&app{}, opt, false)
+	sh := newShell(opt, false)
 	sh.host = newHost(sh.opt, func(hostState) {})
 	sh.openLog()
 	sh.host.start()
@@ -215,7 +215,7 @@ func TestDeskLogMissingDirLeavesNothing(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "不存在")
 	opt := backend.Options{Root: t.TempDir(), DataDir: dir, DialContext: refuseDial}
-	sh := newShell(&app{}, opt, false)
+	sh := newShell(opt, false)
 	sh.host = newHost(sh.opt, func(hostState) {})
 	sh.openLog()
 	if sh.lg.Load() == nil {
@@ -238,7 +238,7 @@ func TestDeskLogMissingDirLeavesNothing(t *testing.T) {
 func TestDeskLogDemoOpensNothing(t *testing.T) {
 	t.Parallel()
 	opt := logEnv(t)
-	sh := newShell(&app{}, opt, true)
+	sh := newShell(opt, true)
 	sh.openLog()
 	if sh.lg.Load() != nil {
 		t.Fatal("演示数据开了日志文件")

@@ -53,7 +53,7 @@ func requireSafeDiagnostic(t *testing.T, text string) {
 // 独立日志和状态日志都落到真实 filelog；logs 尾读只能读回已脱敏的行。
 func TestHostLogRedactsDiagnostics(t *testing.T) {
 	opt := diagnosticFixture(t)
-	sh := newShell(&app{}, opt, false)
+	sh := newShell(opt, false)
 	sh.host = newHost(opt, func(hostState) {})
 	sh.openLog()
 	t.Cleanup(sh.closeLog)

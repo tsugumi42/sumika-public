@@ -223,7 +223,7 @@ func (b *ctlBackend) ReceiveStop(ctx context.Context) (ctlproto.Receive, error) 
 }
 
 func (b *ctlBackend) ShowWindow(context.Context) error {
-	b.s.a.post(b.s.showMain) // 碰窗口回界面线程；回复不等它
+	go b.s.showMain()
 	return nil
 }
 
@@ -342,11 +342,6 @@ func (s *shell) startCtl() {
 	ln, err := ctlserver.ListenPipe(name)
 	if err != nil {
 		s.logf("本机控制接口没开成：%v", err)
-		// 日志之外也要让主人看得到：管道名可能被别的本地账号抢先占了，这时 sumika-ctl 连上的不是我们。
-		// 状态区的字不带管道名（里面有用户 SID），原因在日志里
-		s.a.post(func() {
-			s.a.status = "本机控制接口没开成，sumika-ctl 暂时用不了：管道名可能被别的程序占了，原因见桌面日志"
-		})
 		return
 	}
 	srv := ctlserver.New(&ctlBackend{s: s}, ctlserver.Options{Demo: s.demo, Logf: s.logf, HandleKey: s.handleKey})

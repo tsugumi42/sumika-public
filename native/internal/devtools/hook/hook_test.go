@@ -408,7 +408,7 @@ func TestGoVetIgnoresSumikaDevGo(t *testing.T) {
 func TestPreCommitFullPath(t *testing.T) {
 	t.Parallel()
 	dir := newRepo(t)
-	items := pick(t, "冲突标记", "Go格式", "界面技能核对")
+	items := append(pick(t, "冲突标记", "Go格式"), Item{Name: "未命中检查", Globs: []string{"unused/**"}})
 	put(t, dir, "native/ok.go", goodGo)
 	put(t, dir, "docs/a.md", "# 干净\n")
 	git(t, dir, "add", ".")
