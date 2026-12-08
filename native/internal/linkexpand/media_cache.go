@@ -182,6 +182,59 @@ func (m *MediaManager) releaseEntry(e *cachedMedia) {
 	}
 }
 
+// MediaCacheStats 描述短期媒体缓存当前的运行状态，用于控制面展示。
+type MediaCacheStats struct {
+	Enabled    bool  `json:"enabled"`
+	Entries    int   `json:"entries"`
+	Bytes      int64 `json:"bytes"`
+	MaxBytes   int64 `json:"maxBytes"`
+	TTLSeconds int   `json:"ttlSeconds"`
+	Hits       int64 `json:"hits"`
+	Coalesced  int64 `json:"coalesced"`
+	Misses     int64 `json:"misses"`
+}
+
+// Stats 返回短期媒体缓存当前快照（自动先清掉已过期的条目）。
+func (m *MediaManager) Stats() MediaCacheStats {
+	if m == nil {
+		return MediaCacheStats{}
+	}
+	m.cacheMu.Lock()
+	staleDirs := m.pruneExpiredLocked(m.now())
+	out := MediaCacheStats{
+		Enabled:    !m.cacheOff,
+		Entries:    len(m.entries),
+		Bytes:      m.cacheBytes,
+		MaxBytes:   m.cacheMaxBytes,
+		TTLSeconds: int(m.cacheTTL / time.Second),
+		Hits:       m.cacheHits,
+		Coalesced:  m.cacheCoalesce,
+		Misses:     m.cacheMisses,
+	}
+	m.cacheMu.Unlock()
+	removeDirs(staleDirs)
+	return out
+}
+
+// ClearCache 清空当前已缓存的全部图片/视频条目（正在发送的引用会在释放后自动删盘），返回清除条目数。
+func (m *MediaManager) ClearCache() int {
+	if m == nil {
+		return 0
+	}
+	var dropDirs []string
+	m.cacheMu.Lock()
+	n := len(m.entries)
+	for _, entry := range m.entries {
+		if dir := m.evictLocked(entry); dir != "" {
+			dropDirs = append(dropDirs, dir)
+		}
+	}
+	m.cacheBytes = 0
+	m.cacheMu.Unlock()
+	removeDirs(dropDirs)
+	return n
+}
+
 func removeDirs(dirs []string) {
 	for _, dir := range dirs {
 		_ = os.RemoveAll(dir)
@@ -201,6 +254,7 @@ func (m *MediaManager) doCached(ctx context.Context, key string, timeout time.Du
 	now := m.now()
 	staleDirs := m.pruneExpiredLocked(now)
 	if e, ok := m.entries[key]; ok {
+		m.cacheHits++
 		m.lru.MoveToFront(e.elem)
 		e.refs++
 		m.activeWG.Add(1)
@@ -212,10 +266,12 @@ func (m *MediaManager) doCached(ctx context.Context, key string, timeout time.Du
 	}
 	call := m.inflight[key]
 	if call != nil {
+		m.cacheCoalesce++
 		call.waiters++
 		m.cacheMu.Unlock()
 		removeDirs(staleDirs)
 	} else {
+		m.cacheMisses++
 		flightCtx, flightCancel := context.WithTimeout(m.baseCtx, timeout)
 		call = &mediaFlight{
 			waiters: 1,

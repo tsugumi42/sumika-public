@@ -15,6 +15,8 @@ import (
 	"sumika-native/internal/applog"
 	"sumika-native/internal/config"
 	"sumika-native/internal/ctlproto"
+	"sumika-native/internal/kwreply"
+	"sumika-native/internal/linkexpand"
 	"sumika-native/internal/paths"
 	"sumika-native/internal/protocolctl"
 	"sumika-native/internal/secrets"
@@ -86,6 +88,38 @@ func (w *webBackend) SetLinkSettings(ctx context.Context, ch api.LinkSettingsCha
 		return api.LinkSettingsView{}, err
 	}
 	return dr.SetLinkSettings(ctx, ch, base)
+}
+
+func (w *webBackend) LinkMediaCacheStats(ctx context.Context) (linkexpand.MediaCacheStats, error) {
+	dr, err := w.ctl.desktopReader()
+	if err != nil {
+		return linkexpand.MediaCacheStats{}, err
+	}
+	return dr.LinkMediaCacheStats(ctx)
+}
+
+func (w *webBackend) ClearLinkMediaCache(ctx context.Context) (int, error) {
+	dr, err := w.ctl.desktopReader()
+	if err != nil {
+		return 0, err
+	}
+	return dr.ClearLinkMediaCache(ctx)
+}
+
+func (w *webBackend) KeywordReplyConfig(ctx context.Context) (kwreply.Config, error) {
+	dr, err := w.ctl.desktopReader()
+	if err != nil {
+		return kwreply.Config{}, err
+	}
+	return dr.KeywordReplyConfig(ctx)
+}
+
+func (w *webBackend) SaveKeywordReplyConfig(ctx context.Context, cfg kwreply.Config) (kwreply.Config, error) {
+	dr, err := w.ctl.desktopReader()
+	if err != nil {
+		return kwreply.Config{}, err
+	}
+	return dr.SaveKeywordReplyConfig(ctx, cfg)
 }
 
 func (w *webBackend) Reader() api.Reader {

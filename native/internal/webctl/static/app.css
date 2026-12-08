@@ -68,7 +68,7 @@ body,
 }
 
 .sk-page-wide {
-  max-width: 1040px;
+  max-width: 1080px;
 }
 
 .sk-page-narrow {
@@ -227,7 +227,7 @@ body,
   overflow-wrap: anywhere;
 }
 
-/* ---------------- Balanced Two-Column Grid ---------------- */
+/* ---------------- Balanced Two-Column Grids ---------------- */
 .sk-two-col {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
@@ -251,7 +251,7 @@ body,
   min-width: 0;
 }
 
-/* ---------------- Flat List Rows (Processes / Gates) ---------------- */
+/* ---------------- Flat List Rows (Processes / Gates / Rules) ---------------- */
 .sk-flat-list {
   display: flex;
   flex-direction: column;
@@ -272,13 +272,14 @@ body,
 .sk-row-meta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
   flex: 1 1 auto;
 }
 
 .sk-row-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--hud-sp-2);
   font-size: var(--hud-fs-sm);
@@ -293,6 +294,13 @@ body,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.sk-row-sub-wrap {
+  font-size: var(--hud-fs-xs);
+  color: var(--hud-text-dim);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .sk-row-actions {
@@ -328,6 +336,39 @@ body,
   flex-direction: column;
   gap: var(--hud-sp-2);
   min-width: 0;
+}
+
+.sk-field-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--hud-sp-3);
+  min-width: 0;
+}
+
+.sk-field-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--hud-sp-2);
+  min-width: 0;
+}
+
+.sk-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hud-sp-1);
+  min-width: 0;
+}
+
+.sk-field-label {
+  font-size: var(--hud-fs-2xs);
+  font-weight: 600;
+  color: var(--hud-text-dim);
+}
+
+.sk-textarea-sm {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 60px;
 }
 
 /* ---------------- History & Image Feed Explorer ---------------- */
@@ -474,11 +515,17 @@ body,
   align-self: center;
 }
 
-/* ---------------- LinkReader Matrix & Checklists ---------------- */
-.sk-matrix-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
-  gap: var(--hud-sp-2);
+/* ---------------- LinkReader Cache Strip, Sites & Checklists ---------------- */
+.sk-cache-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--hud-sp-3);
+  padding: var(--hud-card-pad);
+  border-radius: var(--hud-radius-card);
+  background: var(--hud-bg-1);
+  border: 1px solid var(--hud-border);
   min-width: 0;
 }
 
@@ -493,6 +540,117 @@ body,
   display: flex;
   flex-direction: column;
   gap: var(--hud-sp-4);
+}
+
+.sk-site-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sk-site-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hud-sp-2);
+  padding: var(--hud-sp-2) 0;
+  min-width: 0;
+}
+
+.sk-site-item + .sk-site-item {
+  border-top: 1px solid var(--hud-border-subtle);
+}
+
+.sk-site-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--hud-sp-2);
+  min-width: 0;
+}
+
+.sk-site-name {
+  font-size: var(--hud-fs-sm);
+  font-weight: 600;
+  color: var(--hud-text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sk-site-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--hud-sp-2);
+  flex-shrink: 0;
+}
+
+.sk-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--hud-sp-1);
+  min-width: 0;
+}
+
+.sk-chip-row[hidden] {
+  display: none;
+}
+
+/* ---------------- Keyword Reply View & Modal Form ---------------- */
+.sk-kw-result {
+  padding: var(--hud-sp-3);
+  border-radius: var(--hud-radius-ctrl);
+  background: var(--hud-bg-subtle);
+  font-size: var(--hud-fs-xs);
+  color: var(--hud-text-soft);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.sk-kw-result[hidden] {
+  display: none;
+}
+
+.sk-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hud-sp-3);
+  min-width: 0;
+}
+
+.hud-modal :is(input:not([type]), input[type="text"], input[type="password"], input[type="search"], input[type="number"], textarea) {
+  background: var(--hud-bg-input);
+  color: var(--hud-text);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-radius-ctrl);
+  padding: 0 9px;
+  height: var(--hud-h-sm);
+  font-family: inherit;
+  font-size: var(--hud-fs-xs);
+  outline: none;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  transition: var(--hud-t-color);
+}
+
+.hud-modal textarea {
+  height: auto;
+  min-height: 64px;
+  padding: 7px 9px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.hud-modal :is(input, textarea):hover {
+  border-color: var(--hud-border-strong);
+}
+
+.hud-modal :is(input, textarea):focus-visible {
+  border-color: var(--hud-accent-border);
+  box-shadow: var(--hud-focus-ring);
 }
 
 /* ---------------- Popovers (Appearance & Secondary Actions) ---------------- */
@@ -581,7 +739,9 @@ body,
 }
 
 @media (max-width: 600px) {
-  .sk-pipeline {
+  .sk-pipeline,
+  .sk-field-grid-2,
+  .sk-field-grid-3 {
     grid-template-columns: minmax(0, 1fr);
   }
 

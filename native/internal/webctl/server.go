@@ -22,6 +22,8 @@ import (
 	"sumika-native/internal/config"
 	"sumika-native/internal/ctlproto"
 	"sumika-native/internal/filelog"
+	"sumika-native/internal/kwreply"
+	"sumika-native/internal/linkexpand"
 	"sumika-native/internal/linktemplate"
 	"sumika-native/internal/protocolctl"
 )
@@ -45,6 +47,10 @@ type Backend interface {
 	GateSet(ctx context.Context, conversation, mode string) (ctlproto.GateChange, error)
 	LinkSettings(ctx context.Context) (api.LinkSettingsView, error)
 	SetLinkSettings(ctx context.Context, ch api.LinkSettingsChange, base string) (api.LinkSettingsView, error)
+	LinkMediaCacheStats(ctx context.Context) (linkexpand.MediaCacheStats, error)
+	ClearLinkMediaCache(ctx context.Context) (int, error)
+	KeywordReplyConfig(ctx context.Context) (kwreply.Config, error)
+	SaveKeywordReplyConfig(ctx context.Context, cfg kwreply.Config) (kwreply.Config, error)
 	Reader() api.Reader
 	Protocol() *protocolctl.Manager
 	SaveProtocolPassword(ctx context.Context, password string) error
@@ -184,6 +190,10 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("POST /api/gates/set", s.handleGateSet)
 	mux.HandleFunc("GET /api/links", s.handleLinks)
 	mux.HandleFunc("POST /api/links", s.handleLinkSet)
+	mux.HandleFunc("POST /api/links/cache/clear", s.handleLinksCacheClear)
+	mux.HandleFunc("GET /api/kwreply", s.handleKWReplyGet)
+	mux.HandleFunc("POST /api/kwreply", s.handleKWReplySave)
+	mux.HandleFunc("POST /api/kwreply/test", s.handleKWReplyTest)
 	mux.HandleFunc("GET /api/history/conversations", s.handleHistoryConversations)
 	mux.HandleFunc("GET /api/history/messages", s.handleHistoryMessages)
 	mux.HandleFunc("GET /api/history/images/recent", s.handleHistoryRecentImages)
@@ -616,19 +626,37 @@ func (s *Server) handleGateSet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "change": ch})
 }
 
+type linkKindStatus struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Enabled bool   `json:"enabled"`
+}
+
 type linkPlatformStatus struct {
-	ID           string `json:"id"`
-	Label        string `json:"label"`
-	Enabled      bool   `json:"enabled"`
-	ImageMode    string `json:"imageMode"`
-	Translatable bool   `json:"translatable"`
-	TranslateOn  bool   `json:"translateOn"`
+	ID           string           `json:"id"`
+	Label        string           `json:"label"`
+	Enabled      bool             `json:"enabled"`
+	ImageMode    string           `json:"imageMode"`
+	Translatable bool             `json:"translatable"`
+	TranslateOn  bool             `json:"translateOn"`
+	Kinds        []linkKindStatus `json:"kinds,omitempty"`
 }
 
 func linkPlatformsOf(exp config.LinkExpand) []linkPlatformStatus {
 	cat := linktemplate.Catalog()
 	out := make([]linkPlatformStatus, 0, len(cat))
 	for _, p := range cat {
+		kinds := make([]linkKindStatus, 0, len(p.Kinds))
+		for _, k := range p.Kinds {
+			if k.Support != linktemplate.SupportExpand {
+				continue
+			}
+			kinds = append(kinds, linkKindStatus{
+				ID:      k.ID,
+				Label:   k.Label,
+				Enabled: exp.KindEnabled(p.ID, k.ID),
+			})
+		}
 		out = append(out, linkPlatformStatus{
 			ID:           p.ID,
 			Label:        p.Label,
@@ -636,6 +664,7 @@ func linkPlatformsOf(exp config.LinkExpand) []linkPlatformStatus {
 			ImageMode:    exp.ImageModeOf(p.ID),
 			Translatable: linktemplate.PlatformTranslatable(p),
 			TranslateOn:  exp.TranslateOn(p.ID),
+			Kinds:        kinds,
 		})
 	}
 	return out
@@ -647,52 +676,72 @@ func (s *Server) handleLinks(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	cacheStats, _ := s.b.LinkMediaCacheStats(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":        true,
-		"links":     view,
-		"platforms": linkPlatformsOf(view.Configured.Expand),
+		"ok":         true,
+		"links":      view,
+		"platforms":  linkPlatformsOf(view.Configured.Expand),
+		"mediaCache": cacheStats,
+	})
+}
+
+func (s *Server) handleLinksCacheClear(w http.ResponseWriter, r *http.Request) {
+	cleared, err := s.b.ClearLinkMediaCache(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	cacheStats, _ := s.b.LinkMediaCacheStats(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"cleared":    cleared,
+		"mediaCache": cacheStats,
 	})
 }
 
 func (s *Server) handleLinkSet(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Key           string   `json:"key"`
-		Version       string   `json:"version"`
-		Bool          bool     `json:"bool"`
-		Int           int      `json:"int"`
-		Text          string   `json:"text"`
-		Mode          string   `json:"mode"`
-		Site          string   `json:"site"`
-		Conversations []string `json:"conversations"`
-		Users         []string `json:"users"`
+		Key           string             `json:"key"`
+		Version       string             `json:"version"`
+		Bool          bool               `json:"bool"`
+		Int           int                `json:"int"`
+		Text          string             `json:"text"`
+		Mode          string             `json:"mode"`
+		Site          string             `json:"site"`
+		Conversations []string           `json:"conversations"`
+		Users         []string           `json:"users"`
+		Card          config.LinkForward `json:"card"`
 	}
 	if err := readJSONBody(r, &body); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	ch, err := buildLinkChange(body.Key, body.Bool, body.Int, body.Text, body.Mode, body.Site, body.Conversations, body.Users)
+	ch, err := buildLinkChange(body.Key, body.Bool, body.Int, body.Text, body.Mode, body.Site, body.Conversations, body.Users, body.Card)
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	view, err := s.b.SetLinkSettings(r.Context(), ch, body.Version)
+	cacheStats, _ := s.b.LinkMediaCacheStats(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"ok":        false,
-			"error":     err.Error(),
-			"links":     view,
-			"platforms": linkPlatformsOf(view.Configured.Expand),
+			"ok":         false,
+			"error":      err.Error(),
+			"links":      view,
+			"platforms":  linkPlatformsOf(view.Configured.Expand),
+			"mediaCache": cacheStats,
 		})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":        true,
-		"links":     view,
-		"platforms": linkPlatformsOf(view.Configured.Expand),
+		"ok":         true,
+		"links":      view,
+		"platforms":  linkPlatformsOf(view.Configured.Expand),
+		"mediaCache": cacheStats,
 	})
 }
 
-func buildLinkChange(key string, b bool, n int, text, mode, site string, convs, users []string) (api.LinkSettingsChange, error) {
+func buildLinkChange(key string, b bool, n int, text, mode, site string, convs, users []string, card config.LinkForward) (api.LinkSettingsChange, error) {
 	switch config.LinkKey(strings.TrimSpace(key)) {
 	case config.LinkContextEnabled,
 		config.LinkEnabled,
@@ -702,30 +751,124 @@ func buildLinkChange(key string, b bool, n int, text, mode, site string, convs, 
 		config.LinkVideoEnabled,
 		config.LinkTranslateEnabled,
 		config.LinkTweetTextCard,
-		config.LinkStripTrailingHashtags:
+		config.LinkArtistAutoDetect,
+		config.LinkStripTrailingHashtags,
+		config.LinkSendHistoryCheck,
+		config.LinkSendForwardVideo,
+		config.LinkSendForwardQuoteReply,
+		config.LinkXSyndication:
 		return api.LinkSettingsChange{Key: config.LinkKey(key), Bool: b}, nil
 	case config.LinkMaxLinks,
 		config.LinkImageMaxMB,
 		config.LinkVideoMaxMB,
-		config.LinkDirectImageMax:
+		config.LinkVideoTimeout,
+		config.LinkDirectImageMax,
+		config.LinkTranslateTimeout,
+		config.LinkTranslateRetries,
+		config.LinkTweetCardMaxHeight,
+		config.LinkSendEchoWaitMS,
+		config.LinkRatePerMinute,
+		config.LinkRateMaxWait,
+		config.LinkXFXTimeout:
 		return api.LinkSettingsChange{Key: config.LinkKey(key), Int: n}, nil
+	case config.LinkPrivateStatus,
+		config.LinkStartEmoji,
+		config.LinkDoneEmoji,
+		config.LinkFailEmoji,
+		config.LinkTranslateTarget,
+		config.LinkTranslateModel,
+		config.LinkTweetCardTheme,
+		config.LinkArtistMode,
+		config.LinkProxy:
+		return api.LinkSettingsChange{Key: config.LinkKey(key), Text: text}, nil
 	case config.LinkSendersMode:
-		return api.LinkSettingsChange{Key: config.LinkSendersMode, Mode: mode}, nil
+		return api.LinkSettingsChange{Key: config.LinkSendersMode, Mode: mode, Text: text}, nil
 	case config.LinkSendersUsers:
 		return api.LinkSettingsChange{Key: config.LinkSendersUsers, Users: users}, nil
 	case config.LinkList:
 		return api.LinkSettingsChange{Key: config.LinkList, Mode: mode, Conversations: convs}, nil
 	case config.LinkPlatformEnabled:
 		return api.LinkSettingsChange{Key: config.LinkPlatformEnabled, Site: site, Bool: b}, nil
+	case config.LinkKindEnabled:
+		return api.LinkSettingsChange{Key: config.LinkKindEnabled, Site: site, Text: text, Bool: b}, nil
 	case config.LinkPlatformImage:
 		return api.LinkSettingsChange{Key: config.LinkPlatformImage, Site: site, Text: text}, nil
 	case config.LinkPlatformTranslate:
 		return api.LinkSettingsChange{Key: config.LinkPlatformTranslate, Site: site, Bool: b}, nil
-	case config.LinkProxy:
-		return api.LinkSettingsChange{Key: config.LinkProxy, Text: text}, nil
+	case config.LinkForwardCard:
+		return api.LinkSettingsChange{Key: config.LinkForwardCard, Card: card}, nil
 	default:
 		return api.LinkSettingsChange{}, fmt.Errorf("不支持的链接设置键：%s", key)
 	}
+}
+
+func (s *Server) handleKWReplyGet(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.b.KeywordReplyConfig(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var known []api.KnownLinkConversation
+	if lv, err := s.b.LinkSettings(r.Context()); err == nil {
+		known = lv.KnownConversations
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                 true,
+		"config":             cfg,
+		"knownConversations": known,
+	})
+}
+
+func (s *Server) handleKWReplySave(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Config kwreply.Config `json:"config"`
+	}
+	if err := readJSONBody(r, &body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	saved, err := s.b.SaveKeywordReplyConfig(r.Context(), body.Config)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"config": saved,
+	})
+}
+
+func (s *Server) handleKWReplyTest(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Text         string          `json:"text"`
+		Conversation string          `json:"conversation"`
+		Config       *kwreply.Config `json:"config,omitempty"`
+	}
+	if err := readJSONBody(r, &body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	var cfg kwreply.Config
+	if body.Config != nil {
+		valid, err := kwreply.NormalizeAndValidate(*body.Config)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		cfg = valid
+	} else {
+		var err error
+		cfg, err = s.b.KeywordReplyConfig(r.Context())
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	res := kwreply.TestMatch(cfg, body.Text, strings.TrimSpace(body.Conversation), nil)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"result": res,
+	})
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {

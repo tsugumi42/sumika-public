@@ -33,6 +33,7 @@ import (
 	"sumika-native/internal/embed"
 	"sumika-native/internal/forwardfetch"
 	"sumika-native/internal/goal"
+	"sumika-native/internal/kwreply"
 	"sumika-native/internal/lifetools"
 	"sumika-native/internal/linkcard"
 	"sumika-native/internal/linkexpand"
@@ -234,8 +235,12 @@ type App struct {
 	media           *mediafetch.Fetcher // 收图下载；qq.media.download 关着是 nil
 	backfill        *qqBackfill         // 只在 receive 且 qq.backfill.enabled 时构造
 	forwards        *forwardfetch.Fetcher
-	imageWait       time.Duration       // 组请求前等图的上限，默认 imageWait；测试里调小
-	links           *linkplugin.Plugin  // 链接解析的观察者和内核插件；给她看关着是 nil
+	imageWait       time.Duration      // 组请求前等图的上限，默认 imageWait；测试里调小
+	links           *linkplugin.Plugin // 链接解析的观察者和内核插件；给她看关着是 nil
+	kwStoreOnce     sync.Once          // 关键词回复规则表懒建一份（archive / receive 共用）
+	kwStore         *kwreply.Store
+	kwStoreErr      error
+	kwReply         *kwreply.Plugin     // 关键词自动回复插件
 	life            *lifetools.Plugin   // 日历、天气、汇率工具和免费接口引擎；设置页、设置工具查地点候选也用它
 	linkSvc         *linkreader.Service // 链接取数和缓存，关库之前关
 	artistsOnce     sync.Once           // 画师表（规格-画师原图）懒建一份：ctl 命令和链接插件共用

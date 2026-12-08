@@ -16,6 +16,7 @@ import {
   createPopover,
   createEmptyState,
   createAlertBanner,
+  openModal,
 } from "./hud-kit/hud-controls.js";
 import { openMediaViewer } from "./hud-kit/hud-media.js";
 
@@ -32,18 +33,44 @@ const THEME_OPTIONS = [
   { value: "light", label: "浅色" },
 ];
 
+const MATCH_TYPE_LABELS = {
+  contains: "包含",
+  exact: "完全匹配",
+  prefix: "前缀",
+  suffix: "后缀",
+  regex: "正则",
+};
+
+const MATCH_TYPE_OPTIONS = [
+  { value: "contains", label: "包含关键词" },
+  { value: "exact", label: "整句完全匹配" },
+  { value: "prefix", label: "前缀匹配" },
+  { value: "suffix", label: "后缀匹配" },
+  { value: "regex", label: "正则表达式" },
+];
+
+const REPLY_TYPE_OPTIONS = [
+  { value: "text", label: "固定文本" },
+  { value: "random", label: "多条随机选一" },
+];
+
+const VALID_VIEWS = ["overview", "history", "links", "kwreply", "gates"];
+
 let deferredInstallPrompt = null;
 let currentTheme = localStorage.getItem(PREF_THEME) || "cyan";
 let currentDensity = localStorage.getItem(PREF_DENSITY) || "default";
 let activeView = localStorage.getItem(PREF_VIEW) || "overview";
-if (!["overview", "history", "links", "gates"].includes(activeView)) {
+if (!VALID_VIEWS.includes(activeView)) {
   activeView = "overview";
 }
 
 let lastStatus = null;
 let lastLinks = null;
 let lastPlatforms = [];
+let lastMediaCache = null;
 let lastGates = [];
+let kwConfig = null;
+let kwKnownConvs = [];
 let historyConvs = [];
 let historySelectedConv = "__recent_images__";
 let historyImagesOnly = false;
@@ -51,6 +78,8 @@ let historyNextCursor = "";
 let historyMessages = [];
 let recentImages = [];
 let authCollapsedSynced = false;
+let siteSearchQuery = "";
+const expandedSiteKinds = new Set();
 let eventSource = null;
 
 // ---------------- Service Worker & PWA Install ----------------
@@ -119,6 +148,25 @@ function fmtTimestamp(ms) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
+function fmtMB(bytes) {
+  const n = Number(bytes) || 0;
+  if (n <= 0) return "0 MB";
+  return `${(n / (1024 * 1024)).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+}
+
+function fmtDelayRange(minMS, maxMS) {
+  const a = ((Number(minMS) || 0) / 1000).toFixed(minMS % 1000 === 0 ? 0 : 1);
+  const b = ((Number(maxMS) || 0) / 1000).toFixed(maxMS % 1000 === 0 ? 0 : 1);
+  return a === b ? `${a}s` : `${a}–${b}s`;
+}
+
+function parseListTokens(raw) {
+  return String(raw || "")
+    .split(/[\n,，、;；]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 function copyText(text, okMsg) {
   if (!text) return;
   navigator.clipboard?.writeText(text).then(
@@ -161,7 +209,8 @@ const navControl = createSegmentedControl({
   items: [
     { id: "overview", label: "总览", icon: "activity", title: "连接流水线、协议进程与运行设置" },
     { id: "history", label: "历史与识图", icon: "image", title: "QQ 近期图片流、消息历史与外部识图接口" },
-    { id: "links", label: "链接解析", icon: "link", title: "热生效调整链接展开、站点开关与会话名单" },
+    { id: "links", label: "链接解析", icon: "link", title: "完整链接解析配置、短期媒体缓存与站点控制" },
+    { id: "kwreply", label: "关键词回复", icon: "sparkles", title: "关键词自动延迟回复插件与规则管理" },
     { id: "gates", label: "群聊闸门", icon: "users", title: "查看各群发言档位，支持紧急调低" },
   ],
   onChange: (id) => switchView(id),
@@ -292,9 +341,10 @@ const stageEl = el("div", "sk-stage");
 const viewOverview = el("section", "sk-view");
 const viewHistory = el("section", "sk-view");
 const viewLinks = el("section", "sk-view");
+const viewKWReply = el("section", "sk-view");
 const viewGates = el("section", "sk-view");
 
-stageEl.append(viewOverview, viewHistory, viewLinks, viewGates);
+stageEl.append(viewOverview, viewHistory, viewLinks, viewKWReply, viewGates);
 wb.main.append(stageEl);
 
 function switchView(id) {
@@ -303,19 +353,20 @@ function switchView(id) {
   viewOverview.hidden = id !== "overview";
   viewHistory.hidden = id !== "history";
   viewLinks.hidden = id !== "links";
+  viewKWReply.hidden = id !== "kwreply";
   viewGates.hidden = id !== "gates";
   if (id === "history") refreshHistory(true);
   if (id === "links") refreshLinks();
+  if (id === "kwreply") refreshKWReply();
   if (id === "gates") refreshGates();
 }
 
 // =========================================================================
-// View 1: Overview & Protocol Control Center (Centered .hud-page-wrap)
+// View 1: Overview & Protocol Control Center
 // =========================================================================
 const overviewScroll = el("div", "sk-view-scroll hud-scroll");
 const overviewPage = el("div", "hud-page-wrap sk-page-wide");
 
-// 1.1 Hero Bar
 const heroTitleEl = el("span", "sk-hero-title", "正在连接本地服务");
 const heroProtoBadge = el("span", "hud-badge sm", "协议端检测中");
 const heroOnlineBadge = el("span", "hud-badge sm", "小号 0");
@@ -416,18 +467,14 @@ const heroEl = h(
   h("div", { class: "sk-hero-actions" }, heroOneClickBtn, heroStartProtoBtn, heroLaunchQQBtn, heroMoreBtn)
 );
 
-// 1.2 Active Alerts (hidden when empty)
 const alertsWrap = el("div", "sk-alerts-stack");
 alertsWrap.hidden = true;
 
-// 1.3 4-Step Pipeline
 const pipelineEl = el("div", "sk-pipeline");
-
-// 1.4 Two-Column Bento: Left = QQ Processes & Auth, Right = Runtime Toggles & Summary
 const procListEl = el("div", "sk-flat-list");
 const pwdBadge = el("span", "hud-badge sm", "未保存");
 
-const authSec = createDrawerSection({ title: "协议端 WebUI 鉴权密码", collapsed: false });
+const authSec = createDrawerSection({ title: "协议端鉴权密码", collapsed: false });
 const pwdStatusHint = authSec.addHint("加密保存在本地密钥库，不写入配置或日志。");
 const pwdInput = h("input", {
   type: "password",
@@ -545,7 +592,7 @@ overviewScroll.append(overviewPage);
 viewOverview.append(overviewScroll);
 
 // =========================================================================
-// View 2: QQ History & Image Recognition Feed (Full-Width Explorer)
+// View 2: QQ History & Image Recognition Feed
 // =========================================================================
 const histConvSelect = createSelect({
   title: "选择全局近期图片流或指定 QQ 会话",
@@ -719,7 +766,7 @@ function syncHistoryToolbar() {
 syncHistoryToolbar();
 
 // =========================================================================
-// View 3: LinkReader Settings (Balanced 2-Column Page)
+// View 3: LinkReader Full Settings + Media Reuse Cache
 // =========================================================================
 const linksScroll = el("div", "sk-view-scroll hud-scroll");
 const linksPage = el("div", "hud-page-wrap sk-page-wide");
@@ -738,14 +785,48 @@ const linksHead = h(
   linkStatusBadge
 );
 
+// Live Media Reuse Cache Status Strip
+const cacheSubEl = el("div", "sk-card-sub", "跨群转发同一推文或图片/视频时自动零拷贝复用（默认 10 分钟 / 256 MiB）。");
+const cacheEntriesBadge = el("span", "hud-badge sm", "已缓 0 项");
+const cacheBytesBadge = el("span", "hud-badge sm", "0 MB");
+const cacheHitsBadge = el("span", "hud-badge sm tone-ok", "复用 0 次");
+const cacheClearBtn = h(
+  "button",
+  {
+    type: "button",
+    class: "hud-btn xs ghost",
+    title: "清空短期图片/视频复用缓存",
+    onClick: async () => {
+      try {
+        const data = await apiPost("/api/links/cache/clear", {});
+        lastMediaCache = data.mediaCache || null;
+        renderMediaCache(lastMediaCache);
+        showToast(`已清空 ${data.cleared || 0} 条缓存`, { tone: "ok" });
+      } catch (err) {
+        showToast(err.message, { tone: "danger" });
+      }
+    },
+  },
+  createIcon("trash", 12),
+  el("span", "", "清空缓存")
+);
+
+const cacheBarEl = h(
+  "div",
+  { class: "sk-cache-bar" },
+  h("div", { class: "sk-card-head-text" }, el("div", "sk-card-title", "短期媒体复用缓存"), cacheSubEl),
+  h("div", { class: "sk-row-actions" }, cacheEntriesBadge, cacheBytesBadge, cacheHitsBadge, cacheClearBtn)
+);
+
 const linkInspector = createInspector({
   searchable: true,
   filterModified: false,
-  placeholder: "筛选解析开关…",
+  placeholder: "筛选链接解析设置…",
 });
 linkInspector.el.classList.add("sk-links-inspector");
 const linkCoreSec = linkInspector.addSection({ title: "总开关与触发", collapsible: false });
-const linkMediaSec = linkInspector.addSection({ title: "图片、视频与翻译", collapsible: false });
+const linkMediaSec = linkInspector.addSection({ title: "图片、视频与卡片", collapsible: false });
+const linkTransSec = linkInspector.addSection({ title: "外文自动翻译", collapsible: false });
 
 const linkControls = {};
 let linkSyncing = false;
@@ -774,20 +855,23 @@ async function updateLinkSetting(key, payload) {
     });
     lastLinks = data.links;
     if (Array.isArray(data.platforms)) lastPlatforms = data.platforms;
-    renderLinks(lastLinks, lastPlatforms);
+    if (data.mediaCache) lastMediaCache = data.mediaCache;
+    renderLinks(lastLinks, lastPlatforms, lastMediaCache);
     showToast("链接设置已热生效", { tone: "ok", duration: 1500 });
   } catch (err) {
     showToast(err.message, { tone: "danger" });
     if (err.data?.links) {
       lastLinks = err.data.links;
       if (Array.isArray(err.data.platforms)) lastPlatforms = err.data.platforms;
-      renderLinks(lastLinks, lastPlatforms);
+      if (err.data.mediaCache) lastMediaCache = err.data.mediaCache;
+      renderLinks(lastLinks, lastPlatforms, lastMediaCache);
     } else {
       refreshLinks();
     }
   }
 }
 
+// Section 1: Core & Trigger
 linkControls.enabled = linkCoreSec.addSwitch({
   label: "自动展开链接",
   title: "收到群聊/私聊链接时自动解析并发送卡片或图文",
@@ -803,6 +887,15 @@ linkControls.bareBiliID = linkCoreSec.addSwitch({
   title: "识别不带链接前缀的 B 站视频号",
   onChange: (v) => updateLinkSetting("bareBiliID", { bool: v }),
 });
+linkControls.maxLinks = linkCoreSec.addSlider({
+  label: "单条上限",
+  min: 1,
+  max: 20,
+  step: 1,
+  value: 3,
+  format: (v) => `${Math.round(v)} 条`,
+  onInput: (v) => scheduleLinkSetting("maxLinks", { int: Math.round(v) }),
+});
 linkControls.sendersMode = linkCoreSec.addSelect({
   label: "群触发名单",
   title: "限制群里谁发的链接能触发展开（主人永远可触发）",
@@ -813,20 +906,26 @@ linkControls.sendersMode = linkCoreSec.addSelect({
   ],
   onChange: (v) => updateLinkSetting("sendersMode", { mode: v }),
 });
-linkControls.maxLinks = linkCoreSec.addSlider({
-  label: "单条上限",
+
+// Section 2: Media, Video & Cards
+linkControls.directImageMax = linkMediaSec.addSlider({
+  label: "直发图数上限",
+  title: "单条消息直发图片张数上限，超出自动合并转发",
   min: 1,
-  max: 10,
+  max: 9,
   step: 1,
   value: 3,
-  format: (v) => `${Math.round(v)} 条`,
-  onInput: (v) => scheduleLinkSetting("maxLinks", { int: Math.round(v) }),
+  format: (v) => `${Math.round(v)} 张`,
+  onInput: (v) => scheduleLinkSetting("directImageMax", { int: Math.round(v) }),
 });
-
-linkControls.videoEnabled = linkMediaSec.addSwitch({
-  label: "发送解析视频",
-  title: "展开支持视频的站点时自动下载并发送视频",
-  onChange: (v) => updateLinkSetting("videoEnabled", { bool: v }),
+linkControls.imageMaxMB = linkMediaSec.addSlider({
+  label: "单图上限",
+  min: 1,
+  max: 20,
+  step: 1,
+  value: 20,
+  format: (v) => `${Math.round(v)} MB`,
+  onInput: (v) => scheduleLinkSetting("imageMaxMB", { int: Math.round(v) }),
 });
 linkControls.rotateOnReject = linkMediaSec.addSwitch({
   label: "拒收旋转重发",
@@ -838,43 +937,243 @@ linkControls.panoramaOriginals = linkMediaSec.addSwitch({
   title: "长图/多格拆图拼回后同时附带原图",
   onChange: (v) => updateLinkSetting("panoramaOriginals", { bool: v }),
 });
-linkControls.translateEnabled = linkMediaSec.addSwitch({
-  label: "外文自动翻译",
-  title: "对 X 等外文帖文附带中文译文",
-  onChange: (v) => updateLinkSetting("translateEnabled", { bool: v }),
+linkControls.videoEnabled = linkMediaSec.addSwitch({
+  label: "发送解析视频",
+  title: "展开支持视频的站点时自动下载并发送视频",
+  onChange: (v) => updateLinkSetting("videoEnabled", { bool: v }),
+});
+linkControls.videoMaxMB = linkMediaSec.addSlider({
+  label: "视频上限",
+  title: "允许下载并发送的最大视频体积（1～1000 MB）",
+  min: 10,
+  max: 500,
+  step: 10,
+  value: 100,
+  format: (v) => `${Math.round(v)} MB`,
+  onInput: (v) => scheduleLinkSetting("videoMaxMB", { int: Math.round(v) }),
+});
+linkControls.videoTimeout = linkMediaSec.addSlider({
+  label: "视频超时",
+  title: "视频下载与转码最大等待秒数",
+  min: 15,
+  max: 300,
+  step: 5,
+  value: 60,
+  format: (v) => `${Math.round(v)} 秒`,
+  onInput: (v) => scheduleLinkSetting("videoTimeout", { int: Math.round(v) }),
+});
+linkControls.tweetTextCard = linkMediaSec.addSwitch({
+  label: "纯文推画卡片",
+  title: "纯文字推文自动渲染推特卡片图片发送",
+  onChange: (v) => updateLinkSetting("tweetTextCard", { bool: v }),
+});
+linkControls.tweetCardTheme = linkMediaSec.addSelect({
+  label: "推卡配色",
+  title: "推特卡片配色主题（自动按北京时间切换日夜）",
+  options: [
+    { value: "auto", label: "跟随日夜" },
+    { value: "light", label: "固定浅色" },
+    { value: "dark", label: "固定深色" },
+  ],
+  onChange: (v) => updateLinkSetting("tweetCardTheme", { text: v }),
+});
+linkControls.tweetCardMaxHeight = linkMediaSec.addSelect({
+  label: "推卡封顶高度",
+  title: "超长推文卡片像素高度封顶（0 表示不封顶完整绘制）",
+  options: [
+    { value: "0", label: "不封顶（默认）" },
+    { value: "960", label: "960 px" },
+    { value: "1600", label: "1600 px" },
+    { value: "2400", label: "2400 px" },
+    { value: "4000", label: "4000 px" },
+  ],
+  onChange: (v) => updateLinkSetting("tweetCardMaxHeight", { int: Number(v) || 0 }),
+});
+linkControls.artistMode = linkMediaSec.addSelect({
+  label: "画师推文发法",
+  title: "命中已确认画师的带图推文时的发送方式",
+  options: [
+    { value: "cardAndOriginals", label: "卡片加原图" },
+    { value: "originalsOnly", label: "仅发原图" },
+    { value: "off", label: "普通处理" },
+  ],
+  onChange: (v) => updateLinkSetting("artistMode", { text: v }),
+});
+linkControls.artistAutoDetect = linkMediaSec.addSwitch({
+  label: "自动发现画师",
+  title: "遇到带图原创推文作者时记录候选画师供确认",
+  onChange: (v) => updateLinkSetting("artistAutoDetect", { bool: v }),
 });
 linkControls.stripHashtags = linkMediaSec.addSwitch({
   label: "去结尾标签",
   title: "去掉帖子结尾堆砌的 #标签",
   onChange: (v) => updateLinkSetting("stripTrailingHashtags", { bool: v }),
 });
-linkControls.imageMaxMB = linkMediaSec.addSlider({
-  label: "单图上限",
+
+// Section 3: Translation
+linkControls.translateEnabled = linkTransSec.addSwitch({
+  label: "外文自动翻译",
+  title: "对 X 等外文帖文附带中文译文",
+  onChange: (v) => updateLinkSetting("translateEnabled", { bool: v }),
+});
+linkControls.translateTimeout = linkTransSec.addSlider({
+  label: "翻译超时",
   min: 1,
-  max: 20,
+  max: 60,
   step: 1,
-  value: 20,
-  format: (v) => `${Math.round(v)} MB`,
-  onInput: (v) => scheduleLinkSetting("imageMaxMB", { int: Math.round(v) }),
+  value: 15,
+  format: (v) => `${Math.round(v)} 秒`,
+  onInput: (v) => scheduleLinkSetting("translateTimeout", { int: Math.round(v) }),
+});
+linkControls.translateRetries = linkTransSec.addSlider({
+  label: "超时重试",
+  min: 0,
+  max: 3,
+  step: 1,
+  value: 1,
+  format: (v) => `${Math.round(v)} 次`,
+  onInput: (v) => scheduleLinkSetting("translateRetries", { int: Math.round(v) }),
 });
 
-const linkLeftCard = h("div", { class: "sk-card" }, linkInspector.el);
+const linkLeftMainCard = h("div", { class: "sk-card" }, linkInspector.el);
 
-// Right column: Site switches + Proxy & Conversation List
-const siteCountBadge = el("span", "hud-badge sm", "0 / 0");
-const linkPlatformsGridEl = el("div", "sk-matrix-grid");
-const linkSitesCard = h(
+// Left Bottom Card: Detailed Text Fields & Collapsible Advanced Controls
+const sendersUsersInput = h("input", {
+  type: "text",
+  class: "sm",
+  placeholder: "输入 QQ 号，多个用逗号隔开",
+});
+const sendersUsersSaveBtn = h("button", {
+  type: "button",
+  class: "hud-btn sm accent",
+  text: "保存名单",
+  onClick: () => updateLinkSetting("sendersUsers", { users: parseListTokens(sendersUsersInput.value) }),
+});
+
+const transTargetInput = h("input", { type: "text", class: "sm", placeholder: "简体中文" });
+const transTargetSaveBtn = h("button", {
+  type: "button",
+  class: "hud-btn sm",
+  text: "保存",
+  onClick: () => updateLinkSetting("translateTarget", { text: transTargetInput.value.trim() }),
+});
+const transModelInput = h("input", { type: "text", class: "sm", placeholder: "留空跟随后台模型" });
+const transModelSaveBtn = h("button", {
+  type: "button",
+  class: "hud-btn sm",
+  text: "保存",
+  onClick: () => updateLinkSetting("translateModel", { text: transModelInput.value.trim() }),
+});
+
+const emojiSec = createDrawerSection({ title: "表情回应与私聊提示", collapsed: true });
+const startEmojiInp = h("input", { type: "text", class: "sm", placeholder: "289" });
+const doneEmojiInp = h("input", { type: "text", class: "sm", placeholder: "124" });
+const failEmojiInp = h("input", { type: "text", class: "sm", placeholder: "9" });
+const privStatusInp = h("input", { type: "text", class: "sm", placeholder: "开始解析链接……" });
+const emojiSaveBtn = h("button", {
+  type: "button",
+  class: "hud-btn sm accent",
+  text: "保存提示与表情",
+  onClick: async () => {
+    await updateLinkSetting("startEmoji", { text: startEmojiInp.value.trim() });
+    await updateLinkSetting("doneEmoji", { text: doneEmojiInp.value.trim() });
+    await updateLinkSetting("failEmoji", { text: failEmojiInp.value.trim() });
+    if (privStatusInp.value.trim()) {
+      await updateLinkSetting("privateStatus", { text: privStatusInp.value.trim() });
+    }
+  },
+});
+emojiSec.body.append(
+  h(
+    "div",
+    { class: "sk-field-grid-3" },
+    h("label", { class: "sk-field" }, el("span", "sk-field-label", "开始表情 ID"), startEmojiInp),
+    h("label", { class: "sk-field" }, el("span", "sk-field-label", "完成表情 ID"), doneEmojiInp),
+    h("label", { class: "sk-field" }, el("span", "sk-field-label", "失败表情 ID"), failEmojiInp)
+  ),
+  h("label", { class: "sk-field" }, el("span", "sk-field-label", "私聊解析状态文字"), privStatusInp),
+  emojiSaveBtn
+);
+
+const advNetSec = createDrawerSection({ title: "发送回声、限速与 X 线路", collapsed: true });
+linkControls.sendEchoWaitMS = advNetSec.addSlider({
+  label: "等回声毫秒",
+  min: 500,
+  max: 10000,
+  step: 250,
+  value: 2000,
+  format: (v) => `${Math.round(v)} ms`,
+  onInput: (v) => scheduleLinkSetting("sendEchoWaitMS", { int: Math.round(v) }),
+});
+linkControls.sendHistoryCheck = advNetSec.addSwitch({
+  label: "翻历史核实",
+  title: "等不到回声时翻历史记录确认是否已发成功",
+  onChange: (v) => updateLinkSetting("sendHistoryCheck", { bool: v }),
+});
+linkControls.sendForwardVideo = advNetSec.addSwitch({
+  label: "转发内嵌视频",
+  title: "合并转发容器内尝试直接嵌入视频",
+  onChange: (v) => updateLinkSetting("sendForwardVideo", { bool: v }),
+});
+linkControls.sendForwardQuoteReply = advNetSec.addSwitch({
+  label: "引用带 reply",
+  title: "合并转发里引用推文指向被引用节点",
+  onChange: (v) => updateLinkSetting("sendForwardQuoteReply", { bool: v }),
+});
+linkControls.ratePerMinute = advNetSec.addSlider({
+  label: "每分请求额度",
+  min: 5,
+  max: 300,
+  step: 5,
+  value: 60,
+  format: (v) => `${Math.round(v)} 次`,
+  onInput: (v) => scheduleLinkSetting("ratePerMinute", { int: Math.round(v) }),
+});
+linkControls.rateMaxWait = advNetSec.addSlider({
+  label: "排队等待上限",
+  min: 0,
+  max: 120,
+  step: 5,
+  value: 45,
+  format: (v) => `${Math.round(v)} 秒`,
+  onInput: (v) => scheduleLinkSetting("rateMaxWait", { int: Math.round(v) }),
+});
+linkControls.xFXTimeout = advNetSec.addSlider({
+  label: "X 主线时限",
+  min: 1,
+  max: 10,
+  step: 1,
+  value: 4,
+  format: (v) => `${Math.round(v)} 秒`,
+  onInput: (v) => scheduleLinkSetting("xFXTimeout", { int: Math.round(v) }),
+});
+linkControls.xSyndication = advNetSec.addSwitch({
+  label: "X 官方兜底",
+  title: "fx/vx 均失败时尝试 X 官方嵌入接口",
+  onChange: (v) => updateLinkSetting("xSyndication", { bool: v }),
+});
+
+const linkLeftExtraCard = h(
   "div",
   { class: "sk-card" },
   h(
     "div",
-    { class: "sk-card-head" },
-    h("div", { class: "sk-card-head-text" }, el("div", "sk-card-title", "各站点独立开关")),
-    siteCountBadge
+    { class: "hud-pane-section" },
+    h("div", { class: "hud-pane-section-head" }, el("span", "hud-pane-section-title", "群触发发送者 QQ 名单")),
+    h("div", { class: "sk-inline-form" }, sendersUsersInput, sendersUsersSaveBtn)
   ),
-  linkPlatformsGridEl
+  h(
+    "div",
+    { class: "hud-pane-section" },
+    h("div", { class: "hud-pane-section-head" }, el("span", "hud-pane-section-title", "翻译语言与模型")),
+    h("div", { class: "sk-inline-form" }, transTargetInput, transTargetSaveBtn),
+    h("div", { class: "sk-inline-form" }, transModelInput, transModelSaveBtn)
+  ),
+  emojiSec.el,
+  advNetSec.el
 );
 
+// Right Top Card: Proxy & Conversation Allow/Block List
 const proxyInput = h("input", {
   type: "text",
   class: "sm",
@@ -918,7 +1217,7 @@ const linkNetCard = h(
   h(
     "div",
     { class: "hud-pane-section" },
-    h("div", { class: "hud-pane-section-head" }, el("span", "hud-pane-section-title", "解析代理地址")),
+    h("div", { class: "hud-pane-section-head" }, el("span", "hud-pane-section-title", "解析代理地址（重启接收生效）")),
     h("div", { class: "sk-inline-form" }, proxyInput, proxySaveBtn)
   ),
   h(
@@ -930,19 +1229,398 @@ const linkNetCard = h(
   )
 );
 
+// Right Middle Card: Fine-Grained Per-Platform Controls
+const siteCountBadge = el("span", "hud-badge sm", "0 / 0");
+const siteSearchInp = h("input", {
+  type: "search",
+  class: "sm",
+  placeholder: "筛选站点或子类型…",
+  onInput: () => {
+    siteSearchQuery = siteSearchInp.value.trim().toLowerCase();
+    renderSiteList(lastPlatforms);
+  },
+});
+const linkSitesListEl = el("div", "sk-site-list");
+const linkSitesCard = h(
+  "div",
+  { class: "sk-card" },
+  h(
+    "div",
+    { class: "sk-card-head" },
+    h(
+      "div",
+      { class: "sk-card-head-text" },
+      el("div", "sk-card-title", "各站点精细控制"),
+      el("div", "sk-card-sub", "按站点调整开关、发图方式、翻译及页面子类型。")
+    ),
+    siteCountBadge
+  ),
+  siteSearchInp,
+  linkSitesListEl
+);
+
+// Right Bottom Card: Collapsible Forward Card Appearance
+const fwdSec = createDrawerSection({ title: "合并转发卡片外观", collapsed: true });
+const fwdNodeInp = h("input", { type: "text", class: "sm", placeholder: "留空使用小号昵称" });
+const fwdSourceInp = h("input", { type: "text", class: "sm", placeholder: "留空使用 QQ 默认标题" });
+const fwdSummaryInp = h("input", { type: "text", class: "sm", placeholder: "留空使用 QQ 默认底部摘要" });
+const fwdPromptInp = h("input", { type: "text", class: "sm", placeholder: "留空使用 QQ 默认外显文字" });
+const fwdNewsInp = h("textarea", { class: "sk-textarea-sm", placeholder: "卡片预览文字（最多 2 行，留空默认）" });
+const fwdSaveBtn = h("button", {
+  type: "button",
+  class: "hud-btn sm accent",
+  text: "保存转发外观",
+  onClick: () => {
+    const news = fwdNewsInp.value
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 2);
+    updateLinkSetting("forwardCard", {
+      card: {
+        NodeName: fwdNodeInp.value.trim(),
+        Source: fwdSourceInp.value.trim(),
+        Summary: fwdSummaryInp.value.trim(),
+        Prompt: fwdPromptInp.value.trim(),
+        News: news,
+      },
+    });
+  },
+});
+fwdSec.body.append(
+  h(
+    "div",
+    { class: "sk-field-grid-2" },
+    h("label", { class: "sk-field" }, el("span", "sk-field-label", "节点昵称"), fwdNodeInp),
+    h("label", { class: "sk-field" }, el("span", "sk-field-label", "卡片标题"), fwdSourceInp),
+    h("label", { class: "sk-field" }, el("span", "sk-field-label", "底部摘要"), fwdSummaryInp),
+    h("label", { class: "sk-field" }, el("span", "sk-field-label", "列表外显"), fwdPromptInp)
+  ),
+  h("label", { class: "sk-field" }, el("span", "sk-field-label", "预览内容（最多两行）"), fwdNewsInp),
+  fwdSaveBtn
+);
+const linkFwdCard = h("div", { class: "sk-card" }, fwdSec.el);
+
 const linksGrid = h(
   "div",
   { class: "sk-links-grid" },
-  linkLeftCard,
-  h("div", { class: "sk-col-stack" }, linkSitesCard, linkNetCard)
+  h("div", { class: "sk-col-stack" }, linkLeftMainCard, linkLeftExtraCard),
+  h("div", { class: "sk-col-stack" }, linkNetCard, linkSitesCard, linkFwdCard)
 );
 
-linksPage.append(linksHead, linksGrid);
+linksPage.append(linksHead, cacheBarEl, linksGrid);
 linksScroll.append(linksPage);
 viewLinks.append(linksScroll);
 
 // =========================================================================
-// View 4: Group Gates (Clean Narrow Reading Measure)
+// View 4: Keyword Reply Plugin
+// =========================================================================
+const kwScroll = el("div", "sk-view-scroll hud-scroll");
+const kwPage = el("div", "hud-page-wrap sk-page-wide");
+
+const kwStatusBadge = el("span", "hud-badge sm", "加载中");
+let kwSyncing = false;
+const kwGlobalSwitch = h("input", {
+  type: "checkbox",
+  class: "hud-switch-input",
+  onChange: () => {
+    if (kwSyncing || !kwConfig) return;
+    saveKWConfig({ ...kwConfig, enabled: kwGlobalSwitch.checked }, kwGlobalSwitch.checked ? "已启用关键词回复" : "已暂停关键词回复");
+  },
+});
+const kwAddRuleBtn = h(
+  "button",
+  {
+    type: "button",
+    class: "hud-btn sm accent",
+    onClick: () => openKWRuleModal(null),
+  },
+  createIcon("plus", 14),
+  el("span", "", "新增规则")
+);
+
+const kwHeroEl = h(
+  "div",
+  { class: "sk-hero" },
+  h(
+    "div",
+    { class: "sk-hero-info" },
+    h("div", { class: "sk-hero-title-row" }, el("span", "sk-hero-title", "关键词自动回复"), kwStatusBadge),
+    el("div", "sk-hero-sub", "检测到群友消息命中规则后，随机等待 1–3 秒发送回复；自动跳过机器人自身消息并支持单群冷却防刷屏。")
+  ),
+  h(
+    "div",
+    { class: "sk-hero-actions" },
+    h("label", { class: "hud-switch-row", title: "总开关，关闭后所有规则立即停止触发" }, el("span", "", "总开关"), kwGlobalSwitch),
+    kwAddRuleBtn
+  )
+);
+
+const kwRuleCountBadge = el("span", "hud-badge sm", "0 条");
+const kwRuleListEl = el("div", "sk-flat-list");
+const kwRulesCard = h(
+  "div",
+  { class: "sk-card" },
+  h(
+    "div",
+    { class: "sk-card-head" },
+    h(
+      "div",
+      { class: "sk-card-head-text" },
+      el("div", "sk-card-title", "触发规则列表"),
+      el("div", "sk-card-sub", "支持包含、完全匹配、前缀、后缀与正则表达式，按顺序命中首条启用规则。")
+    ),
+    kwRuleCountBadge
+  ),
+  kwRuleListEl
+);
+
+const kwScopeCountBadge = el("span", "hud-badge sm", "已选 0");
+const kwScopeSel = createSelect({
+  title: "控制关键词回复在哪些 QQ 会话生效",
+  size: "sm",
+  options: [
+    { value: "whitelist", label: "仅已勾选会话（白名单）", selected: true },
+    { value: "blacklist", label: "排除已勾选会话（黑名单）" },
+    { value: "all", label: "全部已接入 QQ 会话" },
+  ],
+  onChange: (val) => {
+    if (kwSyncing || !kwConfig) return;
+    saveKWConfig({ ...kwConfig, scopeMode: val }, "已更新生效范围模式");
+  },
+});
+const kwConvGridEl = el("div", "sk-conv-grid");
+const kwScopeCard = h(
+  "div",
+  { class: "sk-card" },
+  h(
+    "div",
+    { class: "sk-card-head" },
+    h(
+      "div",
+      { class: "sk-card-head-text" },
+      el("div", "sk-card-title", "生效会话范围"),
+      el("div", "sk-card-sub", "默认白名单保护，勾选目标群聊或切到全部后立即生效。")
+    ),
+    kwScopeCountBadge
+  ),
+  kwScopeSel,
+  kwConvGridEl
+);
+
+const kwTestInput = h("input", {
+  type: "text",
+  class: "sm",
+  placeholder: "输入模拟消息测试匹配，如：今晚吃什么",
+  onKeydown: (e) => {
+    if (e.key === "Enter") runKWTest();
+  },
+});
+const kwTestBtn = h(
+  "button",
+  {
+    type: "button",
+    class: "hud-btn sm",
+    onClick: () => runKWTest(),
+  },
+  createIcon("search", 13),
+  el("span", "", "测试")
+);
+const kwTestOutEl = el("div", "sk-kw-result");
+kwTestOutEl.hidden = true;
+
+const kwTestCard = h(
+  "div",
+  { class: "sk-card" },
+  h(
+    "div",
+    { class: "sk-card-head" },
+    h(
+      "div",
+      { class: "sk-card-head-text" },
+      el("div", "sk-card-title", "在线匹配测试"),
+      el("div", "sk-card-sub", "仅验证规则命中与回复结果，不会向 QQ 发消息。")
+    )
+  ),
+  h("div", { class: "sk-inline-form" }, kwTestInput, kwTestBtn),
+  kwTestOutEl
+);
+
+const kwGrid = h(
+  "div",
+  { class: "sk-two-col" },
+  kwRulesCard,
+  h("div", { class: "sk-col-stack" }, kwScopeCard, kwTestCard)
+);
+
+kwPage.append(kwHeroEl, kwGrid);
+kwScroll.append(kwPage);
+viewKWReply.append(kwScroll);
+
+function openKWRuleModal(existingRule) {
+  const isEdit = Boolean(existingRule);
+  const draft = existingRule
+    ? { ...existingRule }
+    : {
+        id: "",
+        name: "",
+        enabled: true,
+        matchType: "contains",
+        keywords: [],
+        caseSensitive: false,
+        replyType: "text",
+        reply: "",
+        replies: [],
+        delayMinMs: 1000,
+        delayMaxMs: 3000,
+        cooldownSec: 15,
+      };
+
+  const nameInp = h("input", { type: "text", value: draft.name || "", placeholder: "例如：吃什么附和（可选）" });
+  let matchTypeVal = draft.matchType || "contains";
+  const matchSel = createSelect({
+    size: "sm",
+    value: matchTypeVal,
+    options: MATCH_TYPE_OPTIONS.map((o) => ({ ...o, selected: o.value === matchTypeVal })),
+    onChange: (v) => { matchTypeVal = v; },
+  });
+
+  const kwArea = h("textarea", {
+    value: (draft.keywords || []).join("\n"),
+    placeholder: "每行一个触发词（也支持逗号分隔），例如：\n吃什么\n吃啥",
+  });
+
+  const caseInp = h("input", {
+    type: "checkbox",
+    class: "hud-switch-input",
+    checked: Boolean(draft.caseSensitive),
+  });
+
+  let replyTypeVal = draft.replyType || "text";
+  const replyArea = h("textarea", {
+    value: replyTypeVal === "random" ? (draft.replies || [draft.reply || ""]).filter(Boolean).join("\n") : (draft.reply || ""),
+    placeholder: replyTypeVal === "random" ? "每行一条候选回复，触发时随机选一条" : "输入固定回复内容，例如：是啊 吃什么",
+  });
+  const replySel = createSelect({
+    size: "sm",
+    value: replyTypeVal,
+    options: REPLY_TYPE_OPTIONS.map((o) => ({ ...o, selected: o.value === replyTypeVal })),
+    onChange: (v) => {
+      replyTypeVal = v;
+      replyArea.placeholder = v === "random" ? "每行一条候选回复，触发时随机选一条" : "输入固定回复内容，例如：是啊 吃什么";
+    },
+  });
+
+  const delayMinInp = h("input", {
+    type: "number",
+    min: "0",
+    max: "30",
+    step: "0.5",
+    value: String((Number(draft.delayMinMs) || 0) / 1000),
+  });
+  const delayMaxInp = h("input", {
+    type: "number",
+    min: "0",
+    max: "30",
+    step: "0.5",
+    value: String((Number(draft.delayMaxMs) || 3000) / 1000),
+  });
+  const cooldownInp = h("input", {
+    type: "number",
+    min: "0",
+    max: "86400",
+    step: "1",
+    value: String(draft.cooldownSec ?? 15),
+  });
+
+  const form = h(
+    "div",
+    { class: "sk-modal-form" },
+    h(
+      "div",
+      { class: "sk-field-grid-2" },
+      h("label", { class: "sk-field" }, el("span", "sk-field-label", "规则名称"), nameInp),
+      h("label", { class: "sk-field" }, el("span", "sk-field-label", "匹配类型"), matchSel)
+    ),
+    h("label", { class: "sk-field" }, el("span", "sk-field-label", "触发关键词"), kwArea),
+    h(
+      "div",
+      { class: "sk-field-grid-2" },
+      h("label", { class: "sk-field" }, el("span", "sk-field-label", "回复类型"), replySel),
+      h("label", { class: "hud-switch-row" }, el("span", "", "区分大小写"), caseInp)
+    ),
+    h("label", { class: "sk-field" }, el("span", "sk-field-label", "回复内容"), replyArea),
+    h(
+      "div",
+      { class: "sk-field-grid-3" },
+      h("label", { class: "sk-field" }, el("span", "sk-field-label", "最小延迟（秒）"), delayMinInp),
+      h("label", { class: "sk-field" }, el("span", "sk-field-label", "最大延迟（秒）"), delayMaxInp),
+      h("label", { class: "sk-field" }, el("span", "sk-field-label", "同群冷却（秒）"), cooldownInp)
+    )
+  );
+
+  openModal({
+    title: isEdit ? "编辑关键词规则" : "新增关键词规则",
+    width: 520,
+    body: form,
+    actions: [
+      { label: "取消", onClick: ({ close }) => close(false) },
+      {
+        label: isEdit ? "保存修改" : "添加规则",
+        accent: true,
+        onClick: async ({ close }) => {
+          if (!kwConfig) return;
+          const kws = matchTypeVal === "regex"
+            ? kwArea.value.split("\n").map((s) => s.trim()).filter(Boolean)
+            : parseListTokens(kwArea.value);
+          if (kws.length === 0) {
+            showToast("请至少填写 1 个触发关键词", { tone: "warn" });
+            return;
+          }
+          const minMS = Math.round(Math.max(0, Number(delayMinInp.value) || 0) * 1000);
+          const maxMS = Math.round(Math.max(0, Number(delayMaxInp.value) || 0) * 1000);
+          const cdSec = Math.max(0, Math.round(Number(cooldownInp.value) || 0));
+          const replies = replyTypeVal === "random"
+            ? replyArea.value.split("\n").map((s) => s.trim()).filter(Boolean)
+            : [];
+          const replyStr = replyTypeVal === "random" ? (replies[0] || "") : replyArea.value.trim();
+          if (!replyStr) {
+            showToast("请填写回复内容", { tone: "warn" });
+            return;
+          }
+          const nextRule = {
+            id: draft.id || "",
+            name: nameInp.value.trim(),
+            enabled: draft.enabled !== false,
+            matchType: matchTypeVal,
+            keywords: kws,
+            caseSensitive: caseInp.checked,
+            replyType: replyTypeVal,
+            reply: replyStr,
+            replies,
+            delayMinMs: minMS,
+            delayMaxMs: maxMS,
+            cooldownSec: cdSec,
+            conversations: draft.conversations || undefined,
+          };
+          const nextRules = [...(kwConfig.rules || [])];
+          if (isEdit) {
+            const idx = nextRules.findIndex((r) => r.id === existingRule.id);
+            if (idx >= 0) nextRules[idx] = nextRule;
+            else nextRules.push(nextRule);
+          } else {
+            nextRules.push(nextRule);
+          }
+          const ok = await saveKWConfig({ ...kwConfig, rules: nextRules }, isEdit ? "规则已更新并热生效" : "新规则已添加并热生效");
+          if (ok) close(true);
+        },
+      },
+    ],
+  });
+}
+
+// =========================================================================
+// View 5: Group Gates
 // =========================================================================
 const gatesScroll = el("div", "sk-view-scroll hud-scroll");
 const gatesPage = el("div", "hud-page-wrap sk-page-narrow");
@@ -1176,7 +1854,6 @@ function renderStatus(data) {
   topOneClickBtn.disabled = busyOC;
   heroOneClickBtn.disabled = busyOC;
 
-  // Hero summary
   patchText(heroTitleEl, receiving ? "正在接收 QQ 消息与链接" : `当前状态：${phaseText}`);
   patchText(heroProtoBadge, p.reachable ? "协议端在线" : "协议端未运行");
   heroProtoBadge.title = p.reachable ? `协议端类型：${p.protocolKind || "WebUI"} · ${p.endpoint || ""}` : "协议端尚未启动";
@@ -1191,7 +1868,6 @@ function renderStatus(data) {
       : (s.reason || `绑定小号 ${s.account || "未指定"} · 协议端 ${p.endpoint || "127.0.0.1:5099"}`)
   );
 
-  // Password status & smart one-time auto-collapse when already saved
   patchText(pwdBadge, p.hasPassword ? "密码已存" : "待填密码");
   pwdBadge.className = "hud-badge sm " + (p.hasPassword ? "tone-ok" : "tone-warn");
   patchText(
@@ -1205,7 +1881,6 @@ function renderStatus(data) {
     authSec.setCollapsed(Boolean(p.hasPassword));
   }
 
-  // Alerts (only rendered when non-empty)
   alertsWrap.textContent = "";
   const alerts = s.alerts || [];
   alertsWrap.hidden = alerts.length === 0;
@@ -1223,7 +1898,6 @@ function renderStatus(data) {
   renderPipeline(data);
   renderProcesses(p);
 
-  // Runtime switches
   toggleSyncing = true;
   swAutoRecvInp.checked = Boolean(s.autoReceive);
   if (typeof s.autostart === "boolean") {
@@ -1231,7 +1905,6 @@ function renderStatus(data) {
   }
   toggleSyncing = false;
 
-  // Key-value summary using native .hud-kv-row
   kvStackEl.textContent = "";
   const kvRows = [
     ["绑定小号", s.account || "未指定"],
@@ -1251,10 +1924,137 @@ function renderStatus(data) {
   }
 }
 
-function renderLinks(view, platforms = lastPlatforms) {
+function renderMediaCache(stats) {
+  if (!stats || !stats.enabled) {
+    patchText(cacheSubEl, "跨群转发同一推文或图片/视频时自动零拷贝复用（接收启动后生效）。");
+    patchText(cacheEntriesBadge, "未启动");
+    patchText(cacheBytesBadge, "0 MB");
+    patchText(cacheHitsBadge, "复用 0 次");
+    cacheClearBtn.disabled = true;
+    return;
+  }
+  const ttlMin = Math.max(1, Math.round((stats.ttlSeconds || 600) / 60));
+  const maxMB = Math.max(1, Math.round((stats.maxBytes || (256 * 1024 * 1024)) / (1024 * 1024)));
+  const totalReuse = (stats.hits || 0) + (stats.coalesced || 0);
+  patchText(cacheSubEl, `图片内存零拷贝 + 视频硬链接复用（有效期 ${ttlMin} 分钟 · 上限 ${maxMB} MB；网页元数据另有 24 小时持久缓存）。`);
+  patchText(cacheEntriesBadge, `已缓 ${stats.entries || 0} 项`);
+  patchText(cacheBytesBadge, fmtMB(stats.bytes));
+  patchText(cacheHitsBadge, `复用 ${totalReuse} 次`);
+  cacheHitsBadge.title = `缓存命中 ${stats.hits || 0} 次 · 并发合并 ${stats.coalesced || 0} 次 · 首次下载 ${stats.misses || 0} 次`;
+  cacheClearBtn.disabled = !(stats.entries > 0);
+}
+
+function renderSiteList(platforms) {
+  linkSitesListEl.textContent = "";
+  const list = platforms || [];
+  const enabledCount = list.filter((p) => p.enabled).length;
+  patchText(siteCountBadge, `${enabledCount} / ${list.length} 已启`);
+
+  const q = siteSearchQuery;
+  const filtered = q
+    ? list.filter((p) => {
+        if ((p.label || "").toLowerCase().includes(q) || (p.id || "").toLowerCase().includes(q)) return true;
+        return (p.kinds || []).some((k) => (k.label || "").toLowerCase().includes(q) || (k.id || "").toLowerCase().includes(q));
+      })
+    : list;
+
+  if (filtered.length === 0) {
+    linkSitesListEl.append(createEmptyState({ compact: true, icon: "search", title: "没有匹配的站点" }).el);
+    return;
+  }
+
+  for (const p of filtered) {
+    const imgModeSel = createSelect({
+      size: "xs",
+      title: `${p.label || p.id} 发图方式`,
+      value: p.imageMode || "auto",
+      options: [
+        { value: "auto", label: "普通发图", selected: (p.imageMode || "auto") === "auto" },
+        { value: "rotate", label: "旋转180°", selected: p.imageMode === "rotate" },
+        { value: "forward", label: "转发180°", selected: p.imageMode === "forward" },
+      ],
+      onChange: (val) => updateLinkSetting("platformImage", { site: p.id, text: val }),
+    });
+
+    const sw = h("input", {
+      type: "checkbox",
+      class: "hud-switch-input",
+      checked: Boolean(p.enabled),
+      title: `开启或关闭 ${p.label || p.id} 自动展开`,
+      onChange: () => updateLinkSetting("platformEnabled", { site: p.id, bool: sw.checked }),
+    });
+
+    const controls = el("div", "sk-site-controls");
+    if (p.translatable) {
+      const trChip = h("button", {
+        type: "button",
+        class: "hud-tag-chip" + (p.translateOn ? " active" : ""),
+        title: `${p.label || p.id} 正文自动翻译开关`,
+        text: "翻译",
+        onClick: () => updateLinkSetting("platformTranslate", { site: p.id, bool: !p.translateOn }),
+      });
+      controls.append(trChip);
+    }
+
+    const kinds = p.kinds || [];
+    let kindsRow = null;
+    if (kinds.length > 1) {
+      const autoExpand = kinds.length <= 4 && !q;
+      const isOpen = expandedSiteKinds.has(p.id) || (q && !autoExpand) || autoExpand;
+      const enabledKinds = kinds.filter((k) => k.enabled).length;
+      if (kinds.length > 4) {
+        const toggleKindsBtn = h("button", {
+          type: "button",
+          class: "hud-btn xs ghost",
+          title: `展开或收起 ${p.label || p.id} 的页面子类型开关`,
+          text: `子类型 ${enabledKinds}/${kinds.length}`,
+          onClick: () => {
+            if (expandedSiteKinds.has(p.id)) expandedSiteKinds.delete(p.id);
+            else expandedSiteKinds.add(p.id);
+            renderSiteList(lastPlatforms);
+          },
+        });
+        controls.append(toggleKindsBtn);
+      }
+      kindsRow = el("div", "sk-chip-row");
+      kindsRow.hidden = !isOpen;
+      for (const k of kinds) {
+        kindsRow.append(
+          h("button", {
+            type: "button",
+            class: "hud-tag-chip" + (k.enabled ? " active" : ""),
+            title: `${p.label || p.id} · ${k.label}（${k.id}）`,
+            text: k.label,
+            onClick: () => updateLinkSetting("kindEnabled", { site: p.id, text: k.id, bool: !k.enabled }),
+          })
+        );
+      }
+    }
+
+    controls.append(imgModeSel, sw);
+    const item = h(
+      "div",
+      { class: "sk-site-item" },
+      h("div", { class: "sk-site-top" }, el("span", "sk-site-name", p.label || p.id), controls)
+    );
+    if (kindsRow) item.append(kindsRow);
+    linkSitesListEl.append(item);
+  }
+}
+
+function renderLinks(view, platforms = lastPlatforms, cacheStats = lastMediaCache) {
+  renderMediaCache(cacheStats);
   if (!view) return;
   const cfg = view.Configured || {};
   const exp = cfg.Expand || {};
+  const rate = cfg.Rate || {};
+  const xCfg = cfg.X || {};
+  const sendCfg = exp.Send || {};
+  const cardCfg = exp.TweetCard || {};
+  const artistCfg = exp.Artist || {};
+  const transCfg = exp.Translate || {};
+  const fwdCfg = exp.Forward || {};
+
   patchText(linkStatusSub, view.RunningReason || "所有开关修改后立即热生效，并自动备份配置。");
   patchText(linkStatusBadge, exp.Enabled ? "已开启展开" : "展开已关");
   linkStatusBadge.className = "hud-badge sm " + (exp.Enabled ? "tone-ok" : "tone-warn");
@@ -1263,14 +2063,51 @@ function renderLinks(view, platforms = lastPlatforms) {
   linkControls.enabled.setValue(Boolean(exp.Enabled), false);
   linkControls.contextEnabled.setValue(Boolean(cfg.ContextEnabled), false);
   linkControls.bareBiliID.setValue(Boolean(exp.BareBiliID), false);
-  linkControls.sendersMode.setValue(exp.Senders?.Mode || "all", false);
   linkControls.maxLinks.setValue(Number(exp.MaxLinks) || 3, false);
-  linkControls.videoEnabled.setValue(Boolean(exp.Video?.Enabled), false);
+  linkControls.sendersMode.setValue(exp.Senders?.Mode || "all", false);
+
+  linkControls.directImageMax.setValue(Number(exp.DirectImageMax) || 3, false);
+  linkControls.imageMaxMB.setValue(Number(exp.ImageMaxMB) || 20, false);
   linkControls.rotateOnReject.setValue(Boolean(exp.RotateOnReject), false);
   linkControls.panoramaOriginals.setValue(Boolean(exp.PanoramaOriginals), false);
-  linkControls.translateEnabled.setValue(Boolean(exp.Translate?.Enabled), false);
-  linkControls.stripHashtags.setValue(Boolean(exp.StripTrailingHashtags), false);
-  linkControls.imageMaxMB.setValue(Number(exp.ImageMaxMB) || 20, false);
+  linkControls.videoEnabled.setValue(Boolean(exp.Video?.Enabled), false);
+  linkControls.videoMaxMB.setValue(Math.min(500, Math.max(10, Number(exp.Video?.MaxMB) || 100)), false);
+  linkControls.videoTimeout.setValue(Math.min(300, Math.max(15, Number(exp.Video?.TimeoutSeconds) || 60)), false);
+  linkControls.tweetTextCard.setValue(Boolean(cardCfg.TextOnly), false);
+  linkControls.tweetCardTheme.setValue(cardCfg.Theme || "auto", false);
+  const mh = String(Number(cardCfg.MaxHeight) || 0);
+  const presetHeights = ["0", "960", "1600", "2400", "4000"];
+  linkControls.tweetCardMaxHeight.setValue(presetHeights.includes(mh) ? mh : "0", false);
+  linkControls.artistMode.setValue(artistCfg.Mode || "cardAndOriginals", false);
+  linkControls.artistAutoDetect.setValue(Boolean(artistCfg.AutoDetect), false);
+  linkControls.stripHashtags.setValue(Boolean(exp.Text?.StripTrailingHashtags), false);
+
+  linkControls.translateEnabled.setValue(Boolean(transCfg.Enabled), false);
+  linkControls.translateTimeout.setValue(Number(transCfg.TimeoutSeconds) || 15, false);
+  linkControls.translateRetries.setValue(Number(transCfg.Retries ?? 1), false);
+
+  linkControls.sendEchoWaitMS.setValue(Number(sendCfg.EchoWaitMS) || 2000, false);
+  linkControls.sendHistoryCheck.setValue(Boolean(sendCfg.HistoryCheck), false);
+  linkControls.sendForwardVideo.setValue(Boolean(sendCfg.ForwardVideo), false);
+  linkControls.sendForwardQuoteReply.setValue(Boolean(sendCfg.ForwardQuoteReply), false);
+  linkControls.ratePerMinute.setValue(Math.min(300, Math.max(5, Number(rate.PerMinute) || 60)), false);
+  linkControls.rateMaxWait.setValue(Math.min(120, Math.max(0, Number(rate.MaxWaitSeconds ?? 45))), false);
+  linkControls.xFXTimeout.setValue(Number(xCfg.FXTimeoutSeconds) || 4, false);
+  linkControls.xSyndication.setValue(Boolean(xCfg.Syndication), false);
+
+  sendersUsersInput.value = (exp.Senders?.Users || []).join(", ");
+  transTargetInput.value = transCfg.Target || "简体中文";
+  transModelInput.value = transCfg.Model || "";
+  startEmojiInp.value = exp.StartEmoji || "";
+  doneEmojiInp.value = exp.DoneEmoji || "";
+  failEmojiInp.value = exp.FailEmoji || "";
+  privStatusInp.value = exp.PrivateStatus || "";
+
+  fwdNodeInp.value = fwdCfg.NodeName || "";
+  fwdSourceInp.value = fwdCfg.Source || "";
+  fwdSummaryInp.value = fwdCfg.Summary || "";
+  fwdPromptInp.value = fwdCfg.Prompt || "";
+  fwdNewsInp.value = (fwdCfg.News || []).join("\n");
 
   proxyInput.value = cfg.Proxy || "";
   linkListMode = exp.Mode || "whitelist";
@@ -1280,7 +2117,6 @@ function renderLinks(view, platforms = lastPlatforms) {
 
   patchText(linkConvCountBadge, `已选 ${linkSelectedConvs.size}`);
 
-  // Known conversations checklist
   linkConvGridEl.textContent = "";
   const known = view.KnownConversations || [];
   if (known.length === 0) {
@@ -1304,21 +2140,127 @@ function renderLinks(view, platforms = lastPlatforms) {
     }
   }
 
-  // Per-platform switches
-  const siteList = platforms || [];
-  const enabledCount = siteList.filter((p) => p.enabled).length;
-  patchText(siteCountBadge, `${enabledCount} / ${siteList.length} 已启`);
-  linkPlatformsGridEl.textContent = "";
-  for (const p of siteList) {
-    const sw = h("input", {
-      type: "checkbox",
-      class: "hud-switch-input",
-      checked: Boolean(p.enabled),
-      onChange: () => updateLinkSetting("platformEnabled", { site: p.id, bool: sw.checked }),
-    });
-    linkPlatformsGridEl.append(
-      h("label", { class: "hud-switch-row", title: `站点标识：${p.id}` }, el("span", "hud-truncate", p.label || p.id), sw)
+  renderSiteList(platforms);
+}
+
+function renderKWReply() {
+  if (!kwConfig) return;
+  kwSyncing = true;
+  kwGlobalSwitch.checked = Boolean(kwConfig.enabled);
+  kwScopeSel.value = kwConfig.scopeMode || "whitelist";
+  kwSyncing = false;
+
+  patchText(kwStatusBadge, kwConfig.enabled ? "已启用" : "已暂停");
+  kwStatusBadge.className = "hud-badge sm " + (kwConfig.enabled ? "tone-ok" : "tone-warn");
+
+  const rules = kwConfig.rules || [];
+  patchText(kwRuleCountBadge, `${rules.length} 条`);
+  kwRuleListEl.textContent = "";
+
+  if (rules.length === 0) {
+    kwRuleListEl.append(
+      createEmptyState({
+        compact: true,
+        icon: "sparkles",
+        title: "暂无关键词规则",
+        description: "点击右上角「新增规则」创建第一条自动回复规则。",
+        actions: [{ label: "新增规则", accent: true, icon: "plus", onClick: () => openKWRuleModal(null) }],
+      }).el
     );
+  } else {
+    for (const r of rules) {
+      const matchLabel = MATCH_TYPE_LABELS[r.matchType] || r.matchType || "包含";
+      const kwPreview = (r.keywords || []).slice(0, 4).join(" / ") + ((r.keywords || []).length > 4 ? ` 等 ${r.keywords.length} 个` : "");
+      const replyPreview = r.replyType === "random" && (r.replies || []).length > 1
+        ? `随机 ${r.replies.length} 条（如：${r.replies[0]}）`
+        : (r.reply || "");
+      const titleText = r.name || (r.keywords && r.keywords[0]) || r.id;
+
+      const sw = h("input", {
+        type: "checkbox",
+        class: "hud-switch-input",
+        checked: Boolean(r.enabled),
+        title: "启用或停用此规则",
+        onChange: () => {
+          const next = (kwConfig.rules || []).map((x) => (x.id === r.id ? { ...x, enabled: sw.checked } : x));
+          saveKWConfig({ ...kwConfig, rules: next }, sw.checked ? "规则已启用" : "规则已停用");
+        },
+      });
+
+      const editBtn = h(
+        "button",
+        {
+          type: "button",
+          class: "hud-btn xs ghost icon-only",
+          title: "编辑规则",
+          onClick: () => openKWRuleModal(r),
+        },
+        createIcon("pen", 12)
+      );
+
+      const delBtn = h(
+        "button",
+        {
+          type: "button",
+          class: "hud-btn xs ghost icon-only",
+          title: "删除规则",
+          onClick: () => {
+            const next = (kwConfig.rules || []).filter((x) => x.id !== r.id);
+            saveKWConfig({ ...kwConfig, rules: next }, "已删除规则");
+          },
+        },
+        createIcon("trash", 12)
+      );
+
+      kwRuleListEl.append(
+        h(
+          "div",
+          { class: "hud-list-row" },
+          h(
+            "div",
+            { class: "sk-row-meta" },
+            h(
+              "div",
+              { class: "sk-row-title" },
+              el("span", "hud-truncate", titleText),
+              el("span", "hud-badge", matchLabel),
+              r.replyType === "random" ? el("span", "hud-badge tone-accent", "随机回复") : null
+            ),
+            el("div", "sk-row-sub-wrap", `触发词：${kwPreview}  ·  回复：${replyPreview}`),
+            el("div", "sk-row-sub", `随机延迟 ${fmtDelayRange(r.delayMinMs, r.delayMaxMs)} · 冷却 ${r.cooldownSec || 0} 秒`)
+          ),
+          h("div", { class: "sk-row-actions" }, sw, editBtn, delBtn)
+        )
+      );
+    }
+  }
+
+  // Scope conversations checklist
+  const selectedSet = new Set(kwConfig.conversations || []);
+  patchText(kwScopeCountBadge, kwConfig.scopeMode === "all" ? "全部会话" : `已选 ${selectedSet.size}`);
+  kwConvGridEl.textContent = "";
+  kwConvGridEl.hidden = kwConfig.scopeMode === "all";
+  if (kwConfig.scopeMode !== "all") {
+    if (!kwKnownConvs || kwKnownConvs.length === 0) {
+      kwConvGridEl.append(createEmptyState({ compact: true, icon: "users", title: "暂无已知 QQ 会话记录" }).el);
+    } else {
+      for (const c of kwKnownConvs) {
+        const cb = h("input", {
+          type: "checkbox",
+          checked: selectedSet.has(c.ID),
+          onChange: () => {
+            const next = new Set(kwConfig.conversations || []);
+            if (cb.checked) next.add(c.ID);
+            else next.delete(c.ID);
+            saveKWConfig({ ...kwConfig, conversations: [...next] }, "已更新关键词生效会话");
+          },
+        });
+        const labelText = c.Name || c.Target || maskConversation(c.ID);
+        kwConvGridEl.append(
+          h("label", { class: "hud-check-row", title: `${labelText} (${c.Target || c.ID})` }, cb, el("span", "hud-truncate", labelText))
+        );
+      }
+    }
   }
 }
 
@@ -1555,6 +2497,43 @@ async function setGate(conversation, mode) {
   }
 }
 
+async function saveKWConfig(nextCfg, okMsg) {
+  try {
+    const data = await apiPost("/api/kwreply", { config: nextCfg });
+    kwConfig = data.config;
+    renderKWReply();
+    if (okMsg) showToast(okMsg, { tone: "ok", duration: 1800 });
+    return true;
+  } catch (err) {
+    showToast(err.message, { tone: "danger", duration: 3500 });
+    await refreshKWReply();
+    return false;
+  }
+}
+
+async function runKWTest() {
+  const text = kwTestInput.value.trim();
+  if (!text) {
+    showToast("请输入要测试的消息内容", { tone: "warn" });
+    return;
+  }
+  try {
+    const data = await apiPost("/api/kwreply/test", { text });
+    const r = data.result || {};
+    kwTestOutEl.hidden = false;
+    if (r.matched) {
+      patchText(
+        kwTestOutEl,
+        `命中规则「${r.ruleName || r.ruleId}」（${MATCH_TYPE_LABELS[r.matchType] || r.matchType}：${r.keyword}）→ 延迟 ${fmtDelayRange(r.delayMinMs, r.delayMaxMs)} 后回复：「${r.replyText}」`
+      );
+    } else {
+      patchText(kwTestOutEl, "未命中任何已启用的关键词规则。");
+    }
+  } catch (err) {
+    showToast(err.message, { tone: "danger" });
+  }
+}
+
 async function refreshStatus() {
   try {
     const data = await apiGet("/api/status");
@@ -1569,9 +2548,22 @@ async function refreshLinks() {
     const data = await apiGet("/api/links");
     lastLinks = data.links;
     lastPlatforms = data.platforms || [];
-    renderLinks(lastLinks, lastPlatforms);
+    lastMediaCache = data.mediaCache || null;
+    renderLinks(lastLinks, lastPlatforms, lastMediaCache);
   } catch (err) {
     patchText(linkStatusSub, `读取链接设置失败：${err.message}`);
+  }
+}
+
+async function refreshKWReply() {
+  try {
+    const data = await apiGet("/api/kwreply");
+    kwConfig = data.config;
+    kwKnownConvs = data.knownConversations || [];
+    renderKWReply();
+  } catch (err) {
+    kwRuleListEl.textContent = "";
+    kwRuleListEl.append(createEmptyState({ compact: true, icon: "inbox", title: "读取关键词配置失败", description: err.message }).el);
   }
 }
 
@@ -1638,6 +2630,7 @@ async function refreshAll(notify = false) {
   const jobs = [refreshStatus()];
   if (activeView === "history") jobs.push(refreshHistory(true));
   if (activeView === "links") jobs.push(refreshLinks());
+  if (activeView === "kwreply") jobs.push(refreshKWReply());
   if (activeView === "gates") jobs.push(refreshGates());
   await Promise.all(jobs);
   if (notify) showToast("已刷新", { duration: 1200 });
