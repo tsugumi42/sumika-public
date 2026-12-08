@@ -257,33 +257,49 @@ export function createLayeredCanvas(canvas, opts = {}) {
   const ctx = canvas.getContext("2d");
   const staticCanvas = staticLayer && typeof document !== "undefined" ? document.createElement("canvas") : null;
   const staticCtx = staticCanvas ? staticCanvas.getContext("2d") : null;
-  let w = 0, h = 0, dpr = 1, staticDirty = true, rafId = 0;
+  let w = 0, h = 0, dpr = 1, staticDirty = true, backingDirty = false, rafId = 0;
   let theme = getCachedTheme();
 
+  // Updates logical size without wiping canvas.width/height prematurely (prevents 1-frame blank flash)
   const syncSize = (nextW, nextH) => {
     const nw = Math.max(0, Math.round(nextW ?? canvas.clientWidth ?? 0));
     const nh = Math.max(0, Math.round(nextH ?? canvas.clientHeight ?? 0));
     if (nw < 1 || nh < 1) return false;
     const ndpr = Math.min(maxDpr, (typeof window !== "undefined" ? window.devicePixelRatio : 1) || 1);
-    if (nw === w && nh === h && ndpr === dpr && canvas.width > 0) return false;
+    const targetW = Math.round(nw * ndpr), targetH = Math.round(nh * ndpr);
+    if (nw === w && nh === h && ndpr === dpr && (backingDirty || (canvas.width === targetW && canvas.height === targetH))) return false;
     w = nw; h = nh; dpr = ndpr;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (staticCanvas) {
-      staticCanvas.width = canvas.width;
-      staticCanvas.height = canvas.height;
-      staticCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
+    backingDirty = true;
     staticDirty = true;
     if (onResize) onResize(w, h, dpr);
     return true;
   };
 
+  // Atomically reallocates backing bitmap immediately before painting in the same JS turn
+  const commitBackingSize = () => {
+    const targetW = Math.round(w * dpr), targetH = Math.round(h * dpr);
+    if (!backingDirty && canvas.width === targetW && canvas.height === targetH) return;
+    backingDirty = false;
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (staticCanvas) {
+      if (staticCanvas.width !== targetW || staticCanvas.height !== targetH) {
+        staticCanvas.width = targetW;
+        staticCanvas.height = targetH;
+      }
+      staticCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      staticDirty = true;
+    }
+  };
+
   const draw = (...args) => {
-    rafId = 0;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     if (w < 1 || h < 1) syncSize();
     if (w < 1 || h < 1) return;
+    commitBackingSize();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (staticCanvas) {
       if (staticDirty) {
@@ -305,7 +321,10 @@ export function createLayeredCanvas(canvas, opts = {}) {
 
   const unRO = observeResize(observeTarget, (cr) => {
     if (shouldSkipResize && shouldSkipResize()) return;
-    if (cr.width > 0 && cr.height > 0 && syncSize(cr.width, cr.height)) scheduleDraw();
+    if (cr.width > 0 && cr.height > 0 && syncSize(cr.width, cr.height)) {
+      if (typeof onDraw === "function" || typeof onDrawStatic === "function") draw();
+      else scheduleDraw();
+    }
   });
   const unTheme = subscribeTheme((t) => { theme = t; staticDirty = true; scheduleDraw(); });
 

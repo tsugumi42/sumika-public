@@ -155,14 +155,123 @@ export const HUD_ICONS = {
   moon: '<path class="hud-ic-fill" d="M12.6 9.8A5.2 5.2 0 1 1 6.2 3.4a4.2 4.2 0 0 0 6.4 6.4z"/>',
   logOut: '<path d="M6.4 2.6H4a1.6 1.6 0 0 0-1.6 1.6v7.6A1.6 1.6 0 0 0 4 13.4h2.4M10.4 5.2L13.4 8l-3 2.8M6.2 8h7"/>',
   users: '<circle class="hud-ic-duotone" cx="6.2" cy="5.5" r="2.2"/><path d="M2.2 13a4 4 0 0 1 8 0"/><circle cx="11.4" cy="6.2" r="1.7"/><path d="M11.2 9.4a3.1 3.1 0 0 1 2.8 3.1"/>',
+  // Navigation, Arrows & Actions
+  externalLink: '<path d="M11.8 9.2v3a1.4 1.4 0 0 1-1.4 1.4H3.8a1.4 1.4 0 0 1-1.4-1.4V5.6a1.4 1.4 0 0 1 1.4-1.4h3"/><path class="hud-ic-nudge-tr" d="M9.2 2.4h4.4v4.4M7.2 8.8l6.2-6.2"/>',
+  arrowUp: '<path d="M8 13V3M4.4 6.6L8 3l3.6 3.6"/>',
+  arrowDown: '<path d="M8 3v10M4.4 9.4L8 13l3.6-3.6"/>',
+  arrowLeft: '<path d="M13 8H3M6.6 4.4L3 8l3.6 3.6"/>',
+  arrowRight: '<path d="M3 8h10M9.4 4.4L13 8l-3.6 3.6"/>',
+  cornerUpLeft: '<path d="M6 4.4L2.8 7.6 6 10.8"/><path d="M13.2 12.6V9.8a2.2 2.2 0 0 0-2.2-2.2H3.2"/>',
+  home: '<path class="hud-ic-duotone" d="M2.4 7.4L8 2.6l5.6 4.8v5.4a1.2 1.2 0 0 1-1.2 1.2H3.6a1.2 1.2 0 0 1-1.2-1.2V7.4z"/><path d="M6.4 14V9.8h3.2V14"/>',
+  menu: '<path d="M2.6 4.4h10.8M2.6 8h10.8M2.6 11.6h10.8"/>',
+  globe: '<circle class="hud-ic-duotone" cx="8" cy="8" r="5.6"/><path d="M2.6 8h10.8M8 2.4a8.2 8.2 0 0 1 0 11.2M8 2.4a8.2 8.2 0 0 0 0 11.2"/>',
+  compass: '<circle class="hud-ic-duotone" cx="8" cy="8" r="5.6"/><polygon class="hud-ic-fill" points="10.4,5.6 9,9 5.6,10.4 7,7"/>',
+  mapPin: '<path class="hud-ic-duotone" d="M8 14s4.6-3.7 4.6-7.4a4.6 4.6 0 1 0-9.2 0C3.4 10.3 8 14 8 14z"/><circle class="hud-ic-fill" cx="8" cy="6.6" r="1.5"/>',
+  refresh: '<path d="M13 7.8a5 5 0 0 0-8.8-3.2L2.8 6M2.8 2.8V6H6M3 8.2a5 5 0 0 0 8.8 3.2l1.4-1.4M13.2 13.2V10H10"/>',
+  settings: '<g class="hud-ic-gear"><circle class="hud-ic-duotone" cx="8" cy="8" r="2.2"/><path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.7 3.7l1.1 1.1M11.2 11.2l1.1 1.1M12.3 3.7l-1.1 1.1M4.8 11.2l-1.1 1.1"/><circle cx="8" cy="8" r="4.4" stroke-dasharray="2.4 2.2"/></g>',
+  wrench: '<path class="hud-ic-duotone" d="M10.8 2.4a3.4 3.4 0 0 0-3.3 4.4L3 11.3a1.4 1.4 0 1 0 2 2l4.5-4.5a3.4 3.4 0 0 0 4.4-3.3l-2 2-1.8-1.8 2-2a3.3 3.3 0 0 0-1.3-1.3z"/>',
+  filter: '<path class="hud-ic-fill" d="M2.4 3.2h11.2L9.4 8.2v4.4L6.6 14V8.2L2.4 3.2z"/>',
+  tag: '<path class="hud-ic-duotone" d="M2.6 2.6h4.8l6 6a1.4 1.4 0 0 1 0 2l-2.8 2.8a1.4 1.4 0 0 1-2 0l-6-6V2.6z"/><circle cx="5.6" cy="5.6" r="0.9" fill="currentColor" stroke="none"/>',
+  tags: '<path class="hud-ic-duotone" d="M2.2 3.2h4.2l5.2 5.2a1.3 1.3 0 0 1 0 1.8l-2.4 2.4a1.3 1.3 0 0 1-1.8 0L2.2 7.4V3.2z"/><path d="M8.8 3.2l5 5a1.3 1.3 0 0 1 0 1.8l-2 2"/><circle cx="4.8" cy="5.8" r="0.85" fill="currentColor" stroke="none"/>',
+  bookmark: '<path class="hud-ic-fill hud-ic-pop" d="M4.2 2.4h7.6a1 1 0 0 1 1 1v10.4L8 10.8l-4.8 3V3.4a1 1 0 0 1 1-1z"/>',
+  bookmarkFilled: '<path class="hud-ic-pop" d="M4.2 2.4h7.6a1 1 0 0 1 1 1v10.4L8 10.8l-4.8 3V3.4a1 1 0 0 1 1-1z" fill="currentColor" stroke="none"/>',
+  heart: '<path class="hud-ic-fill hud-ic-pop" d="M8 13.4s-5.4-3.4-5.4-6.9a3 3 0 0 1 5.4-1.8 3 3 0 0 1 5.4 1.8c0 3.5-5.4 6.9-5.4 6.9z"/>',
+  heartFilled: '<path class="hud-ic-pop" d="M8 13.4s-5.4-3.4-5.4-6.9a3 3 0 0 1 5.4-1.8 3 3 0 0 1 5.4 1.8c0 3.5-5.4 6.9-5.4 6.9z" fill="currentColor" stroke="none"/>',
+  share: '<circle class="hud-ic-duotone" cx="12" cy="3.8" r="1.6"/><circle class="hud-ic-duotone" cx="4" cy="8" r="1.6"/><circle class="hud-ic-duotone" cx="12" cy="12.2" r="1.6"/><path d="M5.4 7.2l5.2-2.6M5.4 8.8l5.2 2.6"/>',
+  edit: '<path d="M7.6 3H3.8a1.4 1.4 0 0 0-1.4 1.4v7.8a1.4 1.4 0 0 0 1.4 1.4h7.8a1.4 1.4 0 0 0 1.4-1.4V8.4"/><path class="hud-ic-duotone" d="M11.6 2.4l2 2-5.4 5.4-2.4.4.4-2.4 5.4-5.4z"/>',
+  minus: '<path d="M3 8h10"/>',
+  maximize: '<path d="M10 2.4h3.6V6M6 13.6H2.4V10M13.4 2.6L9.4 6.6M2.6 13.4l4-4"/>',
+  minimize: '<path d="M6.4 2.4V6H2.8M9.6 13.6V10h3.6M6.2 6.2L2.6 2.6M9.8 9.8l3.6 3.6"/>',
+  checkCircle: '<circle class="hud-ic-duotone" cx="8" cy="8" r="5.6"/><path class="hud-ic-check-path" d="M5.4 8.2l1.8 1.8 3.6-3.8"/>',
+  xCircle: '<circle class="hud-ic-duotone" cx="8" cy="8" r="5.6"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4"/>',
+  ban: '<circle cx="8" cy="8" r="5.6"/><path class="hud-ic-slash" d="M4.1 4.1l7.8 7.8"/>',
+  thumbsUp: '<path class="hud-ic-duotone" d="M5.4 7.2L7.8 2.8a1.3 1.3 0 0 1 2.2 1v2.6h2.4a1.3 1.3 0 0 1 1.3 1.5l-.8 4.4a1.4 1.4 0 0 1-1.4 1.1H5.4V7.2z"/><path d="M2.4 7.2h3v6.2h-3z"/>',
+  thumbsDown: '<path class="hud-ic-duotone" d="M10.6 8.8l-2.4 4.4a1.3 1.3 0 0 1-2.2-1V9.6H3.6a1.3 1.3 0 0 1-1.3-1.5l.8-4.4a1.4 1.4 0 0 1 1.4-1.1h6.1v6.2z"/><path d="M10.6 2.6h3v6.2h-3z"/>',
+  // Communication & Identity
+  bell: '<path class="hud-ic-duotone" d="M12.2 10.6H3.8l1-1.6V6.6a3.2 3.2 0 1 1 6.4 0V9l1 1.6z"/><path d="M6.6 12.4a1.5 1.5 0 0 0 2.8 0"/>',
+  bellOff: '<path d="M5.2 5.4a3.2 3.2 0 0 1 6 1.2V9l1 1.6H10M6.6 12.4a1.5 1.5 0 0 0 2.8 0M4.8 7.2V9l-1 1.6h4.4"/><path class="hud-ic-slash" d="M2.2 2.2l11.6 11.6"/>',
+  mail: '<rect class="hud-ic-duotone" x="2" y="3.4" width="12" height="9.2" rx="1.6"/><path d="M2.6 4.4L8 8.6l5.4-4.2"/>',
+  message: '<path class="hud-ic-duotone" d="M13.6 7.6a5.4 5.4 0 0 1-8.2 4.6L2.4 13l.9-2.8A5.4 5.4 0 1 1 13.6 7.6z"/>',
+  send: '<path class="hud-ic-duotone" d="M13.6 2.6L7.4 8.8M13.6 2.6l-3.8 11-2.4-4.8-4.8-2.4 11-3.8z"/>',
+  user: '<circle class="hud-ic-duotone" cx="8" cy="5.4" r="2.5"/><path class="hud-ic-duotone" d="M3 13.4a5 5 0 0 1 10 0"/>',
+  userPlus: '<circle class="hud-ic-duotone" cx="6.4" cy="5.4" r="2.3"/><path d="M2.2 13.4a4.2 4.2 0 0 1 8.4 0M12.4 5.4v4M10.4 7.4h4"/>',
+  bot: '<rect class="hud-ic-duotone" x="2.6" y="4.8" width="10.8" height="8.2" rx="2"/><path d="M8 2.4v2.4M6 8.4h.01M10 8.4h.01M6.2 10.8h3.6"/>',
+  at: '<circle cx="8" cy="8" r="2.4"/><path d="M10.4 8v.8a1.6 1.6 0 0 0 3.2 0V8a5.6 5.6 0 1 0-2.2 4.4"/>',
+  hash: '<path d="M3 6h10M2.6 10h10M6.4 2.6L4.8 13.4M11.2 2.6L9.6 13.4"/>',
+  crown: '<path class="hud-ic-duotone" d="M2.4 11.8l1-6.4L6.4 8 8 3.6 9.6 8l3-2.6 1 6.4H2.4z"/><path d="M2.8 13.4h10.4"/>',
+  award: '<circle class="hud-ic-duotone" cx="8" cy="6.2" r="3.6"/><path d="M6 9.4l-.8 4.4L8 12.4l2.8 1.4-.8-4.4"/>',
+  // System, Storage & Network
+  shield: '<path class="hud-ic-duotone" d="M8 2.2l5 2v3.6c0 3.2-2.2 5.4-5 6.4-2.8-1-5-3.2-5-6.4V4.2l5-2z"/>',
+  shieldCheck: '<path class="hud-ic-duotone" d="M8 2.2l5 2v3.6c0 3.2-2.2 5.4-5 6.4-2.8-1-5-3.2-5-6.4V4.2l5-2z"/><path class="hud-ic-check-path" d="M5.8 8l1.6 1.6 3-3.2"/>',
+  key: '<circle class="hud-ic-duotone" cx="5.4" cy="10.6" r="2.6"/><path d="M7.4 8.6l6-6M11.4 4.6l1.8 1.8M9.6 6.4l1.4 1.4"/>',
+  cpu: '<rect class="hud-ic-duotone" x="4.2" y="4.2" width="7.6" height="7.6" rx="1.4"/><rect x="6.4" y="6.4" width="3.2" height="3.2" rx="0.5"/><path d="M6.4 2v2.2M9.6 2v2.2M6.4 11.8V14M9.6 11.8V14M2 6.4h2.2M2 9.6h2.2M11.8 6.4H14M11.8 9.6H14"/>',
+  database: '<ellipse class="hud-ic-duotone" cx="8" cy="4.2" rx="5" ry="2"/><path d="M3 4.2v7.6c0 1.1 2.2 2 5 2s5-.9 5-2V4.2M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>',
+  hardDrive: '<path class="hud-ic-duotone" d="M2.2 9.4l1.6-5.2a1.4 1.4 0 0 1 1.3-1h5.8a1.4 1.4 0 0 1 1.3 1l1.6 5.2"/><rect class="hud-ic-duotone" x="2.2" y="9.4" width="11.6" height="3.8" rx="1.2"/><circle cx="11.2" cy="11.3" r="0.7" fill="currentColor" stroke="none"/>',
+  server: '<rect class="hud-ic-duotone" x="2.2" y="2.6" width="11.6" height="4.4" rx="1.2"/><rect class="hud-ic-duotone" x="2.2" y="9" width="11.6" height="4.4" rx="1.2"/><circle cx="4.8" cy="4.8" r="0.7" fill="currentColor" stroke="none"/><circle cx="4.8" cy="11.2" r="0.7" fill="currentColor" stroke="none"/>',
+  wifi: '<path d="M2.4 6.2a8.2 8.2 0 0 1 11.2 0M4.6 8.8a5.2 5.2 0 0 1 6.8 0M6.8 11.2a2.2 2.2 0 0 1 2.4 0"/><circle cx="8" cy="13.2" r="0.85" fill="currentColor" stroke="none"/>',
+  wifiOff: '<path d="M2.4 6.2a8.2 8.2 0 0 1 4-1.8M11.2 5a8.2 8.2 0 0 1 2.4 1.2M4.6 8.8a5.2 5.2 0 0 1 2.6-1M6.8 11.2a2.2 2.2 0 0 1 2.4 0"/><circle cx="8" cy="13.2" r="0.85" fill="currentColor" stroke="none"/><path class="hud-ic-slash" d="M2.2 2.2l11.6 11.6"/>',
+  cloud: '<path class="hud-ic-duotone" d="M4.6 12.6h7.2a2.8 2.8 0 0 0 .4-5.6 4.2 4.2 0 0 0-8-1A2.8 2.8 0 0 0 4.6 12.6z"/>',
+  cloudDownload: '<path class="hud-ic-duotone" d="M4.6 11.8H4.2a2.6 2.6 0 0 1-.4-5.1 4 4 0 0 1 7.6-.9 2.6 2.6 0 0 1 .6 5.1h-.4"/><path d="M8 8.2v5.4M5.8 11.4L8 13.6l2.2-2.2"/>',
+  cloudUpload: '<path class="hud-ic-duotone" d="M4.6 11.8H4.2a2.6 2.6 0 0 1-.4-5.1 4 4 0 0 1 7.6-.9 2.6 2.6 0 0 1 .6 5.1h-.4"/><path d="M8 13.6V8.2M5.8 10.4L8 8.2l2.2 2.2"/>',
+  archive: '<rect class="hud-ic-duotone" x="2" y="2.6" width="12" height="3.2" rx="1"/><path class="hud-ic-duotone" d="M3.2 5.8h9.6v6.4a1.2 1.2 0 0 1-1.2 1.2H4.4a1.2 1.2 0 0 1-1.2-1.2V5.8zM6.4 8.8h3.2"/>',
+  package: '<path class="hud-ic-duotone" d="M8 2.2L13.2 5v6L8 13.8 2.8 11V5L8 2.2z"/><path d="M8 8v5.8M8 8l5.2-3M8 8L2.8 5M5.4 3.6l5.2 3"/>',
+  plug: '<path d="M6 2.2v3M10 2.2v3"/><path class="hud-ic-duotone" d="M4.2 5.2h7.6v2.6a3.8 3.8 0 0 1-7.6 0V5.2z"/><path d="M8 11.6v2.2"/>',
+  power: '<path d="M8 2.4v5.2M4.8 4.4a4.8 4.8 0 1 0 6.4 0"/>',
+  bug: '<rect class="hud-ic-duotone" x="5" y="5.4" width="6" height="7.6" rx="3"/><path d="M6.2 5.4a1.8 1.8 0 0 1 3.6 0M2.6 8.4H5M11 8.4h2.4M3.2 5.6L5.2 6.8M12.8 5.6l-2 1.2M3.2 11.6l2-1.2M12.8 11.6l-2-1.2"/>',
+  flame: '<path class="hud-ic-fill" d="M8.4 2.2c.2 2.4-1.8 3.2-1.8 5.2 0 .8.6 1.4 1.3 1.4.9 0 1.5-.8 1.5-1.8 1.8 1.2 2.6 2.8 2.6 4.4a4 4 0 1 1-8 0c0-3 2.4-5.2 4.4-9.2z"/>',
+  zap: '<path class="hud-ic-fill" d="M8.8 2.2L3.4 9h4.2l-.6 4.8L12.6 7H8.4l.4-4.8z"/>',
+  shoppingBag: '<path class="hud-ic-duotone" d="M3.2 5.4h9.6l-.8 7.4a1.2 1.2 0 0 1-1.2 1H5.2a1.2 1.2 0 0 1-1.2-1l-.8-7.4z"/><path d="M5.8 5.4V4.2a2.2 2.2 0 0 1 4.4 0v1.2"/>',
+  // Files & Media
+  fileText: '<path class="hud-ic-duotone" d="M4 2.4h5l3 3v8.2a1.2 1.2 0 0 1-1.2 1.2H4.2A1.2 1.2 0 0 1 3 13.6V3.6A1.2 1.2 0 0 1 4.2 2.4z"/><path d="M9 2.6v2.8h2.8M5.4 8.2h5.2M5.4 10.8h3.6"/>',
+  fileCode: '<path class="hud-ic-duotone" d="M4 2.4h5l3 3v8.2a1.2 1.2 0 0 1-1.2 1.2H4.2A1.2 1.2 0 0 1 3 13.6V3.6A1.2 1.2 0 0 1 4.2 2.4z"/><path d="M9 2.6v2.8h2.8M6.6 8.2L5.2 9.6 6.6 11M9.4 8.2l1.4 1.4-1.4 1.4"/>',
+  fileImage: '<path class="hud-ic-duotone" d="M4 2.4h5l3 3v8.2a1.2 1.2 0 0 1-1.2 1.2H4.2A1.2 1.2 0 0 1 3 13.6V3.6A1.2 1.2 0 0 1 4.2 2.4z"/><path d="M9 2.6v2.8h2.8M3.4 12.2l2.6-2.6 2 1.8 1.6-1.4 2.4 2.2"/>',
+  fileVideo: '<path class="hud-ic-duotone" d="M4 2.4h5l3 3v8.2a1.2 1.2 0 0 1-1.2 1.2H4.2A1.2 1.2 0 0 1 3 13.6V3.6A1.2 1.2 0 0 1 4.2 2.4z"/><path d="M9 2.6v2.8h2.8"/><path d="M6.8 7.8l3 1.8-3 1.8V7.8z" fill="currentColor" stroke="none"/>',
+  fileAudio: '<path class="hud-ic-duotone" d="M4 2.4h5l3 3v8.2a1.2 1.2 0 0 1-1.2 1.2H4.2A1.2 1.2 0 0 1 3 13.6V3.6A1.2 1.2 0 0 1 4.2 2.4z"/><path d="M9 2.6v2.8h2.8M8.6 11.4V7.6l2-.6"/><circle cx="7.4" cy="11.4" r="1.2"/>',
+  folderOpen: '<path class="hud-ic-duotone" d="M2 5a1.4 1.4 0 0 1 1.4-1.4h2.8l1.2 1.4h4.2a1.2 1.2 0 0 1 1.2 1.2v.6H4.6a1.4 1.4 0 0 0-1.3 1L2 12.6V5z"/><path class="hud-ic-duotone" d="M3.4 7.6h10.4a.8.8 0 0 1 .8 1l-1.2 4a1.2 1.2 0 0 1-1.2.8H2.4l1-5.8z"/>',
+  video: '<rect class="hud-ic-duotone" x="2" y="4.2" width="8.6" height="7.6" rx="1.6"/><path d="M10.6 7l3.4-2v6l-3.4-2V7z"/>',
+  stop: '<rect x="3.8" y="3.8" width="8.4" height="8.4" rx="1.6" fill="currentColor" stroke="none"/>',
+  headphones: '<path d="M2.6 10V8a5.4 5.4 0 0 1 10.8 0v2"/><rect class="hud-ic-duotone" x="2.2" y="9.2" width="2.6" height="4.2" rx="1.1"/><rect class="hud-ic-duotone" x="11.2" y="9.2" width="2.6" height="4.2" rx="1.1"/>',
+  repeat: '<path d="M11.6 2.4L13.6 4.4l-2 2M2.8 8V6.4a2 2 0 0 1 2-2h8.6M4.4 13.6L2.4 11.6l2-2M13.2 8v1.6a2 2 0 0 1-2 2H2.6"/>',
+  shuffle: '<path d="M11.6 3l2 2-2 2M11.6 9l2 2-2 2M2.4 5h2.4c1.4 0 2.2 1.4 3.2 3s1.8 3 3.2 3h2.2M2.4 11h2.4c1 0 1.8-.8 2.4-1.8M9 6.6c.6-.9 1.3-1.6 2.2-1.6h2.2"/>',
+  crop: '<path d="M4.6 2v9.4H14M2 4.6h9.4V14"/>',
 };
+
+const _CUSTOM_ICON_META = new Map();
+
+/**
+ * Registers project-specific SVG icons into HUD_ICONS so createIcon() stays the single entrypoint.
+ * Each entry accepts either a raw 16x16 SVG inner markup string or { body, viewBox?, fill?, strokeWidth? }.
+ */
+export function registerIcons(map = {}) {
+  if (!map || typeof map !== "object") return HUD_ICONS;
+  for (const [name, def] of Object.entries(map)) {
+    if (!name) continue;
+    if (typeof def === "string") {
+      HUD_ICONS[name] = def;
+      _CUSTOM_ICON_META.delete(name);
+    } else if (def && typeof def === "object" && typeof def.body === "string") {
+      HUD_ICONS[name] = def.body;
+      _CUSTOM_ICON_META.set(name, {
+        viewBox: def.viewBox || "0 0 16 16",
+        fill: def.fill ?? "none",
+        stroke: def.stroke ?? (def.fill && def.fill !== "none" ? "none" : "currentColor"),
+        strokeWidth: def.strokeWidth ?? "1.55",
+      });
+    }
+  }
+  return HUD_ICONS;
+}
 
 /** Creates a pixel-centered inline SVG icon node from HUD_ICONS with semantic micro-motion parts. */
 export function createIcon(name, opts = {}) {
   const { size = 14, className = "" } = typeof opts === "number" ? { size: opts } : opts;
+  const meta = _CUSTOM_ICON_META.get(name);
   const svg = svgEl("svg", {
-    viewBox: "0 0 16 16", fill: "none", stroke: "currentColor",
-    "stroke-width": "1.55", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true",
+    viewBox: meta?.viewBox || "0 0 16 16",
+    fill: meta?.fill || "none",
+    stroke: meta?.stroke || "currentColor",
+    "stroke-width": meta?.strokeWidth || "1.55",
+    "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true",
     "data-icon": name || "",
     class: className ? `hud-icon-svg ${className}` : "hud-icon-svg",
   });
@@ -186,11 +295,29 @@ export function setButtonIcon(btn, iconName, label = "", size = 14) {
  * General-Purpose Motion Primitives (reusable across ANY custom component)
  * ========================================================================== */
 
-export const HUD_MOTION = Object.freeze({ quick: 90, normal: 200, panel: 280, scene: 420, hoverIn: 90, hoverOut: 200 });
-export const HUD_SPRING_SETTLE = Object.freeze({ duration: 0.28, bounce: 0.25 });
-export const HUD_SPRING_GLIDE  = Object.freeze({ duration: 0.20, bounce: 0 });
-export const HUD_SPRING_QUICK  = Object.freeze({ duration: 0.09, bounce: 0 });
-export const HUD_SPRING_SCENE  = Object.freeze({ duration: 0.42, bounce: 0.25 });
+export const HUD_MOTION = Object.freeze({
+  quick: 80, fast: 160, mid: 280, normal: 280, panel: 320, scene: 420,
+  micro: 80, state: 160, switch: 320, exit: 160, numeric: 360,
+  hoverIn: 80, hoverOut: 420,
+});
+export const HUD_SPRING_SNAPPY  = Object.freeze({ duration: 0.24, bounce: 0.28 });
+export const HUD_SPRING_SETTLE  = Object.freeze({ duration: 0.28, bounce: 0.25 });
+export const HUD_SPRING_GLIDE   = Object.freeze({ duration: 0.20, bounce: 0 });
+export const HUD_SPRING_QUICK   = Object.freeze({ duration: 0.12, bounce: 0.16 });
+export const HUD_SPRING_NUMERIC = Object.freeze({ duration: 0.34, bounce: 0 });
+export const HUD_SPRING_SCENE   = Object.freeze({ duration: 0.42, bounce: 0.20 });
+
+// Exact osu!lazer (ppy/osu-framework DefaultEasingFunction.cs) easing functions shared across JS animations
+const _OSU_EC = (2 * Math.PI) / 0.3, _OSU_EC2 = 0.3 / 4;
+const _OSU_OFF_HALF = Math.pow(2, -10) * Math.sin((0.5 - _OSU_EC2) * _OSU_EC);
+const _OSU_OFF_QTR  = Math.pow(2, -10) * Math.sin((0.25 - _OSU_EC2) * _OSU_EC);
+const _OSU_OFF_FULL = Math.pow(2, -11);
+export const HUD_EASING = Object.freeze({
+  outQuint: (t) => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.pow(1 - t, 5)),
+  outElasticQuarter: (t) => (t <= 0 ? 0 : t >= 1 ? 1 : Math.pow(2, -10 * t) * Math.sin((0.25 * t - _OSU_EC2) * _OSU_EC) + 1 - _OSU_OFF_QTR * t),
+  outElasticHalf: (t) => (t <= 0 ? 0 : t >= 1 ? 1 : Math.pow(2, -10 * t) * Math.sin((0.5 * t - _OSU_EC2) * _OSU_EC) + 1 - _OSU_OFF_HALF * t),
+  outElastic: (t) => (t <= 0 ? 0 : t >= 1 ? 1 : Math.pow(2, -10 * t) * Math.sin((t - _OSU_EC2) * _OSU_EC) + 1 - _OSU_OFF_FULL * t),
+});
 
 const prefersReducedMotion = () =>
   typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
@@ -291,16 +418,126 @@ export function createSpring(opts = {}) {
   };
 }
 
-export function createCollapse(contentEl, { collapsed = false } = {}) {
+export function createCollapse(contentEl, opts = {}) {
+  const initCollapsed = opts.collapsed != null ? Boolean(opts.collapsed) : opts.open != null ? !opts.open : false;
   const inner = h("div", { class: "hud-collapse-inner" }, contentEl);
-  const outer = h("div", { class: "hud-collapse" + (collapsed ? " collapsed" : "") }, inner);
-  let state = Boolean(collapsed);
+  const outer = h("div", { class: "hud-collapse" + (initCollapsed ? " collapsed" : "") }, inner);
+  let state = initCollapsed;
   outer.inert = state;
   return {
-    el: outer, inner, isCollapsed: () => state,
+    el: outer, inner, isCollapsed: () => state, isOpen: () => !state,
     setCollapsed(next) { state = Boolean(next); outer.classList.toggle("collapsed", state); outer.inert = state; return state; },
+    setOpen(next) { return !this.setCollapsed(!next); },
     toggle() { return this.setCollapsed(!state); },
   };
+}
+
+/** Unified sliding indicator primitive for segmented pills, tab underlines & vertical nav bars. */
+export function attachSelectionIndicator(container, opts = {}) {
+  const {
+    variant = "underline", // "pill" | "underline" | "bar"
+    orientation = variant === "bar" ? "vertical" : "horizontal",
+    inset = variant === "pill" ? 0 : 6,
+  } = opts;
+  const cls = variant === "pill" ? "hud-seg-thumb" : variant === "bar" ? "hud-nav-indicator" : "hud-tab-indicator";
+  const indicator = h("span", { class: cls, "aria-hidden": "true" });
+  container.classList.add(variant === "pill" ? "has-thumb" : "has-indicator");
+  container.prepend(indicator);
+
+  let hasPos = false, lastTarget = null, rafId = 0;
+  const sync = (targetEl = lastTarget, instant = false) => {
+    if (targetEl) lastTarget = targetEl;
+    const act = lastTarget;
+    if (!act || act.offsetWidth <= 0 || act.offsetHeight <= 0) return;
+    const noAnim = instant || !hasPos || prefersReducedMotion();
+    if (noAnim) indicator.style.transition = "none";
+    if (orientation === "vertical") {
+      const hPx = Math.max(8, Math.round(act.offsetHeight - inset * 2));
+      const yPx = Math.round(act.offsetTop + (act.offsetHeight - hPx) * 0.5);
+      Object.assign(indicator.style, { height: `${hPx}px`, transform: `translate3d(0, ${yPx}px, 0)`, opacity: "1" });
+    } else if (variant === "pill") {
+      Object.assign(indicator.style, {
+        width: `${Math.round(act.offsetWidth)}px`, height: `${Math.round(act.offsetHeight)}px`,
+        transform: `translate3d(${Math.round(act.offsetLeft)}px, 0, 0)`, opacity: "1",
+      });
+    } else {
+      const wPx = Math.max(10, Math.round(act.offsetWidth - inset * 2));
+      const xPx = Math.round(act.offsetLeft + (act.offsetWidth - wPx) * 0.5);
+      Object.assign(indicator.style, { width: `${wPx}px`, transform: `translate3d(${xPx}px, 0, 0)`, opacity: "1" });
+    }
+    if (noAnim) {
+      hasPos = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (typeof requestAnimationFrame === "function") {
+        rafId = requestAnimationFrame(() => { rafId = 0; indicator.style.transition = ""; });
+      } else {
+        indicator.style.transition = "";
+      }
+    }
+  };
+  const unRO = observeResize(container, () => sync(lastTarget, true));
+  return {
+    el: indicator,
+    update: sync,
+    destroy() { if (rafId) cancelAnimationFrame(rafId); unRO(); indicator.remove(); },
+  };
+}
+
+const _numState = new WeakMap();
+
+/** Unified numeric transition primitive ("instant" | "tween" | "roll") calibrated to osu!lazer OutQuint RollingCounter. */
+export function patchNumber(elNode, value, opts = {}) {
+  if (!elNode) return;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return;
+  const {
+    mode = "tween", format = null, prefix = "", suffix = "",
+    decimals = 0, locale = true, duration = HUD_MOTION.numeric, easing = HUD_EASING.outQuint, animateInitial = false,
+  } = opts;
+  if (!elNode.classList.contains("hud-num")) elNode.classList.add("hud-num");
+  const fmt = (v) => {
+    if (format) return String(format(v));
+    const fixed = decimals > 0 ? v.toFixed(decimals) : String(Math.round(v));
+    const body = locale && decimals === 0 ? Math.round(v).toLocaleString() : fixed;
+    return `${prefix}${body}${suffix}`;
+  };
+  let st = _numState.get(elNode);
+  if (!st) {
+    st = { current: num, target: num, rafId: 0, hasInit: false, rollRaf: 0 };
+    _numState.set(elNode, st);
+  }
+  const reduced = prefersReducedMotion() || typeof requestAnimationFrame !== "function";
+  if (mode === "instant" || reduced || (!st.hasInit && !animateInitial)) {
+    if (st.rafId) { cancelAnimationFrame(st.rafId); st.rafId = 0; }
+    st.current = st.target = num;
+    st.hasInit = true;
+    patchText(elNode, fmt(num));
+    return;
+  }
+  if (Object.is(st.target, num)) return;
+  const prevTarget = st.target;
+  st.target = num;
+  if (mode === "roll") {
+    if (st.rafId) { cancelAnimationFrame(st.rafId); st.rafId = 0; }
+    st.current = num;
+    patchText(elNode, fmt(num));
+    const cls = num >= prevTarget ? "hud-num-roll-up" : "hud-num-roll-down";
+    elNode.classList.remove("hud-num-roll-up", "hud-num-roll-down");
+    if (st.rollRaf) cancelAnimationFrame(st.rollRaf);
+    st.rollRaf = requestAnimationFrame(() => { st.rollRaf = 0; elNode.classList.add(cls); });
+    return;
+  }
+  if (st.rafId) { cancelAnimationFrame(st.rafId); st.rafId = 0; }
+  const from = st.current, delta = num - from, startTs = performance.now(), dur = Math.max(16, Number(duration) || HUD_MOTION.numeric);
+  const step = (now) => {
+    const p = clamp((now - startTs) / dur, 0, 1);
+    const v = p >= 1 ? num : from + delta * easing(p);
+    st.current = v;
+    patchText(elNode, fmt(v));
+    if (p < 1) st.rafId = requestAnimationFrame(step);
+    else st.rafId = 0;
+  };
+  st.rafId = requestAnimationFrame(step);
 }
 
 export function createSmoothValue(opts = {}) {
@@ -566,6 +803,20 @@ export function createElasticOverscroll(opts = {}) {
   };
 }
 
+function hasInnerScrollConsumer(container, node, dy) {
+  for (let n = node instanceof Element ? node : null; n && n !== container; n = n.parentElement) {
+    if (n.matches?.(".hud-ng, .hud-cgraph, .hud-knob, .hud-timeline, .hud-xypad, .hud-curve-wrap, textarea, select")) return true;
+    if (n.scrollHeight > n.clientHeight + 2) {
+      const cs = getComputedStyle(n);
+      if (cs.overflowY === "auto" || cs.overflowY === "scroll") {
+        const maxI = n.scrollHeight - n.clientHeight;
+        if ((dy > 0 && n.scrollTop < maxI - 1) || (dy < 0 && n.scrollTop > 1) || cs.overscrollBehaviorY === "contain") return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function attachSmoothScroll(container, opts = {}) {
   if (!container || container.__hudSmoothScroll) return container?.__hudSmoothScroll || { destroy() {}, sync() {} };
   const useExp = opts.mode === "exp" || (opts.stiffness != null && opts.wheelSlow == null && opts.wheelTake == null && opts.mode !== "spring");
@@ -577,19 +828,6 @@ export function attachSmoothScroll(container, opts = {}) {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     cur = target = lastApplied = container.scrollTop;
     spring.sync(cur, 0); streak = 0;
-  };
-  const hasInnerConsumer = (node, dy) => {
-    for (let n = node instanceof Element ? node : null; n && n !== container; n = n.parentElement) {
-      if (n.matches?.(".hud-ng, .hud-cgraph, .hud-knob, .hud-timeline, .hud-xypad, .hud-curve-wrap, textarea, select")) return true;
-      if (n.scrollHeight > n.clientHeight + 2) {
-        const cs = getComputedStyle(n);
-        if (cs.overflowY === "auto" || cs.overflowY === "scroll") {
-          const maxI = n.scrollHeight - n.clientHeight;
-          if ((dy > 0 && n.scrollTop < maxI - 1) || (dy < 0 && n.scrollTop > 1) || cs.overscrollBehaviorY === "contain") return true;
-        }
-      }
-    }
-    return false;
   };
   const step = (now) => {
     rafId = 0;
@@ -619,7 +857,7 @@ export function attachSmoothScroll(container, opts = {}) {
     const maxS = Math.max(0, container.scrollHeight - container.clientHeight);
     if (maxS <= 1) return;
     const rawDelta = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? container.clientHeight * 0.85 : 1);
-    if (hasInnerConsumer(e.target, rawDelta)) return;
+    if (hasInnerScrollConsumer(container, e.target, rawDelta)) return;
     const dir = Math.sign(rawDelta), activeT = useExp ? target : spring.target;
     if ((dir > 0 && container.scrollTop >= maxS - 0.5 && activeT >= maxS - 0.5) || (dir < 0 && container.scrollTop <= 0.5 && activeT <= 0.5)) return;
     e.preventDefault();
@@ -652,6 +890,453 @@ export function attachSmoothScroll(container, opts = {}) {
       delete container.__hudSmoothScroll;
     },
   });
+}
+
+/**
+ * Reusable scroll-feed primitive combining:
+ *  1) Automatic bottom infinite-scroll loading (IntersectionObserver + scroll fallback + error retry)
+ *  2) Elastic top wheel/drag overshoot-to-refresh (rubber-band curve + analytical spring physics + top-settle guard)
+ */
+export function attachScrollFeed(scrollEl, opts = {}) {
+  if (!scrollEl) return { sync() {}, triggerRefresh() { return Promise.resolve(); }, setDoneText() {}, getState: () => ({}), destroy() {} };
+  if (scrollEl.__hudScrollFeed) scrollEl.__hudScrollFeed.destroy();
+
+  const {
+    contentEl = null,
+    hasMore = () => false,
+    onLoadMore = null,
+    onRefresh = null,
+    smoothScroll = true,
+    rootMarginPx = 280,
+    threshold = 52,
+    maxPull = 96,
+    resistance = 0.78,
+    holdHeight = 46,
+    settleGuardMs = 220,
+    wheelReleaseMs = 240,
+    wheelCommitMs = 150,
+    minRefreshMs = 260,
+    doneHoldMs = 340,
+  } = opts;
+  const labels = {
+    pull: "继续上滑或下拉刷新",
+    release: "松开刷新",
+    armedWheel: "松手即刻刷新",
+    refreshing: "正在刷新…",
+    refreshed: "已刷新",
+    refreshError: "刷新失败",
+    loadingMore: "正在加载更多…",
+    loadError: "加载失败",
+    retry: "重试",
+    moreHint: "",
+    ...(opts.labels || {}),
+  };
+
+  let doneText = String(opts.doneText || "");
+  let destroyed = false;
+  let ptrState = "idle"; // "idle" | "pulling" | "armed" | "refreshing" | "done" | "error"
+  let ptrInputMode = "wheel"; // "wheel" | "drag"
+  let pullOffset = 0;
+  let wheelTravel = 0;
+  let wheelTimer = 0;
+  let settleTimer = 0;
+  let lastNonTopMs = -Infinity;
+  let lastWheelEventMs = -Infinity;
+  let wheelGestureBlocked = false;
+  let drag = null;
+  let suppressClickUntil = 0;
+  let refreshing = false;
+  let loadingMore = false;
+  let loadError = false;
+  let noGrowthCount = 0;
+  let checkRaf = 0;
+
+  scrollEl.classList.add("hud-scroll-feed", "hud-scroll");
+  const ownsSmoothScroll = smoothScroll && !scrollEl.__hudSmoothScroll;
+  const smoothHandle = ownsSmoothScroll ? attachSmoothScroll(scrollEl) : scrollEl.__hudSmoothScroll || null;
+
+  const overscroll = createElasticOverscroll({ limit: maxPull, resistance });
+  const maxTravel = overscroll.unband(maxPull * 0.96);
+
+  // ---------------- Top Overshoot Indicator ----------------
+  let ptrEl = null, ptrPill = null, ptrText = null;
+  if (onRefresh) {
+    const ringSvg = svgEl("svg", { viewBox: "0 0 16 16", class: "hud-ptr-svg", "aria-hidden": "true" },
+      svgEl("circle", { class: "hud-ptr-track", cx: "8", cy: "8", r: "5.6" }),
+      svgEl("circle", { class: "hud-ptr-arc", cx: "8", cy: "8", r: "5.6" }),
+    );
+    const checkIc = createIcon("check", { size: 14, className: "hud-ptr-check" });
+    ptrText = el("span", "hud-ptr-label", labels.pull);
+    ptrPill = h("div", { class: "hud-ptr-pill" }, ringSvg, checkIc, ptrText);
+    ptrEl = h("div", { class: "hud-ptr-head", "aria-live": "polite" }, ptrPill);
+    scrollEl.prepend(ptrEl);
+  }
+
+  // ---------------- Bottom Auto-Load Sentinel / Footer ----------------
+  let footEl = null, footSpin = null, footLabel = null, footRetryBtn = null, io = null;
+  if (onLoadMore) {
+    footSpin = svgEl("svg", { viewBox: "0 0 20 20", class: "hud-spinner-svg hud-feed-spin", "aria-hidden": "true" },
+      svgEl("circle", { cx: "10", cy: "10", r: "7.5", fill: "none", stroke: "currentColor", "stroke-width": "2", opacity: "0.2" }),
+      svgEl("path", { d: "M10 2.5A7.5 7.5 0 0 1 17.5 10", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round" }),
+    );
+    footLabel = el("span", "hud-feed-label", "");
+    footRetryBtn = h("button", { type: "button", class: "hud-btn xs hud-feed-retry", text: labels.retry, onClick: () => { loadError = false; noGrowthCount = 0; triggerLoadMore(); } });
+    footEl = h("div", { class: "hud-feed-foot", dataset: { state: "hidden" } }, footSpin, footLabel, footRetryBtn);
+    scrollEl.append(footEl);
+  }
+
+  const getShiftTargets = () => (contentEl ? [contentEl] : Array.from(scrollEl.children).filter((c) => c !== ptrEl));
+
+  const applyPullVisual = (rawY) => {
+    const y = (rawY < 0.25 && ptrState === "idle") ? 0 : clamp(rawY, 0, maxPull + 12);
+    pullOffset = y;
+    const targets = getShiftTargets();
+    const tf = y > 0 ? `translate3d(0, ${y.toFixed(2)}px, 0)` : "";
+    for (const node of targets) node.style.transform = tf;
+    if (ptrEl) {
+      const visible = y > 0.5 || ptrState !== "idle";
+      const settled = ptrState === "refreshing" || ptrState === "done" || ptrState === "error";
+      ptrEl.classList.toggle("is-visible", visible);
+      ptrEl.style.setProperty("--hud-ptr-y", `${y.toFixed(2)}px`);
+      ptrEl.style.setProperty("--hud-ptr-p", settled ? "1" : clamp(y / Math.max(1, threshold), 0, 1).toFixed(3));
+    }
+  };
+
+  const syncPtrUi = () => {
+    if (!ptrPill || !ptrText) return;
+    ptrPill.classList.toggle("is-armed", ptrState === "armed");
+    ptrPill.classList.toggle("is-refreshing", ptrState === "refreshing");
+    ptrPill.classList.toggle("is-done", ptrState === "done");
+    ptrPill.classList.toggle("is-error", ptrState === "error");
+    const txt = ptrState === "refreshing" ? labels.refreshing
+      : ptrState === "done" ? labels.refreshed
+      : ptrState === "error" ? labels.refreshError
+      : ptrState === "armed" ? (ptrInputMode === "drag" ? labels.release : labels.armedWheel)
+      : labels.pull;
+    patchText(ptrText, txt);
+  };
+
+  const pullSpring = createSpring({
+    value: 0, min: 0, max: maxPull + 12, duration: 0.26, bounce: 0.14,
+    onUpdate(v) { applyPullVisual(v); },
+  });
+
+  const setPullTarget = (v, snapBack = false) => {
+    pullSpring.setTarget(v, snapBack
+      ? { duration: 0.24, bounce: 0 }
+      : { duration: 0.20, bounce: 0.14 });
+  };
+
+  const clearWheelTimer = () => { if (wheelTimer) { clearTimeout(wheelTimer); wheelTimer = 0; } };
+  const clearSettleTimer = () => { if (settleTimer) { clearTimeout(settleTimer); settleTimer = 0; } };
+
+  const syncFootUi = () => {
+    if (!footEl) return;
+    const more = Boolean(hasMore());
+    let st = "hidden";
+    if (loadingMore) st = "loading";
+    else if (loadError) st = "error";
+    else if (more) st = "idle";
+    else if (doneText) st = "done";
+    footEl.dataset.state = st;
+    if (st === "loading") patchText(footLabel, labels.loadingMore);
+    else if (st === "error") patchText(footLabel, labels.loadError);
+    else if (st === "done") patchText(footLabel, doneText);
+    else if (st === "idle") patchText(footLabel, labels.moreHint);
+    else patchText(footLabel, "");
+  };
+
+  const triggerLoadMore = async () => {
+    if (destroyed || !onLoadMore || loadingMore || refreshing || loadError || !hasMore()) return;
+    if (scrollEl.clientHeight <= 0) return;
+    const prevHeight = scrollEl.scrollHeight;
+    loadingMore = true;
+    syncFootUi();
+    try {
+      await onLoadMore();
+      const grew = scrollEl.scrollHeight > prevHeight + 4;
+      noGrowthCount = grew ? 0 : noGrowthCount + 1;
+    } catch {
+      loadError = true;
+    } finally {
+      loadingMore = false;
+      syncFootUi();
+      if (!destroyed && !loadError && hasMore() && noGrowthCount < 2) {
+        scheduleCheckLoadMore();
+      }
+    }
+  };
+
+  const checkLoadMore = () => {
+    if (destroyed || !onLoadMore || loadingMore || refreshing || loadError || !hasMore()) return;
+    if (scrollEl.clientHeight <= 0) return;
+    const remaining = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
+    if (remaining <= rootMarginPx) triggerLoadMore();
+  };
+
+  const scheduleCheckLoadMore = () => {
+    if (checkRaf || destroyed || !onLoadMore) return;
+    checkRaf = requestAnimationFrame(() => { checkRaf = 0; checkLoadMore(); });
+  };
+
+  const commitRefresh = async () => {
+    if (destroyed || !onRefresh || refreshing) return;
+    refreshing = true;
+    wheelTravel = 0;
+    clearWheelTimer();
+    clearSettleTimer();
+    ptrState = "refreshing";
+    syncPtrUi();
+    pullSpring.setTarget(holdHeight, { duration: 0.28, bounce: 0.18 });
+    const started = performance.now();
+    let ok = true;
+    try {
+      await onRefresh();
+    } catch {
+      ok = false;
+    }
+    if (destroyed) return;
+    const elapsed = performance.now() - started;
+    if (elapsed < minRefreshMs) {
+      await new Promise((r) => setTimeout(r, minRefreshMs - elapsed));
+    }
+    if (destroyed) return;
+    ptrState = ok ? "done" : "error";
+    syncPtrUi();
+    const holdAfter = ok ? doneHoldMs : 780;
+    settleTimer = setTimeout(() => {
+      settleTimer = 0;
+      if (destroyed) return;
+      ptrState = "idle";
+      refreshing = false;
+      noGrowthCount = 0;
+      loadError = false;
+      syncPtrUi();
+      setPullTarget(0, true);
+      syncFootUi();
+      scheduleCheckLoadMore();
+    }, holdAfter);
+  };
+
+  // ---------------- Event Handlers ----------------
+  const onScroll = () => {
+    if (scrollEl.scrollTop > 2) lastNonTopMs = performance.now();
+    if (onLoadMore) scheduleCheckLoadMore();
+  };
+
+  const onWheel = (e) => {
+    if (!onRefresh || destroyed || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const rawDelta = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? scrollEl.clientHeight * 0.85 : 1);
+    if (!rawDelta) return;
+    if (hasInnerScrollConsumer(scrollEl, e.target, rawDelta)) return;
+
+    const now = performance.now();
+    const gap = now - lastWheelEventMs;
+    lastWheelEventMs = now;
+    if (gap > 160) wheelGestureBlocked = false;
+
+    if (scrollEl.scrollTop > 1.5) {
+      lastNonTopMs = now;
+      if (rawDelta < 0) wheelGestureBlocked = true;
+      return;
+    }
+
+    if (refreshing || ptrState === "done" || ptrState === "error") {
+      if (rawDelta < 0) e.preventDefault();
+      return;
+    }
+
+    // Reversing an active pull with downward wheel collapses cleanly before scrolling
+    if (rawDelta > 0) {
+      if (wheelTravel > 0 || pullOffset > 0.5) {
+        e.preventDefault();
+        clearWheelTimer();
+        wheelTravel = Math.max(0, wheelTravel - rawDelta * 1.15);
+        if (wheelTravel <= 0.5) {
+          wheelTravel = 0;
+          ptrState = "idle";
+          syncPtrUi();
+          setPullTarget(0, true);
+        } else {
+          const banded = overscroll.band(wheelTravel);
+          ptrState = banded >= threshold ? "armed" : "pulling";
+          syncPtrUi();
+          setPullTarget(banded, false);
+        }
+      } else {
+        wheelGestureBlocked = false;
+      }
+      return;
+    }
+
+    // Upward wheel at top (scrollTop <= 1.5): guard against fast scroll-to-top inertia
+    if (wheelGestureBlocked || (now - lastNonTopMs) < settleGuardMs) {
+      wheelGestureBlocked = true;
+      return;
+    }
+
+    e.preventDefault();
+    smoothHandle?.sync?.();
+    const discrete = isDiscreteWheelEvent(e);
+    const gain = Math.min(Math.abs(rawDelta), discrete ? 140 : 120) * (discrete ? 0.76 : 0.62);
+    wheelTravel = Math.min(maxTravel, wheelTravel + gain);
+    const banded = overscroll.band(wheelTravel);
+    ptrInputMode = "wheel";
+    ptrState = banded >= threshold ? "armed" : "pulling";
+    syncPtrUi();
+    setPullTarget(banded, false);
+
+    clearWheelTimer();
+    wheelTimer = setTimeout(() => {
+      wheelTimer = 0;
+      if (destroyed || refreshing) return;
+      if (ptrState === "armed" || pullOffset >= threshold * 0.95) {
+        commitRefresh();
+      } else {
+        wheelTravel = 0;
+        ptrState = "idle";
+        syncPtrUi();
+        setPullTarget(0, true);
+      }
+    }, ptrState === "armed" ? wheelCommitMs : wheelReleaseMs);
+  };
+
+  const DRAG_EXCLUDE = "button, a, input, textarea, select, [contenteditable], .hud-btn, .hud-sel-trigger, .hud-slider, .hud-knob, .hud-vnav-item, .hud-tab, .hud-seg-opt, canvas, [draggable='true'], pre, code";
+
+  const endDrag = (commit) => {
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointercancel", onPointerCancel);
+    scrollEl.classList.remove("is-ptr-dragging");
+    if (drag?.active) {
+      try { if (scrollEl.hasPointerCapture?.(drag.id)) scrollEl.releasePointerCapture(drag.id); } catch {}
+      suppressClickUntil = performance.now() + 260;
+      if (commit && pullOffset >= threshold) {
+        commitRefresh();
+      } else {
+        ptrState = "idle";
+        syncPtrUi();
+        setPullTarget(0, true);
+      }
+    }
+    drag = null;
+  };
+
+  const onPointerMove = (e) => {
+    if (!drag || e.pointerId !== drag.id || destroyed) return;
+    const dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
+    if (!drag.active) {
+      if (scrollEl.scrollTop > 1.5 || dy < -6 || Math.abs(dx) > Math.max(14, Math.abs(dy) * 1.1)) {
+        endDrag(false);
+        return;
+      }
+      if (dy >= 10 && dy > Math.abs(dx) * 1.3) {
+        drag.active = true;
+        ptrInputMode = "drag";
+        wheelTravel = 0;
+        clearWheelTimer();
+        scrollEl.classList.add("is-ptr-dragging");
+        try { window.getSelection?.()?.removeAllRanges?.(); } catch {}
+        try { scrollEl.setPointerCapture?.(drag.id); } catch {}
+      } else {
+        return;
+      }
+    }
+    if (e.cancelable) e.preventDefault();
+    const banded = overscroll.band(Math.max(0, dy - 10) * 1.15);
+    pullSpring.jump(banded);
+    ptrState = banded >= threshold ? "armed" : "pulling";
+    syncPtrUi();
+  };
+
+  const onPointerUp = (e) => { if (drag && e.pointerId === drag.id) endDrag(true); };
+  const onPointerCancel = (e) => { if (drag && e.pointerId === drag.id) endDrag(false); };
+
+  const onPointerDown = (e) => {
+    if (!onRefresh || destroyed || refreshing || ptrState === "done" || ptrState === "error") return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (scrollEl.scrollTop > 1.5) return;
+    if (e.pointerType === "mouse") {
+      const rect = scrollEl.getBoundingClientRect();
+      if (scrollEl.clientWidth > 0 && (e.clientX - rect.left) >= scrollEl.clientWidth) return;
+      if (e.target instanceof Element && e.target.closest(DRAG_EXCLUDE)) return;
+    } else if (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable], .hud-slider, .hud-knob, canvas")) {
+      return;
+    }
+    drag = { id: e.pointerId, type: e.pointerType, startX: e.clientX, startY: e.clientY, active: false };
+    window.addEventListener("pointermove", onPointerMove, { passive: false });
+    window.addEventListener("pointerup", onPointerUp, { passive: true });
+    window.addEventListener("pointercancel", onPointerCancel, { passive: true });
+  };
+
+  const onDragStart = (e) => {
+    if (drag && !(e.target instanceof Element && e.target.closest("[draggable='true']"))) e.preventDefault();
+  };
+
+  const onClickCapture = (e) => {
+    if (performance.now() < suppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
+  scrollEl.addEventListener("scroll", onScroll, { passive: true });
+  if (onRefresh) {
+    scrollEl.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    scrollEl.addEventListener("pointerdown", onPointerDown, { passive: true });
+    scrollEl.addEventListener("dragstart", onDragStart);
+    scrollEl.addEventListener("click", onClickCapture, { capture: true });
+  }
+  if (onLoadMore && footEl && typeof IntersectionObserver === "function") {
+    io = new IntersectionObserver((entries) => {
+      if (entries.some((en) => en.isIntersecting)) checkLoadMore();
+    }, { root: scrollEl, rootMargin: `0px 0px ${rootMarginPx}px 0px`, threshold: 0 });
+    io.observe(footEl);
+  }
+
+  syncFootUi();
+
+  const handle = {
+    sync() {
+      if (destroyed) return;
+      loadError = false;
+      noGrowthCount = 0;
+      syncFootUi();
+      scheduleCheckLoadMore();
+    },
+    setDoneText(nextText) {
+      doneText = String(nextText || "");
+      syncFootUi();
+    },
+    triggerRefresh() {
+      return commitRefresh();
+    },
+    getState: () => ({ ptrState, pullOffset, refreshing, loadingMore, loadError }),
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      clearWheelTimer();
+      clearSettleTimer();
+      if (checkRaf) { cancelAnimationFrame(checkRaf); checkRaf = 0; }
+      endDrag(false);
+      pullSpring.stop();
+      applyPullVisual(0);
+      scrollEl.removeEventListener("scroll", onScroll);
+      if (onRefresh) {
+        scrollEl.removeEventListener("wheel", onWheel, { capture: true });
+        scrollEl.removeEventListener("pointerdown", onPointerDown);
+        scrollEl.removeEventListener("dragstart", onDragStart);
+        scrollEl.removeEventListener("click", onClickCapture, { capture: true });
+      }
+      io?.disconnect();
+      ptrEl?.remove();
+      footEl?.remove();
+      if (ownsSmoothScroll) smoothHandle?.destroy?.();
+      scrollEl.classList.remove("hud-scroll-feed", "is-ptr-dragging");
+      delete scrollEl.__hudScrollFeed;
+    },
+  };
+  return (scrollEl.__hudScrollFeed = handle);
 }
 
 export function createVirtualList(opts = {}) {
@@ -711,6 +1396,185 @@ export function createVirtualList(opts = {}) {
     },
     getStats: () => ({ total: items.length, domNodes: pool.length, start: lastStart, end: lastEnd }),
     destroy() { unRO(); smoothHandle?.destroy(); },
+  };
+}
+
+/**
+ * Thumbnail-first responsive visual card grid for mixed media/video/bookmark/talk/document/asset feeds.
+ * Eliminates pure-text single-column vertical list slop on wide screens, provides graceful poster fallback
+ * when an item has no thumbnail, and optionally composes directly with attachScrollFeed (infinite scroll + top pull refresh).
+ */
+export function createVisualCardGrid(opts = {}) {
+  const {
+    minWidth = 210,
+    aspectRatio = "16 / 10",
+    fit = "cover",
+    emptyText = "暂无条目",
+    emptyIcon = "image",
+    className = "",
+    getItem = null,
+    renderOverlay = null,
+    onSelect = null,
+    onOpen = null,
+    hasMore = null,
+    onLoadMore = null,
+    onRefresh = null,
+    doneText = "",
+    feedLabels = null,
+    smoothScroll = true,
+  } = opts;
+
+  let rawItems = Array.isArray(opts.items) ? [...opts.items] : [];
+  let selectedId = opts.selectedId ?? null;
+  let emptyCaption = String(emptyText || "暂无条目");
+
+  const grid = el("div", "hud-vcard-grid");
+  const emptyWrap = h("div", { class: "hud-vcard-empty hud-hidden-el" },
+    h("div", { class: "hud-vcard-empty-icon" }, createIcon(emptyIcon, 22)),
+    el("div", "hud-vcard-empty-text", emptyCaption),
+  );
+  const root = h("div", {
+    class: "hud-vcard-scroll hud-scroll" + (className ? ` ${className}` : ""),
+  }, grid, emptyWrap);
+  root.style.setProperty("--hud-vcard-min-w", `${Math.max(132, Number(minWidth) || 210)}px`);
+  root.style.setProperty("--hud-vcard-ar", String(aspectRatio || "16 / 10"));
+
+  const normalize = (raw, idx) => {
+    const it = typeof getItem === "function" ? (getItem(raw, idx) || {}) : (raw || {});
+    return {
+      id: it.id != null ? String(it.id) : String(idx),
+      title: String(it.title ?? it.name ?? ""),
+      subtitle: String(it.subtitle ?? it.sub ?? it.author ?? ""),
+      meta: String(it.meta ?? ""),
+      thumb: it.thumb ?? it.thumbUrl ?? it.cover ?? "",
+      icon: it.icon || emptyIcon || "image",
+      badge: it.badge ? String(it.badge) : "",
+      badgeTone: it.badgeTone ? String(it.badgeTone) : "",
+      corner: it.corner ? String(it.corner) : "",
+      cornerTone: it.cornerTone ? String(it.cornerTone) : "",
+      tooltip: String(it.tooltip ?? it.title ?? ""),
+      alt: String(it.alt ?? it.title ?? ""),
+    };
+  };
+
+  const makeFallbackPoster = (it) => h("div", { class: "hud-vcard-placeholder" },
+    createIcon(it.icon, 22),
+    it.badge ? el("span", "hud-vcard-placeholder-tag", it.badge) : null,
+  );
+
+  const buildCard = (raw, idx) => {
+    const it = normalize(raw, idx);
+    const media = el("div", "hud-vcard-media" + (fit === "contain" ? " is-contain" : ""));
+    if (it.thumb) {
+      const img = h("img", { class: "hud-vcard-img", src: it.thumb, alt: it.alt, loading: "lazy", decoding: "async" });
+      img.addEventListener("load", () => img.classList.add("is-loaded"), { once: true });
+      if (img.complete && img.naturalWidth > 0) img.classList.add("is-loaded");
+      img.addEventListener("error", () => {
+        img.remove();
+        if (!media.querySelector(".hud-vcard-placeholder")) media.prepend(makeFallbackPoster(it));
+      }, { once: true });
+      media.append(img);
+    } else {
+      media.append(makeFallbackPoster(it));
+    }
+    if (it.badge && it.thumb) {
+      media.append(el("span", "hud-vcard-badge hud-pill" + (it.badgeTone ? ` tone-${it.badgeTone}` : ""), it.badge));
+    }
+    if (it.corner) {
+      media.append(el("span", "hud-vcard-corner hud-pill" + (it.cornerTone ? ` tone-${it.cornerTone}` : ""), it.corner));
+    }
+    if (typeof renderOverlay === "function") renderOverlay(media, it, raw, idx);
+
+    const body = h("div", { class: "hud-vcard-body" },
+      h("div", { class: "hud-vcard-title", title: it.tooltip, text: it.title || it.id }),
+      (it.subtitle || it.meta)
+        ? h("div", { class: "hud-vcard-sub" },
+          el("span", "hud-truncate", it.subtitle),
+          it.meta ? el("span", "hud-vcard-meta hud-num", it.meta) : null)
+        : null,
+    );
+    const card = h("article", {
+      class: "hud-vcard" + (selectedId != null && String(selectedId) === it.id ? " is-selected" : ""),
+      tabindex: "0",
+      dataset: { cardId: it.id, cardIndex: String(idx) },
+    }, media, body);
+    return card;
+  };
+
+  const syncSelection = () => {
+    const want = selectedId != null ? String(selectedId) : null;
+    for (const c of grid.children) c.classList.toggle("is-selected", want !== null && c.dataset.cardId === want);
+  };
+
+  const renderAll = () => {
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < rawItems.length; i++) frag.append(buildCard(rawItems[i], i));
+    grid.replaceChildren(frag);
+    emptyWrap.classList.toggle("hud-hidden-el", rawItems.length > 0);
+    feed?.sync();
+  };
+
+  const appendOnly = (more) => {
+    if (!Array.isArray(more) || !more.length) { feed?.sync(); return; }
+    const start = rawItems.length;
+    rawItems.push(...more);
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < more.length; i++) frag.append(buildCard(more[i], start + i));
+    grid.append(frag);
+    emptyWrap.classList.toggle("hud-hidden-el", rawItems.length > 0);
+    feed?.sync();
+  };
+
+  grid.addEventListener("click", (e) => {
+    if (e.target instanceof Element && e.target.closest("button, a, input")) return;
+    const card = e.target instanceof Element ? e.target.closest(".hud-vcard") : null;
+    if (!card) return;
+    const idx = Number(card.dataset.cardIndex);
+    selectedId = card.dataset.cardId;
+    syncSelection();
+    onSelect?.(rawItems[idx], idx, card);
+  });
+  grid.addEventListener("dblclick", (e) => {
+    if (e.target instanceof Element && e.target.closest("button, a, input")) return;
+    const card = e.target instanceof Element ? e.target.closest(".hud-vcard") : null;
+    if (!card) return;
+    const idx = Number(card.dataset.cardIndex);
+    onOpen?.(rawItems[idx], idx, card);
+  });
+  grid.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const card = e.target instanceof Element ? e.target.closest(".hud-vcard") : null;
+    if (!card) return;
+    e.preventDefault();
+    const idx = Number(card.dataset.cardIndex);
+    if (e.key === "Enter" && onOpen) onOpen(rawItems[idx], idx, card);
+    else { selectedId = card.dataset.cardId; syncSelection(); onSelect?.(rawItems[idx], idx, card); }
+  });
+
+  const feed = (onLoadMore || onRefresh)
+    ? attachScrollFeed(root, {
+      contentEl: grid,
+      hasMore: hasMore || (() => false),
+      onLoadMore,
+      onRefresh,
+      doneText,
+      labels: feedLabels || undefined,
+      smoothScroll,
+    })
+    : (smoothScroll ? { _smooth: attachSmoothScroll(root), sync() {}, setDoneText() {}, destroy() { this._smooth?.destroy?.(); } } : null);
+
+  renderAll();
+
+  return {
+    el: root, grid, feed,
+    setItems(next) { rawItems = Array.isArray(next) ? [...next] : []; renderAll(); },
+    appendItems(more) { appendOnly(more); },
+    getItems: () => rawItems,
+    setSelected(id) { selectedId = id != null ? String(id) : null; syncSelection(); },
+    getSelected: () => selectedId,
+    setCardWidth(px) { root.style.setProperty("--hud-vcard-min-w", `${Math.max(132, Number(px) || 210)}px`); },
+    setEmptyText(t) { emptyCaption = String(t || ""); const elT = emptyWrap.querySelector(".hud-vcard-empty-text"); if (elT) patchText(elT, emptyCaption); },
+    destroy() { feed?.destroy?.(); grid.replaceChildren(); },
   };
 }
 
@@ -841,7 +1705,7 @@ export function applyAccentColor(hex, accent2Hex = null, { emit = true } = {}) {
   return pal;
 }
 
-export function computePressScale(width, press = 1, { maxSinkPx = 3, maxRatio = 0.012 } = {}) {
+export function computePressScale(width, press = 1, { maxSinkPx = 3, maxRatio = 0.032 } = {}) {
   return press <= 0.001 ? 1 : 1 - Math.min(maxRatio, maxSinkPx / Math.max(Number(width) || 1, 1)) * clamp(press, 0, 1);
 }
 export function attachPressSink(targetEl) { targetEl?.classList?.add("hud-pressable"); return targetEl; }
@@ -866,6 +1730,125 @@ if (typeof window !== "undefined") {
   }, { capture: true, passive: true });
   for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, _clearActivePress, { capture: true, passive: true });
   window.addEventListener("blur", _clearActivePress, { passive: true });
+}
+
+export const HUD_FONT_PRESETS = Object.freeze({
+  default: Object.freeze({
+    id: "default",
+    label: "光学西文 + Sarasa 优先",
+    sans: "'Inter', 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Sarasa UI SC', 'Sarasa Gothic SC', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif",
+    mono: "'JetBrains Mono', 'Sarasa Mono SC', 'Sarasa Term SC', 'Cascadia Mono', 'Maple Mono NF CN', ui-monospace, SFMono-Regular, Consolas, monospace",
+  }),
+  sarasa: Object.freeze({
+    id: "sarasa",
+    label: "Sarasa 更纱黑体全栈",
+    sans: "'Sarasa UI SC', 'Sarasa Gothic SC', 'Segoe UI Variable Text', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei UI', system-ui, sans-serif",
+    mono: "'Sarasa Mono SC', 'Sarasa Term SC', 'JetBrains Mono', 'Cascadia Mono', 'Maple Mono NF CN', ui-monospace, SFMono-Regular, Consolas, monospace",
+  }),
+  modern: Object.freeze({
+    id: "modern",
+    label: "现代全字重混排 (Noto / PingFang)",
+    sans: "'Inter', 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Sarasa UI SC', system-ui, sans-serif",
+    mono: "'JetBrains Mono', 'Cascadia Mono', 'Maple Mono NF CN', 'Sarasa Mono SC', 'Sarasa Term SC', ui-monospace, SFMono-Regular, Consolas, monospace",
+  }),
+  rounded: Object.freeze({
+    id: "rounded",
+    label: "柔和圆体 (思源柔黑)",
+    sans: "'Inter', 'Segoe UI Variable Text', -apple-system, BlinkMacSystemFont, 'Resource Han Rounded CN', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei UI', system-ui, sans-serif",
+    mono: "'Maple Mono NF CN', 'JetBrains Mono', 'Sarasa Mono SC', 'Cascadia Mono', ui-monospace, SFMono-Regular, Consolas, monospace",
+  }),
+});
+
+/** Detects OS platform, logical/physical screen resolution, fractional DPR & display tier (compact/standard/qhd/uhd). */
+export function detectDisplayProfile(win = typeof window !== "undefined" ? window : null) {
+  const nav = win?.navigator || (typeof navigator !== "undefined" ? navigator : null);
+  const rawPlat = String(nav?.userAgentData?.platform || nav?.platform || nav?.userAgent || "").toLowerCase();
+  const os = /win/.test(rawPlat) ? "windows" : /mac|iphone|ipad|ios/.test(rawPlat) ? "macos" : "linux";
+  const dpr = Math.max(0.5, Number(win?.devicePixelRatio) || 1);
+  const screenWidth = Math.max(0, Math.round(Number(win?.screen?.width ?? win?.innerWidth ?? 0)));
+  const screenHeight = Math.max(0, Math.round(Number(win?.screen?.height ?? win?.innerHeight ?? 0)));
+  const physicalWidth = Math.round(screenWidth * dpr);
+  const physicalHeight = Math.round(screenHeight * dpr);
+  const fractionalDpr = Math.abs(dpr - Math.round(dpr)) > 0.01;
+  let tier = "standard";
+  if (screenWidth >= 2300 || (physicalWidth >= 3400 && screenWidth >= 1920 && dpr <= 1.55)) tier = "uhd";
+  else if (physicalWidth >= 2400 && physicalHeight >= 1300) tier = "qhd";
+  else if (screenWidth > 0 && screenWidth <= 1366 && screenHeight > 0 && screenHeight <= 800) tier = "compact";
+  return { os, dpr, screenWidth, screenHeight, physicalWidth, physicalHeight, fractionalDpr, tier };
+}
+
+let _dprWatchCleanup = null;
+let _manualDisplayTier = false;
+function watchDisplayDprChanges() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function" || _dprWatchCleanup) return;
+  let mq = null;
+  const rebind = () => {
+    if (mq) { try { mq.removeEventListener("change", onChange); } catch {} }
+    const dpr = window.devicePixelRatio || 1;
+    mq = window.matchMedia(`(resolution: ${dpr}dppx)`);
+    mq.addEventListener?.("change", onChange);
+  };
+  const onChange = () => {
+    rebind();
+    if (!_manualDisplayTier) applyTypography({ autoDetect: true });
+  };
+  rebind();
+  _dprWatchCleanup = () => { if (mq) { try { mq.removeEventListener("change", onChange); } catch {} } _dprWatchCleanup = null; };
+}
+
+/**
+ * Applies selectable font stack preset / custom stacks, optical font scale & automatic OS/resolution display tier.
+ * Accepts a preset name ("default" | "sarasa" | "modern" | "rounded") or { preset, sans, mono, scale, display, autoDetect }.
+ */
+export function applyTypography(presetOrOpts = {}) {
+  const opts = typeof presetOrOpts === "string" ? { preset: presetOrOpts } : (presetOrOpts || {});
+  const profile = detectDisplayProfile();
+  if (typeof document === "undefined") return profile;
+  const root = document.documentElement;
+  root.dataset.hudOs = profile.os;
+
+  if (opts.display !== undefined) {
+    _manualDisplayTier = Boolean(opts.display && opts.display !== "auto");
+    if (!opts.display || opts.display === "auto" || opts.display === "standard") {
+      if (opts.display === "auto") {
+        if (profile.tier === "standard") delete root.dataset.hudDisplay;
+        else root.dataset.hudDisplay = profile.tier;
+      } else {
+        delete root.dataset.hudDisplay;
+      }
+    } else {
+      root.dataset.hudDisplay = String(opts.display);
+    }
+  } else if (opts.autoDetect !== false && !_manualDisplayTier) {
+    if (profile.tier === "standard") delete root.dataset.hudDisplay;
+    else root.dataset.hudDisplay = profile.tier;
+    watchDisplayDprChanges();
+  }
+
+  if (opts.preset !== undefined) {
+    const p = String(opts.preset || "default");
+    if (p === "default" || !(p in HUD_FONT_PRESETS)) delete root.dataset.hudFont;
+    else root.dataset.hudFont = p;
+    if (!opts.sans) root.style.removeProperty("--hud-font");
+    if (!opts.mono) root.style.removeProperty("--hud-mono");
+  }
+  if (typeof opts.sans === "string" && opts.sans.trim()) root.style.setProperty("--hud-font", opts.sans.trim());
+  if (typeof opts.mono === "string" && opts.mono.trim()) root.style.setProperty("--hud-mono", opts.mono.trim());
+  if (opts.scale !== undefined) {
+    const sc = Number(opts.scale);
+    if (!Number.isFinite(sc) || sc <= 0 || Math.abs(sc - 1) < 0.001) root.style.removeProperty("--hud-font-scale");
+    else root.style.setProperty("--hud-font-scale", String(clamp(sc, 0.85, 1.35)));
+  }
+
+  window?.dispatchEvent?.(new CustomEvent("hud-typography-change", {
+    detail: {
+      preset: root.dataset.hudFont || "default",
+      display: root.dataset.hudDisplay || "standard",
+      os: profile.os,
+      profile,
+    },
+  }));
+  return profile;
 }
 
 export function applyDensity(mode = "default") {
@@ -1019,11 +2002,11 @@ const activeInteractions = new Map();
 let interactionSeq = 0;
 
 export function beginInteraction(mode = "drag") {
-  const handle = ++interactionSeq;
-  activeInteractions.set(handle, mode);
+  const token = ++interactionSeq;
+  activeInteractions.set(token, mode);
   clearBrowserSelection();
   document.documentElement.dataset.hudInteracting = mode;
-  return handle;
+  return token;
 }
 
 export function endInteraction(token) {
@@ -1239,7 +2222,7 @@ export function createCommandHistory(opts = {}) {
 const ctxRegistry = new WeakMap();
 let activeMenuEl = null, activeSubMenuEl = null, menuGlobalBound = false;
 
-export function dismissAnimated(node, durationMs = 135) {
+export function dismissAnimated(node, durationMs = HUD_MOTION.exit) {
   if (!node || !node.isConnected) return;
   if (prefersReducedMotion()) { node.remove(); return; }
   node.classList.add("is-closing");
@@ -1450,7 +2433,7 @@ export function attachContextMenu(target, resolver, { mergeParent = false } = {}
   return () => ctxRegistry.delete(target);
 }
 
-let activeTipNode = null, activeTipTarget = null, activeTipGroup = null, tipShowTimer = 0, tipGlobalBound = false, tipAutoTarget = null;
+let activeTipNode = null, activeTipTarget = null, activeTipGroup = null, tipShowTimer = 0, tipGlobalBound = false, tipAutoTarget = null, tipSuppressedHost = null;
 const tipGroupClosedAt = new Map();
 const tipDefaults = { variant: "auto", delay: 420, placement: "top", className: "", autoTitle: true };
 const TIP_SCOPE_SEL = ".hud-workbench, .hud-layer, .hud-box, .hud-popover, .hud-modal, .hud-drawer-sheet, .hud-menu, .hud-select-morph, .hud-tooltip-scope";
@@ -1551,8 +2534,13 @@ function resolveAutoTipTarget(rawTarget) {
 function ensureTooltipGlobalListeners() {
   if (tipGlobalBound || typeof window === "undefined" || typeof document === "undefined") return;
   tipGlobalBound = true;
-  for (const ev of ["pointerdown", "scroll"]) window.addEventListener(ev, () => { tipAutoTarget = null; removeActiveTooltip(true); }, true);
-  window.addEventListener("blur", () => { tipAutoTarget = null; removeActiveTooltip(true); });
+  window.addEventListener("pointerdown", (e) => {
+    tipSuppressedHost = resolveAutoTipTarget(e.target);
+    tipAutoTarget = null;
+    removeActiveTooltip(true);
+  }, true);
+  window.addEventListener("scroll", () => { tipAutoTarget = null; tipSuppressedHost = null; removeActiveTooltip(true); }, true);
+  window.addEventListener("blur", () => { tipAutoTarget = null; tipSuppressedHost = null; removeActiveTooltip(true); });
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") { tipAutoTarget = null; removeActiveTooltip(false); } });
 
   const openAuto = (host, force) => {
@@ -1579,11 +2567,16 @@ function ensureTooltipGlobalListeners() {
   document.addEventListener("pointerover", (e) => {
     const host = resolveAutoTipTarget(e.target);
     if (!host) return;
+    if (host === tipSuppressedHost) return;
+    if (tipSuppressedHost && host !== tipSuppressedHost) tipSuppressedHost = null;
     if (host === tipAutoTarget) return;
     openAuto(host, false);
   }, true);
 
   document.addEventListener("pointerout", (e) => {
+    if (tipSuppressedHost && !(e.relatedTarget instanceof Node && tipSuppressedHost.contains(e.relatedTarget))) {
+      tipSuppressedHost = null;
+    }
     if (!tipAutoTarget) return;
     if (e.relatedTarget instanceof Node && tipAutoTarget.contains(e.relatedTarget)) return;
     const leaving = tipAutoTarget;
@@ -1973,56 +2966,40 @@ export function createBreadcrumb(items = [], opts = {}) {
 
 export function createSegmentedControl(opts = {}) {
   const { items = [], value = null, stretch = false, onChange = null } = opts;
-  const thumb = h("span", { class: "hud-seg-thumb", "aria-hidden": "true" });
-  const wrap = h("div", { class: "hud-segmented has-thumb" + (stretch ? " stretch" : ""), role: "group" }, thumb);
-  let current = value ?? (items[0]?.id ?? null), hasPos = false;
+  const keyOf = (it) => (it?.id ?? it?.value ?? "");
+  const wrap = h("div", { class: "hud-segmented" + (stretch ? " stretch" : ""), role: "group" });
+  const indicator = attachSelectionIndicator(wrap, { variant: "pill" });
+  let current = value ?? (items.length ? keyOf(items[0]) : null);
   const buttons = [];
 
-  let thumbRaf = 0;
-  const syncThumb = (instant = false) => {
-    const act = buttons.find((b) => b.dataset.segId === String(current));
-    if (!act || act.offsetWidth <= 0) return;
-    if (instant || !hasPos) thumb.style.transition = "none";
-    Object.assign(thumb.style, {
-      width: `${Math.round(act.offsetWidth)}px`, height: `${Math.round(act.offsetHeight)}px`,
-      transform: `translate3d(${Math.round(act.offsetLeft)}px, 0, 0)`, opacity: "1",
-    });
-    if (instant || !hasPos) {
-      hasPos = true;
-      if (thumbRaf) cancelAnimationFrame(thumbRaf);
-      if (typeof requestAnimationFrame === "function") {
-        thumbRaf = requestAnimationFrame(() => { thumbRaf = 0; thumb.style.transition = ""; });
-      } else {
-        thumb.style.transition = "";
-      }
-    }
-  };
   const sync = (instant = false) => {
+    let actBtn = null;
     for (const b of buttons) {
       const act = b.dataset.segId === String(current);
       b.classList.toggle("active", act); b.setAttribute("aria-pressed", String(act));
+      if (act) actBtn = b;
     }
-    syncThumb(instant);
+    indicator.update(actBtn, instant);
   };
   for (const it of items) {
+    const itemId = keyOf(it);
     const b = h("button", {
       type: "button", class: it.icon && !it.label ? "icon-only" : "", disabled: Boolean(it.disabled),
       title: it.disabled && it.disabledReason ? it.disabledReason : it.title,
-      dataset: { segId: String(it.id), ...(it.disabled && it.disabledReason ? { disabledReason: it.disabledReason } : {}) },
-      onClick: () => { if (b.disabled || String(it.id) === String(current)) return; current = it.id; sync(false); onChange?.(current, it); },
+      dataset: { segId: String(itemId), ...(it.disabled && it.disabledReason ? { disabledReason: it.disabledReason } : {}) },
+      onClick: () => { if (b.disabled || String(itemId) === String(current)) return; current = itemId; sync(false); onChange?.(current, it); },
     }, it.icon ? createIcon(it.icon, it.iconSize || 13) : null, it.label ? el("span", "", it.label) : null);
     buttons.push(b); wrap.append(b);
   }
   sync(true);
-  observeResize(wrap, () => syncThumb(true));
-  if (typeof requestAnimationFrame !== "undefined") requestAnimationFrame(() => syncThumb(true));
+  if (typeof requestAnimationFrame !== "undefined") requestAnimationFrame(() => sync(true));
 
   return {
     el: wrap,
     getValue: () => current,
     setValue(v, { silent = false } = {}) {
       current = v; sync(false);
-      if (!silent) onChange?.(current, items.find((x) => String(x.id) === String(v)));
+      if (!silent) onChange?.(current, items.find((x) => String(keyOf(x)) === String(v)));
     },
     setDisabled(id, disabled, reason = "") {
       const b = buttons.find((x) => x.dataset.segId === String(id));
@@ -2035,21 +3012,32 @@ export function createSegmentedControl(opts = {}) {
 
 export function createTabs(opts = {}) {
   const { items = [], activeId = null, onChange = null } = opts;
+  const keyOf = (it) => (it?.id ?? it?.value ?? "");
   const bar = h("div", { class: "hud-tabs", role: "tablist" });
-  let current = activeId ?? (items[0]?.id ?? null);
-  const buttons = items.map((it) => h("button", {
-    type: "button", role: "tab", class: "hud-tab", text: it.label, title: it.title, dataset: { tabId: String(it.id) },
-    onClick: () => { if (String(it.id) === String(current)) return; current = it.id; sync(); onChange?.(current, it); },
-  }));
-  bar.append(...buttons);
-  const sync = () => buttons.forEach((b) => {
-    const act = b.dataset.tabId === String(current);
-    b.classList.toggle("active", act); b.setAttribute("aria-selected", String(act));
+  const indicator = attachSelectionIndicator(bar, { variant: "underline" });
+  let current = activeId ?? (items.length ? keyOf(items[0]) : null);
+  const buttons = items.map((it) => {
+    const itemId = keyOf(it);
+    return h("button", {
+      type: "button", role: "tab", class: "hud-tab", text: it.label, title: it.title, dataset: { tabId: String(itemId) },
+      onClick: () => { if (String(itemId) === String(current)) return; current = itemId; sync(false); onChange?.(current, it); },
+    });
   });
-  sync();
+  bar.append(...buttons);
+  const sync = (instant = false) => {
+    let actBtn = null;
+    buttons.forEach((b) => {
+      const act = b.dataset.tabId === String(current);
+      b.classList.toggle("active", act); b.setAttribute("aria-selected", String(act));
+      if (act) actBtn = b;
+    });
+    indicator.update(actBtn, instant);
+  };
+  sync(true);
+  if (typeof requestAnimationFrame !== "undefined") requestAnimationFrame(() => sync(true));
   return {
     el: bar, getActive: () => current,
-    setActive(id, { silent = false } = {}) { current = id; sync(); if (!silent) onChange?.(current); },
+    setActive(id, { silent = false } = {}) { current = id; sync(false); if (!silent) onChange?.(current); },
   };
 }
 
@@ -2116,20 +3104,50 @@ export function createAdaptiveBox(opts = {}) {
   };
 }
 
+/**
+ * Semantic layout presets for createWorkbenchShell({ layout }).
+ * Pick the minimal topology that fits the user's real core loop instead of defaulting to a 4-pane IDE.
+ */
+export const HUD_LAYOUT_PRESETS = Object.freeze({
+  focused: Object.freeze({ showTop: true, showLeft: false, showRight: false, showBottom: false, showStatus: false, leftCollapsed: true, rightCollapsed: true, bottomCollapsed: true }),
+  explorer: Object.freeze({ showTop: true, showLeft: false, showRight: true, showBottom: false, showStatus: false, leftCollapsed: true, rightCollapsed: true, bottomCollapsed: true }),
+  "master-detail": Object.freeze({ showTop: true, showLeft: true, showRight: false, showBottom: false, showStatus: false, leftCollapsed: false, rightCollapsed: true, bottomCollapsed: true }),
+  hub: Object.freeze({ showTop: false, showLeft: false, showRight: false, showBottom: false, showStatus: false, leftCollapsed: true, rightCollapsed: true, bottomCollapsed: true, hasRail: true }),
+  studio: Object.freeze({ showTop: true, showLeft: true, showRight: true, showBottom: true, showStatus: true, leftCollapsed: false, rightCollapsed: false, bottomCollapsed: false }),
+});
+
 export function createWorkbenchShell(opts = {}) {
   ensureTooltipGlobalListeners();
+  const layoutKey = opts.layout && opts.layout in HUD_LAYOUT_PRESETS ? opts.layout : "";
+  const preset = layoutKey ? HUD_LAYOUT_PRESETS[layoutKey] : null;
   const {
-    parent = document.body, theme = null,
+    parent = document.body, theme = null, typography = null,
     leftTitle = "资源与轨道", rightTitle = "属性检查器", bottomTitle = "分析与输出",
-    showLeft = true, showRight = true, showBottom = true,
-    leftCollapsed = false, rightCollapsed = false, bottomCollapsed = false,
+    showTop = preset ? preset.showTop : true,
+    showStatus = preset ? preset.showStatus : true,
+    showLeft = preset ? preset.showLeft : true,
+    showRight = preset ? preset.showRight : true,
+    showBottom = preset ? preset.showBottom : true,
+    leftCollapsed = preset ? preset.leftCollapsed : false,
+    rightCollapsed = preset ? preset.rightCollapsed : false,
+    bottomCollapsed = preset ? preset.bottomCollapsed : false,
     leftWidth = 248, rightWidth = 288, bottomHeight = 210,
+    rail = null,
   } = opts;
+  const hasRail = Boolean(rail || preset?.hasRail);
   if (theme) applyTheme(theme);
+  if (typography) applyTypography(typography);
+  else if (typeof document !== "undefined" && !document.documentElement.dataset.hudOs) applyTypography({ autoDetect: true });
 
-  const root = h("div", { class: "hud-workbench hud-root", style: { "--wb-left-w": `${leftWidth}px`, "--wb-right-w": `${rightWidth}px`, "--wb-bottom-h": `${bottomHeight}px` } });
+  const root = h("div", {
+    class: "hud-workbench hud-root" + (hasRail ? " has-rail" : ""),
+    dataset: layoutKey ? { hudLayout: layoutKey } : {},
+    style: { "--wb-left-w": `${leftWidth}px`, "--wb-right-w": `${rightWidth}px`, "--wb-bottom-h": `${bottomHeight}px` },
+  });
+  const railSlot = hasRail ? el("div", "hud-wb-rail") : null;
+  if (railSlot && rail instanceof Node) railSlot.append(rail);
   const topLeft = el("div", "hud-wb-top-left"), topCenter = el("div", "hud-wb-top-center"), topRight = el("div", "hud-wb-top-right");
-  const top = h("header", { class: "hud-wb-top" }, topLeft, topCenter, topRight);
+  const top = h("header", { class: "hud-wb-top" + (showTop ? "" : " is-hidden-slot") }, topLeft, topCenter, topRight);
   const scrim = el("div", "hud-wb-scrim");
 
   let stateLeft = !showLeft || leftCollapsed, stateRight = !showRight || rightCollapsed, stateBottom = !showBottom || bottomCollapsed, density = "wide";
@@ -2160,7 +3178,7 @@ export function createWorkbenchShell(opts = {}) {
   const statusHintEl = el("span", "hud-truncate", "就绪");
   const statusLeft = h("div", { class: "hud-wb-status-group" }, statusHintEl);
   const statusRight = el("div", "hud-wb-status-group");
-  const status = h("footer", { class: "hud-wb-status" }, statusLeft, statusRight);
+  const status = h("footer", { class: "hud-wb-status" + (showStatus ? "" : " is-hidden-slot") }, statusLeft, statusRight);
 
   const bindResize = (handle, mode, readStart, onMoveSize, resetSizes) => {
     let s0 = null;
@@ -2241,7 +3259,7 @@ export function createWorkbenchShell(opts = {}) {
   if (showRight) topRight.append(rightToggleBtn);
 
   const errorEl = el("div", "hud-error hud-selectable");
-  root.append(top, leftObj.pane, main, rightObj.pane, bottomObj.pane, scrim, status, errorEl);
+  root.append(...(railSlot ? [railSlot] : []), top, leftObj.pane, main, rightObj.pane, bottomObj.pane, scrim, status, errorEl);
   parent.append(root);
 
   const updateDensity = () => {
@@ -2260,11 +3278,11 @@ export function createWorkbenchShell(opts = {}) {
   updateDensity(); syncTopHeight(); syncPanes();
 
   const api = {
-    el: root, top, topLeft, topCenter, topRight,
+    el: root, rail: railSlot, top, topLeft, topCenter, topRight,
     left: leftObj.body, leftPane: leftObj.pane, leftActions: leftObj.headActions,
     right: rightObj.body, rightPane: rightObj.pane, rightActions: rightObj.headActions,
     bottom: bottomObj.body, bottomPane: bottomObj.pane, bottomActions: bottomObj.headActions,
-    main, status, statusLeft, statusRight, errorEl,
+    main, status, statusLeft, statusRight, errorEl, layout: layoutKey || "custom",
     setPaneOpen(which, open) {
       const want = Boolean(open);
       if (which === "left") { stateLeft = !want; if (want && density === "narrow") stateRight = true; }
@@ -2518,14 +3536,20 @@ export function createHudShell(opts = {}) {
   ensureTooltipGlobalListeners();
   const {
     parent = document.body, drawerLabel = "管线参数", leftLabel = "面板",
-    defaultDrawerOpen = false, theme = null, hideHotkey = "KeyH", onHiddenChange = null,
+    defaultDrawerOpen = false, theme = null, typography = null, hideHotkey = "KeyH", onHiddenChange = null,
   } = opts;
   if (theme) applyTheme(theme);
+  if (typography) applyTypography(typography);
+  else if (typeof document !== "undefined" && !document.documentElement.dataset.hudOs) applyTypography({ autoDetect: true });
 
   const topLeft = el("div", "hud-top-left-stack hud-layer hud-scroll narrow-collapsed");
   const topBarZone = el("div", "hud-top-bar-zone hud-layer");
   const bottomBarZone = el("div", "hud-bottom-bar-zone hud-layer");
   const drawer = el("aside", "hud-drawer hud-glass hud-layer hud-scroll");
+  const narrowScrim = h("div", { class: "hud-narrow-scrim hud-layer", onClick: () => {
+    if (!isNarrow()) return;
+    leftNarrowOpen = false; drawerOpen = false; syncPanels();
+  } });
   const errorEl = h("div", { class: "hud-error hud-selectable", id: opts.errorId || "err" });
   const fatalTitleEl = el("h2", "", "初始化受限");
   const fatalMsgEl = el("p", "hud-wrap", "");
@@ -2533,44 +3557,116 @@ export function createHudShell(opts = {}) {
     h("div", { class: "hud-fatal-card hud-glass hud-selectable" }, fatalTitleEl, fatalMsgEl));
   let drawerOpen = Boolean(defaultDrawerOpen), leftNarrowOpen = false, hudHidden = false;
   const isNarrow = () => window.innerWidth < 760;
+  let wasNarrow = isNarrow();
 
   // Prevent scrollable floating panels from leaking wheel zoom to a parent 3D viewport
   topLeft.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
   drawer.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
 
   const leftToggle = h("button", { type: "button", class: "hud-left-toggle hud-glass hud-layer", title: "展开 / 收起左侧信息面板",
+    dataset: { hudTipPlacement: "right" },
     onClick: () => { leftNarrowOpen = !leftNarrowOpen; if (leftNarrowOpen && isNarrow()) drawerOpen = false; syncPanels(); } });
   const drawerToggle = h("button", { type: "button", class: "hud-drawer-toggle hud-glass hud-layer", title: "展开 / 收起技术参数面板（按 H 隐藏全部 UI）",
+    dataset: { hudTipPlacement: "left" },
     onClick: () => { drawerOpen = !drawerOpen; if (drawerOpen && isNarrow()) leftNarrowOpen = false; syncPanels(); } });
 
+  const measureBarNaturalW = (node) => {
+    if (!node || node.classList.contains("hud-hidden-el") || node.offsetHeight <= 0) return 0;
+    const track = node.querySelector(":scope > .hud-bar-track");
+    const pinned = node.querySelector(":scope > .hud-bar-pinned");
+    if (track) {
+      return Math.max(node.offsetWidth, track.scrollWidth + (pinned ? pinned.offsetWidth + 5 : 0) + 18);
+    }
+    return node.offsetWidth;
+  };
+
   const syncBottomClearance = () => {
-    if (isNarrow()) { bottomBarZone.classList.remove("is-left-cleared"); return; }
+    if (isNarrow()) {
+      bottomBarZone.classList.remove("is-left-cleared", "is-right-cleared");
+      return;
+    }
     const bbRect = bottomBarZone.getBoundingClientRect();
     const tlRect = topLeft.getBoundingClientRect();
-    if (bbRect.height <= 0 || tlRect.width <= 0) { bottomBarZone.classList.remove("is-left-cleared"); return; }
+    const vw = window.innerWidth;
+    if (bbRect.height <= 0) {
+      bottomBarZone.classList.remove("is-left-cleared", "is-right-cleared");
+      return;
+    }
     let maxBarW = 0;
     for (const c of bottomBarZone.children) {
-      if (c.offsetWidth > maxBarW) maxBarW = c.offsetWidth;
+      const w = measureBarNaturalW(c);
+      if (w > maxBarW) maxBarW = w;
     }
-    const vertOverlap = tlRect.bottom > bbRect.top - 12;
-    const centeredLeft = (window.innerWidth - maxBarW) * 0.5;
-    bottomBarZone.classList.toggle("is-left-cleared", vertOverlap && maxBarW > 0 && centeredLeft < tlRect.right + 12);
+    if (maxBarW <= 0) {
+      bottomBarZone.classList.remove("is-left-cleared", "is-right-cleared");
+      return;
+    }
+    // Use actual visible children bottom so container padding doesn't false-trigger clearance
+    let leftBottom = 0;
+    for (const c of topLeft.children) {
+      if (c.offsetHeight > 0) leftBottom = Math.max(leftBottom, c.getBoundingClientRect().bottom);
+    }
+    leftBottom = Math.min(leftBottom, tlRect.bottom);
+    const leftVert = tlRect.width > 0 && leftBottom > bbRect.top - 12;
+    const leftEdge = tlRect.right + 10;
+
+    const drawerW = drawerOpen ? (drawer.offsetWidth || 296) : 0;
+    const drawerBottom = drawerOpen ? 58 + drawer.offsetHeight : 0;
+    const rightVert = drawerOpen && drawerW > 0 && drawerBottom > bbRect.top - 12;
+    const rightEdge = vw - (drawerW + 14) - 10;
+
+    let needLeft = leftVert && (vw - maxBarW) * 0.5 < leftEdge;
+    let needRight = false;
+    if (rightVert) {
+      const zoneL = needLeft ? leftEdge : 14;
+      const zoneW = Math.max(0, vw - 14 - zoneL);
+      const barRight = zoneL + Math.max(0, (zoneW - maxBarW) * 0.5) + Math.min(maxBarW, zoneW);
+      if (barRight > rightEdge) needRight = true;
+    }
+    if (needRight && !needLeft && leftVert) {
+      const zoneR = rightEdge;
+      const zoneW = Math.max(0, zoneR - 14);
+      const barLeft = 14 + Math.max(0, (zoneW - maxBarW) * 0.5);
+      if (barLeft < leftEdge) needLeft = true;
+    }
+    bottomBarZone.classList.toggle("is-left-cleared", needLeft);
+    bottomBarZone.classList.toggle("is-right-cleared", needRight);
   };
 
   const syncPanels = () => {
+    const narrow = isNarrow();
     drawer.classList.toggle("collapsed", !drawerOpen);
+    drawer.inert = !drawerOpen;
     drawerToggle.classList.toggle("active", drawerOpen);
     setButtonIcon(drawerToggle, drawerOpen ? "chevronUp" : "sliders", drawerLabel, 13);
     topLeft.classList.toggle("narrow-collapsed", !leftNarrowOpen);
+    topLeft.inert = narrow && !leftNarrowOpen;
     leftToggle.classList.toggle("active", leftNarrowOpen);
     setButtonIcon(leftToggle, leftNarrowOpen ? "chevronUp" : "panelLeft", leftLabel, 13);
+    const narrowSheetOpen = narrow && (leftNarrowOpen || drawerOpen);
+    topBarZone.classList.toggle("is-narrow-obscured", narrowSheetOpen);
+    bottomBarZone.classList.toggle("is-narrow-obscured", narrowSheetOpen);
+    narrowScrim.classList.toggle("visible", narrowSheetOpen);
+    syncBottomClearance();
     requestAnimationFrame(syncBottomClearance);
   };
+  const onResize = () => {
+    const narrow = isNarrow();
+    if (narrow !== wasNarrow) {
+      wasNarrow = narrow;
+      leftNarrowOpen = false;
+      syncPanels();
+    } else {
+      syncBottomClearance();
+    }
+  };
   syncPanels();
-  parent.append(leftToggle, topLeft, topBarZone, bottomBarZone, drawerToggle, drawer, errorEl, fatalOverlay);
+  parent.append(narrowScrim, leftToggle, topLeft, topBarZone, bottomBarZone, drawerToggle, drawer, errorEl, fatalOverlay);
+  observeResize(document.documentElement, onResize);
   observeResize(topLeft, syncBottomClearance);
+  observeResize(drawer, syncBottomClearance);
   observeResize(bottomBarZone, syncBottomClearance);
-  window.addEventListener("resize", syncBottomClearance);
+  window.addEventListener("resize", onResize);
   requestAnimationFrame(syncBottomClearance);
 
   const setHidden = (hidden) => {
@@ -2702,17 +3798,25 @@ export function createPerfMonitor(opts = {}) {
   const dot = el("span", "hud-perf-dot"), fpsEl = el("span", "hud-perf-fps", "-- FPS");
   const low1El = el("span", "hud-perf-dim hud-num hud-hidden-el", "");
   const msEl = el("span", "hud-perf-dim hud-num", "-- ms");
-  const cpuEl = el("span", "hud-perf-dim hud-perf-extra hud-num hud-hidden-el", "");
-  const resEl = el("span", "hud-perf-dim hud-perf-extra hud-num", "--×--");
-  const detailEl = el("span", "hud-perf-dim", opts.initialDetail || "initializing…");
+  const cpuEl = el("span", "hud-perf-dim hud-num", "");
+  const resEl = el("span", "hud-perf-dim hud-perf-extra hud-num hud-perf-right", "--×--");
+  const detailEl = el("span", "hud-perf-dim hud-perf-detail", opts.initialDetail || "initializing…");
   const tagEl = el("span", "hud-badge xs hud-hidden-el", "");
+  const headRow = h("div", { class: "hud-perf-row" }, dot, fpsEl, low1El, msEl, resEl);
+  const metricsRow = h("div", { class: "hud-perf-row hud-perf-extra hud-hidden-el" }, cpuEl);
+  const detailRow = h("div", { class: "hud-perf-row hud-perf-extra" }, detailEl, tagEl);
+  let splitMetrics = false;
+  const ensureSplitMetrics = () => {
+    if (splitMetrics) return;
+    splitMetrics = true;
+    msEl.classList.add("hud-perf-right");
+    metricsRow.classList.remove("hud-hidden-el");
+    metricsRow.append(resEl);
+  };
   const card = h("div", {
     class: "hud-perf hud-glass" + (opts.compact ? " compact" : ""), id: opts.id || undefined,
     title: "点击切换精简 / 完整性能监控", onClick: () => card.classList.toggle("compact"),
-  },
-    h("div", { class: "hud-perf-row" }, dot, fpsEl, low1El, msEl, cpuEl, resEl),
-    h("div", { class: "hud-perf-row hud-perf-extra" }, detailEl, tagEl),
-  );
+  }, headRow, metricsRow, detailRow);
   return {
     el: card,
     setCompact(c) { card.classList.toggle("compact", Boolean(c)); },
@@ -2721,7 +3825,7 @@ export function createPerfMonitor(opts = {}) {
         patchText(fpsEl, "休眠 · 0%");
         if (!low1El.classList.contains("hud-hidden-el")) patchText(low1El, "1%低 --");
         patchText(msEl, "0.0 ms");
-        if (!cpuEl.classList.contains("hud-hidden-el")) patchText(cpuEl, "JS 0.00ms");
+        if (splitMetrics) patchText(cpuEl, "JS 0.00ms");
         dot.className = "hud-perf-dot";
       } else {
         if (fps !== undefined) {
@@ -2730,13 +3834,14 @@ export function createPerfMonitor(opts = {}) {
         }
         if (status) dot.className = "hud-perf-dot" + (status === "idle" ? "" : ` ${status}`);
         if (low1Fps !== undefined) {
+          ensureSplitMetrics();
           low1El.classList.remove("hud-hidden-el");
           patchText(low1El, `1%低 ${Math.round(low1Fps)}`);
         }
         if (frameMs !== undefined) patchText(msEl, `${frameMs.toFixed(1)} ms`);
         if (cpuMs !== undefined) {
-          cpuEl.classList.remove("hud-hidden-el");
-          patchText(cpuEl, gpuMs && gpuMs > 0 ? `JS ${cpuMs.toFixed(1)} / GPU ${gpuMs.toFixed(1)}ms` : `JS ${cpuMs.toFixed(2)}ms`);
+          ensureSplitMetrics();
+          patchText(cpuEl, gpuMs && gpuMs > 0 ? `JS ${cpuMs.toFixed(1)} · GPU ${gpuMs.toFixed(1)}ms` : `JS ${cpuMs.toFixed(2)}ms`);
         }
       }
       if (width && height) {
@@ -2758,7 +3863,8 @@ export function createCollapsibleCard(opts = {}) {
   const pillEl = el("span", "hud-pill" + (pillTone ? ` tone-${pillTone}` : "") + (pill ? "" : " hud-hidden-el"), pill);
   const body = el("div", "hud-card-body");
   const collapse = createCollapse(body, { collapsed });
-  const tog = h("button", { type: "button", class: "hud-mini-btn icon-only", title: "展开 / 收起", onClick: () => setCollapsed(!card.classList.contains("collapsed")) }, createIcon(collapsed ? "chevronDown" : "chevronUp", 12));
+  const chev = createIcon("chevronDown", { size: 12, className: "hud-ic-chevron" + (collapsed ? "" : " is-open") });
+  const tog = h("button", { type: "button", class: "hud-mini-btn icon-only", title: "展开 / 收起", "aria-expanded": String(!collapsed), onClick: () => setCollapsed(!card.classList.contains("collapsed")) }, chev);
   const actions = h("div", { class: "hud-card-actions" }, pillEl, tog);
   const card = h("div", { class: "hud-card hud-glass" + (collapsed ? " collapsed" : ""), id: id || undefined },
     h("div", { class: "hud-card-head" }, h("span", { class: "hud-card-title", title, text: title }), actions), collapse.el);
@@ -2766,7 +3872,7 @@ export function createCollapsibleCard(opts = {}) {
     const next = Boolean(c);
     if (card.classList.contains("collapsed") === next) return;
     card.classList.toggle("collapsed", next); collapse.setCollapsed(next);
-    setButtonIcon(tog, next ? "chevronDown" : "chevronUp", "", 12);
+    chev.classList.toggle("is-open", !next); tog.setAttribute("aria-expanded", String(!next));
     if (!silent) onToggle?.(next);
   };
   return {
@@ -2853,13 +3959,13 @@ export function createFloatingBar(opts = {}) {
       }, icon ? createIcon(icon, 13) : null, text ? el("span", "", text) : null);
       return mount(b, pin);
     },
-    addScrubber({ id, min = 0, max = 100, step = 0.033, value = 0, width = "180px", formatTime, onInput, onScrubStart, onScrubEnd, pin = false } = {}) {
+    addScrubber({ id, min = 0, max = 100, step = 0.033, value = 0, width = "180px", timeSeparator = " / ", formatTime, onInput, onScrubStart, onScrubEnd, pin = false } = {}) {
       const fmt = formatTime || ((s) => {
         const t = Math.max(0, Math.floor(s));
         return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
       });
       const inp = h("input", { type: "range", id: id || undefined, min: String(min), max: String(max), step: String(step), value: String(value), style: { width } });
-      const timeEl = el("span", "hud-bar-time hud-num", `${fmt(value)} / ${fmt(max)}`);
+      const timeEl = el("span", "hud-bar-time hud-num", `${fmt(value)}${timeSeparator}${fmt(max)}`);
       const wrap = h("div", { class: "hud-bar-scrubber" }, inp, timeEl);
       let scrubbing = false;
       syncRangeVisual(inp);
@@ -2867,7 +3973,7 @@ export function createFloatingBar(opts = {}) {
       inp.addEventListener("input", () => {
         const v = parseFloat(inp.value) || 0;
         syncRangeVisual(inp);
-        patchText(timeEl, `${fmt(v)} / ${fmt(parseFloat(inp.max) || 0)}`);
+        patchText(timeEl, `${fmt(v)}${timeSeparator}${fmt(parseFloat(inp.max) || 0)}`);
         onInput?.(v, inp);
       });
       const finish = () => { if (!scrubbing) return; scrubbing = false; onScrubEnd?.(); };
@@ -2881,7 +3987,7 @@ export function createFloatingBar(opts = {}) {
         setValue(v, dur) {
           inp.value = Number(v).toFixed(3);
           syncRangeVisual(inp);
-          if (dur !== undefined) patchText(timeEl, `${fmt(v)} / ${fmt(dur)}`);
+          if (dur !== undefined) patchText(timeEl, `${fmt(v)}${timeSeparator}${fmt(dur)}`);
         },
         setTimeText(txt) { patchText(timeEl, txt); },
       };
@@ -2920,19 +4026,29 @@ export function createFloatingBar(opts = {}) {
 }
 
 export function createDrawerSection(opts = {}) {
-  const { title = "", collapsed = false, collapsible = true, onModifyChange = null } = opts;
+  const { title = "", collapsed = opts.open != null ? !opts.open : false, collapsible = true, body: initialBody = null, onModifyChange = null } = opts;
   const body = el("div", "hud-section-body"), collapse = createCollapse(body, { collapsed });
-  let tog = null;
+  if (initialBody != null) {
+    if (Array.isArray(initialBody)) body.append(...initialBody.filter((n) => n != null));
+    else body.append(initialBody);
+  }
+  let tog = null, chev = null;
   const head = h("div", { class: "hud-section-head" }, h("span", { class: "hud-section-title", title, text: title }));
   const sec = h("section", { class: "hud-section" + (collapsed ? " collapsed" : ""), dataset: { sectionTitle: title } }, head, collapse.el);
   const setCollapsed = (c) => {
     const next = Boolean(c);
     sec.classList.toggle("collapsed", next); collapse.setCollapsed(next);
-    if (tog) setButtonIcon(tog, next ? "chevronDown" : "chevronUp", "", 12);
+    if (chev) chev.classList.toggle("is-open", !next);
+    if (tog) tog.setAttribute("aria-expanded", String(!next));
   };
   if (collapsible) {
-    tog = h("button", { type: "button", class: "hud-mini-btn icon-only", onClick: () => setCollapsed(!sec.classList.contains("collapsed")) }, createIcon(collapsed ? "chevronDown" : "chevronUp", 12));
+    chev = createIcon("chevronDown", { size: 12, className: "hud-ic-chevron" + (collapsed ? "" : " is-open") });
+    tog = h("button", { type: "button", class: "hud-mini-btn icon-only", "aria-expanded": String(!collapsed), onClick: () => setCollapsed(!sec.classList.contains("collapsed")) }, chev);
     head.append(tog);
+    head.addEventListener("click", (e) => {
+      if (e.target.closest("button, a, input, select")) return;
+      setCollapsed(!sec.classList.contains("collapsed"));
+    });
   }
 
   const controls = [];
