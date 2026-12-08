@@ -87,6 +87,13 @@ func (w *webBackend) SetLinkSettings(ctx context.Context, ch api.LinkSettingsCha
 	return dr.SetLinkSettings(ctx, ch, base)
 }
 
+func (w *webBackend) Reader() api.Reader {
+	if w.s.host == nil {
+		return nil
+	}
+	return w.s.host.current().Reader
+}
+
 func (w *webBackend) Protocol() *protocolctl.Manager {
 	return w.proto
 }

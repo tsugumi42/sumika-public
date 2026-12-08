@@ -22,6 +22,7 @@ import (
 	"sumika-native/internal/config"
 	"sumika-native/internal/ctlproto"
 	"sumika-native/internal/filelog"
+	"sumika-native/internal/linktemplate"
 	"sumika-native/internal/protocolctl"
 )
 
@@ -44,6 +45,7 @@ type Backend interface {
 	GateSet(ctx context.Context, conversation, mode string) (ctlproto.GateChange, error)
 	LinkSettings(ctx context.Context) (api.LinkSettingsView, error)
 	SetLinkSettings(ctx context.Context, ch api.LinkSettingsChange, base string) (api.LinkSettingsView, error)
+	Reader() api.Reader
 	Protocol() *protocolctl.Manager
 	SaveProtocolPassword(ctx context.Context, password string) error
 	ClearProtocolPassword(ctx context.Context) error
@@ -182,6 +184,10 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("POST /api/gates/set", s.handleGateSet)
 	mux.HandleFunc("GET /api/links", s.handleLinks)
 	mux.HandleFunc("POST /api/links", s.handleLinkSet)
+	mux.HandleFunc("GET /api/history/conversations", s.handleHistoryConversations)
+	mux.HandleFunc("GET /api/history/messages", s.handleHistoryMessages)
+	mux.HandleFunc("GET /api/history/images/recent", s.handleHistoryRecentImages)
+	mux.HandleFunc("GET /api/history/media", s.handleHistoryMedia)
 	mux.Handle("/", s.staticHandler())
 
 	return s.guardMiddleware(mux)
@@ -610,42 +616,83 @@ func (s *Server) handleGateSet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "change": ch})
 }
 
+type linkPlatformStatus struct {
+	ID           string `json:"id"`
+	Label        string `json:"label"`
+	Enabled      bool   `json:"enabled"`
+	ImageMode    string `json:"imageMode"`
+	Translatable bool   `json:"translatable"`
+	TranslateOn  bool   `json:"translateOn"`
+}
+
+func linkPlatformsOf(exp config.LinkExpand) []linkPlatformStatus {
+	cat := linktemplate.Catalog()
+	out := make([]linkPlatformStatus, 0, len(cat))
+	for _, p := range cat {
+		out = append(out, linkPlatformStatus{
+			ID:           p.ID,
+			Label:        p.Label,
+			Enabled:      exp.PlatformEnabled(p.ID),
+			ImageMode:    exp.ImageModeOf(p.ID),
+			Translatable: linktemplate.PlatformTranslatable(p),
+			TranslateOn:  exp.TranslateOn(p.ID),
+		})
+	}
+	return out
+}
+
 func (s *Server) handleLinks(w http.ResponseWriter, r *http.Request) {
 	view, err := s.b.LinkSettings(r.Context())
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "links": view})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"links":     view,
+		"platforms": linkPlatformsOf(view.Configured.Expand),
+	})
 }
 
 func (s *Server) handleLinkSet(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Key     string `json:"key"`
-		Version string `json:"version"`
-		Bool    bool   `json:"bool"`
-		Int     int    `json:"int"`
-		Text    string `json:"text"`
-		Mode    string `json:"mode"`
+		Key           string   `json:"key"`
+		Version       string   `json:"version"`
+		Bool          bool     `json:"bool"`
+		Int           int      `json:"int"`
+		Text          string   `json:"text"`
+		Mode          string   `json:"mode"`
+		Site          string   `json:"site"`
+		Conversations []string `json:"conversations"`
+		Users         []string `json:"users"`
 	}
 	if err := readJSONBody(r, &body); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	ch, err := buildLinkChange(body.Key, body.Bool, body.Int, body.Text, body.Mode)
+	ch, err := buildLinkChange(body.Key, body.Bool, body.Int, body.Text, body.Mode, body.Site, body.Conversations, body.Users)
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	view, err := s.b.SetLinkSettings(r.Context(), ch, body.Version)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error(), "links": view})
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":        false,
+			"error":     err.Error(),
+			"links":     view,
+			"platforms": linkPlatformsOf(view.Configured.Expand),
+		})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "links": view})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"links":     view,
+		"platforms": linkPlatformsOf(view.Configured.Expand),
+	})
 }
 
-func buildLinkChange(key string, b bool, n int, text, mode string) (api.LinkSettingsChange, error) {
+func buildLinkChange(key string, b bool, n int, text, mode, site string, convs, users []string) (api.LinkSettingsChange, error) {
 	switch config.LinkKey(strings.TrimSpace(key)) {
 	case config.LinkContextEnabled,
 		config.LinkEnabled,
@@ -654,6 +701,7 @@ func buildLinkChange(key string, b bool, n int, text, mode string) (api.LinkSett
 		config.LinkPanoramaOriginals,
 		config.LinkVideoEnabled,
 		config.LinkTranslateEnabled,
+		config.LinkTweetTextCard,
 		config.LinkStripTrailingHashtags:
 		return api.LinkSettingsChange{Key: config.LinkKey(key), Bool: b}, nil
 	case config.LinkMaxLinks,
@@ -663,6 +711,16 @@ func buildLinkChange(key string, b bool, n int, text, mode string) (api.LinkSett
 		return api.LinkSettingsChange{Key: config.LinkKey(key), Int: n}, nil
 	case config.LinkSendersMode:
 		return api.LinkSettingsChange{Key: config.LinkSendersMode, Mode: mode}, nil
+	case config.LinkSendersUsers:
+		return api.LinkSettingsChange{Key: config.LinkSendersUsers, Users: users}, nil
+	case config.LinkList:
+		return api.LinkSettingsChange{Key: config.LinkList, Mode: mode, Conversations: convs}, nil
+	case config.LinkPlatformEnabled:
+		return api.LinkSettingsChange{Key: config.LinkPlatformEnabled, Site: site, Bool: b}, nil
+	case config.LinkPlatformImage:
+		return api.LinkSettingsChange{Key: config.LinkPlatformImage, Site: site, Text: text}, nil
+	case config.LinkPlatformTranslate:
+		return api.LinkSettingsChange{Key: config.LinkPlatformTranslate, Site: site, Bool: b}, nil
 	case config.LinkProxy:
 		return api.LinkSettingsChange{Key: config.LinkProxy, Text: text}, nil
 	default:
