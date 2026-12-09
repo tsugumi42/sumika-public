@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Sumika.Contracts/Sumika.Contracts.csproj" />
+    <Project Path="src/Sumika.Hub/Sumika.Hub.csproj" />
+    <Project Path="src/Sumika.Worker.AutoSource/Sumika.Worker.AutoSource.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Sumika.Hub.Tests/Sumika.Hub.Tests.csproj" />
+  </Folder>
+</Solution>

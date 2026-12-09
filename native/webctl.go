@@ -15,6 +15,7 @@ import (
 	"sumika-native/internal/applog"
 	"sumika-native/internal/config"
 	"sumika-native/internal/ctlproto"
+	"sumika-native/internal/extbridge"
 	"sumika-native/internal/kwreply"
 	"sumika-native/internal/linkexpand"
 	"sumika-native/internal/paths"
@@ -120,6 +121,30 @@ func (w *webBackend) SaveKeywordReplyConfig(ctx context.Context, cfg kwreply.Con
 		return kwreply.Config{}, err
 	}
 	return dr.SaveKeywordReplyConfig(ctx, cfg)
+}
+
+func (w *webBackend) ExtBridgeConfig(ctx context.Context) (extbridge.Config, error) {
+	dr, err := w.ctl.desktopReader()
+	if err != nil {
+		return extbridge.Config{}, err
+	}
+	return dr.ExtBridgeConfig(ctx)
+}
+
+func (w *webBackend) SaveExtBridgeConfig(ctx context.Context, cfg extbridge.Config) (extbridge.Config, error) {
+	dr, err := w.ctl.desktopReader()
+	if err != nil {
+		return extbridge.Config{}, err
+	}
+	return dr.SaveExtBridgeConfig(ctx, cfg)
+}
+
+func (w *webBackend) SendExtReply(ctx context.Context, req extbridge.ReplyRequest) (extbridge.ReplyResult, error) {
+	dr, err := w.ctl.desktopReader()
+	if err != nil {
+		return extbridge.ReplyResult{}, err
+	}
+	return dr.SendExtReply(ctx, req)
 }
 
 func (w *webBackend) Reader() api.Reader {

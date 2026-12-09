@@ -15,6 +15,7 @@ import (
 	"sumika-native/internal/applog"
 	"sumika-native/internal/config"
 	"sumika-native/internal/ctlproto"
+	"sumika-native/internal/extbridge"
 	"sumika-native/internal/kwreply"
 	"sumika-native/internal/linkexpand"
 	"sumika-native/internal/protocolctl"
@@ -30,6 +31,9 @@ type fakeBackend struct {
 	cacheStats linkexpand.MediaCacheStats
 	kwCfg      kwreply.Config
 	kwInit     bool
+	extCfg     extbridge.Config
+	extInit    bool
+	lastExtReq extbridge.ReplyRequest
 	lastGate   string
 	lastMode   string
 	reader     api.Reader
@@ -112,6 +116,32 @@ func (f *fakeBackend) SaveKeywordReplyConfig(_ context.Context, cfg kwreply.Conf
 	f.kwCfg = valid
 	f.kwInit = true
 	return valid.Clone(), nil
+}
+func (f *fakeBackend) ExtBridgeConfig(context.Context) (extbridge.Config, error) {
+	if !f.extInit {
+		f.extCfg = extbridge.DefaultConfig()
+		f.extInit = true
+	}
+	return f.extCfg, nil
+}
+func (f *fakeBackend) SaveExtBridgeConfig(_ context.Context, cfg extbridge.Config) (extbridge.Config, error) {
+	valid, err := extbridge.NormalizeAndValidate(cfg)
+	if err != nil {
+		return extbridge.Config{}, err
+	}
+	f.extCfg = valid
+	f.extInit = true
+	return valid, nil
+}
+func (f *fakeBackend) SendExtReply(_ context.Context, req extbridge.ReplyRequest) (extbridge.ReplyResult, error) {
+	f.lastExtReq = req
+	return extbridge.ReplyResult{
+		Accepted:     true,
+		Conversation: req.Conversation,
+		SourceSeq:    req.SourceSeq,
+		Quoted:       strings.TrimSpace(req.QuoteEventID) != "",
+		DedupeKey:    req.DedupeKey,
+	}, nil
 }
 func (f *fakeBackend) Reader() api.Reader             { return f.reader }
 func (f *fakeBackend) Protocol() *protocolctl.Manager { return f.proto }
@@ -300,5 +330,48 @@ func TestSSEStreamsLiveLogs(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatalf("timed out waiting for SSE live log event")
+	}
+}
+
+func TestExtBridgeEndpointsAndHeaderScope(t *testing.T) {
+	fb := &fakeBackend{logsRoot: applog.New(nil, time.Now)}
+	srv := New(fb, Options{Port: 7720})
+	h := srv.Handler()
+
+	// X-Sumika-Client: ext must NOT unlock general control routes.
+	bad := httptest.NewRequest(http.MethodPost, "http://localhost:7720/api/receive/start", nil)
+	bad.Header.Set("X-Sumika-Client", "ext")
+	recBad := httptest.NewRecorder()
+	h.ServeHTTP(recBad, bad)
+	if recBad.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for ext header on non-ext route, got %d", recBad.Code)
+	}
+
+	// GET /api/ext/config defaults closed.
+	getReq := httptest.NewRequest(http.MethodGet, "http://localhost:7720/api/ext/config", nil)
+	recGet := httptest.NewRecorder()
+	h.ServeHTTP(recGet, getReq)
+	if recGet.Code != http.StatusOK {
+		t.Fatalf("GET /api/ext/config failed: %d %s", recGet.Code, recGet.Body.String())
+	}
+	var cfgResp struct {
+		OK     bool             `json:"ok"`
+		Config extbridge.Config `json:"config"`
+	}
+	if err := json.Unmarshal(recGet.Body.Bytes(), &cfgResp); err != nil || !cfgResp.OK || cfgResp.Config.Enabled {
+		t.Fatalf("unexpected default ext config: %+v err=%v", cfgResp, err)
+	}
+
+	// POST /api/ext/reply accepts X-Sumika-Client: ext on loopback.
+	body := bytes.NewBufferString(`{"conversation":"qq:group:10001","text":"来源：https://www.pixiv.net/artworks/12345","sourceSeq":42,"quoteEventId":"ev-42","dedupeKey":"sha-1"}`)
+	postReq := httptest.NewRequest(http.MethodPost, "http://localhost:7720/api/ext/reply", body)
+	postReq.Header.Set("X-Sumika-Client", "ext")
+	recPost := httptest.NewRecorder()
+	h.ServeHTTP(recPost, postReq)
+	if recPost.Code != http.StatusOK {
+		t.Fatalf("POST /api/ext/reply failed: %d %s", recPost.Code, recPost.Body.String())
+	}
+	if fb.lastExtReq.Conversation != "qq:group:10001" || fb.lastExtReq.SourceSeq != 42 {
+		t.Fatalf("unexpected recorded ext reply: %+v", fb.lastExtReq)
 	}
 }

@@ -31,6 +31,7 @@ import (
 	"sumika-native/internal/datalock"
 	"sumika-native/internal/dbguard"
 	"sumika-native/internal/embed"
+	"sumika-native/internal/extbridge"
 	"sumika-native/internal/forwardfetch"
 	"sumika-native/internal/goal"
 	"sumika-native/internal/kwreply"
@@ -240,10 +241,14 @@ type App struct {
 	kwStoreOnce     sync.Once          // 关键词回复规则表懒建一份（archive / receive 共用）
 	kwStore         *kwreply.Store
 	kwStoreErr      error
-	kwReply         *kwreply.Plugin     // 关键词自动回复插件
-	life            *lifetools.Plugin   // 日历、天气、汇率工具和免费接口引擎；设置页、设置工具查地点候选也用它
-	linkSvc         *linkreader.Service // 链接取数和缓存，关库之前关
-	artistsOnce     sync.Once           // 画师表（规格-画师原图）懒建一份：ctl 命令和链接插件共用
+	kwReply         *kwreply.Plugin // 关键词自动回复插件
+	extStoreOnce    sync.Once       // 外部本地工具桥接配置懒建一份（archive / receive 共用）
+	extStore        *extbridge.Store
+	extStoreErr     error
+	extOutlet       *channel.AutomationOutlet // 外部本地工具受控发送口
+	life            *lifetools.Plugin         // 日历、天气、汇率工具和免费接口引擎；设置页、设置工具查地点候选也用它
+	linkSvc         *linkreader.Service       // 链接取数和缓存，关库之前关
+	artistsOnce     sync.Once                 // 画师表（规格-画师原图）懒建一份：ctl 命令和链接插件共用
 	artistsBook     *artists.Book
 	closing         atomic.Bool // 关机进入收尾：提醒不再写库
 	shutDowned      atomic.Bool

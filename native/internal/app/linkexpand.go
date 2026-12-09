@@ -10,6 +10,7 @@ import (
 	"sumika-native/internal/channel"
 	"sumika-native/internal/channel/types"
 	"sumika-native/internal/config"
+	"sumika-native/internal/extbridge"
 	"sumika-native/internal/kernel"
 	"sumika-native/internal/kwreply"
 	"sumika-native/internal/linkexpand"
@@ -28,6 +29,10 @@ func (a *App) outletMode(character, origin string, conv types.Conversation) stri
 	}
 	if origin == kwreply.Origin {
 		m, _ := a.kwReplyOutletDecision(character, conv)
+		return m
+	}
+	if origin == extbridge.Origin {
+		m, _ := a.extBridgeOutletDecision(character, conv)
 		return m
 	}
 	if origin == pokeOrigin && conv.Channel == "qq" && conv.Scene == types.SceneGroup {

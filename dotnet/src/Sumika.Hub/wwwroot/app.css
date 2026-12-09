@@ -1,0 +1,324 @@
+html,
+body,
+#hub-root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--hud-bg-0);
+  color: var(--hud-text);
+  font-family: var(--hud-font);
+}
+
+.hub-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--hud-sp-2);
+  font-size: var(--hud-fs-md);
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  color: var(--hud-text);
+}
+
+.hub-stage {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--hud-sp-4) var(--hud-sp-5) var(--hud-sp-6);
+  box-sizing: border-box;
+}
+
+.hub-container {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--hud-sp-4);
+}
+
+.hub-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--hud-sp-3);
+}
+
+.hub-kpi {
+  background: var(--hud-bg-1);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-radius-card);
+  box-shadow: var(--hud-inset-hi);
+  padding: var(--hud-sp-3) var(--hud-sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--hud-sp-1);
+}
+
+.hub-kpi-label {
+  font-size: var(--hud-fs-xs);
+  color: var(--hud-text-dim);
+}
+
+.hub-kpi-val {
+  font-size: var(--hud-fs-lg);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.hub-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--hud-sp-3);
+  flex-wrap: wrap;
+}
+
+.hub-section-title {
+  margin: 0;
+  font-size: var(--hud-fs-md);
+  font-weight: 600;
+}
+
+.hub-section-sub {
+  font-size: var(--hud-fs-xs);
+  color: var(--hud-text-dim);
+}
+
+.hub-node-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: var(--hud-sp-3);
+}
+
+.hub-card {
+  background: var(--hud-bg-1);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-radius-card);
+  box-shadow: var(--hud-inset-hi);
+  padding: var(--hud-card-pad);
+  display: flex;
+  flex-direction: column;
+  gap: var(--hud-sp-3);
+  min-width: 0;
+}
+
+.hub-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--hud-sp-2);
+  min-width: 0;
+}
+
+.hub-card-title {
+  margin: 0;
+  font-size: var(--hud-fs-md);
+  font-weight: 600;
+}
+
+.hub-card-id {
+  font-size: var(--hud-fs-xs);
+  font-family: var(--hud-mono);
+  color: var(--hud-text-dim);
+}
+
+.hub-card-desc {
+  margin: 0;
+  font-size: var(--hud-fs-sm);
+  line-height: 1.5;
+  color: var(--hud-text-dim);
+}
+
+.hub-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hud-sp-2) var(--hud-sp-3);
+  font-size: var(--hud-fs-xs);
+  color: var(--hud-text-dim);
+}
+
+.hub-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hud-sp-2);
+  margin-top: var(--hud-sp-1);
+}
+
+.hub-two-col {
+  display: grid;
+  grid-template-columns: minmax(320px, 440px) minmax(0, 1fr);
+  gap: var(--hud-sp-4);
+  align-items: start;
+}
+
+.hub-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hud-sp-3);
+}
+
+.hub-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hud-sp-1);
+  min-width: 0;
+}
+
+.hub-field label {
+  font-size: var(--hud-fs-xs);
+  color: var(--hud-text-dim);
+}
+
+.hub-field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--hud-sp-2);
+}
+
+.hub-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--hud-sp-2);
+  padding: var(--hud-sp-1) 0;
+  font-size: var(--hud-fs-sm);
+}
+
+.hub-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hud-sp-3);
+  min-width: 0;
+}
+
+.hub-event-item {
+  background: var(--hud-bg-1);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-radius-card);
+  padding: var(--hud-sp-3) var(--hud-sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--hud-sp-2);
+  min-width: 0;
+}
+
+.hub-code {
+  margin: 0;
+  padding: var(--hud-sp-2) var(--hud-sp-3);
+  border-radius: var(--hud-radius-sm);
+  background: var(--hud-bg-0);
+  border: 1px solid var(--hud-border);
+  font-family: var(--hud-mono);
+  font-size: var(--hud-fs-xs);
+  line-height: 1.45;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.hub-log-box {
+  background: var(--hud-bg-0);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-radius-card);
+  padding: var(--hud-sp-3);
+  min-height: 400px;
+  max-height: 66vh;
+  overflow-y: auto;
+  font-family: var(--hud-mono);
+  font-size: var(--hud-fs-xs);
+  line-height: 1.5;
+}
+
+.hub-log-line {
+  display: flex;
+  gap: var(--hud-sp-2);
+  padding: 2px 0;
+}
+
+.hub-log-ts {
+  color: var(--hud-text-dim);
+  flex-shrink: 0;
+}
+
+.hub-log-node {
+  color: var(--hud-accent);
+  flex-shrink: 0;
+}
+
+.hub-log-stderr {
+  color: var(--hud-danger);
+}
+
+.hub-log-build {
+  color: var(--hud-warn);
+}
+
+.hub-empty {
+  padding: var(--hud-sp-5) var(--hud-sp-4);
+  text-align: center;
+  font-size: var(--hud-fs-sm);
+  color: var(--hud-text-dim);
+  border: 1px dashed var(--hud-border);
+  border-radius: var(--hud-radius-card);
+}
+
+.hud-modal :is(input[type="text"], input[type="number"], input[type="url"], select, textarea),
+.hub-stage :is(input[type="text"], input[type="number"], input[type="url"], select, textarea) {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--hud-sp-2) var(--hud-sp-3);
+  border-radius: var(--hud-radius-sm);
+  border: 1px solid var(--hud-border);
+  background: var(--hud-bg-0);
+  color: var(--hud-text);
+  font-family: var(--hud-font);
+  font-size: var(--hud-fs-sm);
+}
+
+.hub-link {
+  color: var(--hud-accent);
+  text-decoration: none;
+  word-break: break-all;
+  font-size: var(--hud-fs-sm);
+}
+
+.hub-link:hover {
+  text-decoration: underline;
+}
+
+.hub-err-note {
+  font-size: var(--hud-fs-xs);
+  color: var(--hud-danger);
+}
+
+.hub-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: var(--hud-sp-3);
+  font-size: var(--hud-fs-xs);
+  color: var(--hud-text-dim);
+}
+
+@media (max-width: 960px) {
+  .hub-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hub-two-col {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .hub-stage {
+    padding: var(--hud-sp-3) var(--hud-sp-3) var(--hud-sp-5);
+  }
+  .hub-node-grid {
+    grid-template-columns: 1fr;
+  }
+  .hub-field-row {
+    grid-template-columns: 1fr;
+  }
+}

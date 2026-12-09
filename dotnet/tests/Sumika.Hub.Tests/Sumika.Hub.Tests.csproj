@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Sumika.Hub.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Sumika.Contracts\Sumika.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Sumika.Hub\Sumika.Hub.csproj" />
+    <ProjectReference Include="..\..\src\Sumika.Worker.AutoSource\Sumika.Worker.AutoSource.csproj" />
+  </ItemGroup>
+</Project>
