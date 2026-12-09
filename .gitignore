@@ -51,6 +51,7 @@ __pycache__/
 
 # .NET 控台与独立节点构建产物
 /dotnet/artifacts/
+/dotnet/publish/
 dotnet/**/bin/
 dotnet/**/obj/
 *.user

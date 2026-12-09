@@ -6,6 +6,21 @@ using Sumika.Hub.Services;
 
 int port = ResolvePort(args);
 string hubUrl = $"http://127.0.0.1:{port}";
+bool noTray = HasFlag(args, "--no-tray")
+    || string.Equals(Environment.GetEnvironmentVariable("SUMIKA_HUB_NO_TRAY"), "1", StringComparison.OrdinalIgnoreCase);
+bool silent = HasFlag(args, "--silent") || HasFlag(args, "--minimized");
+
+Mutex? singleInstanceMutex = null;
+if (!noTray && OperatingSystem.IsWindows())
+{
+    singleInstanceMutex = new Mutex(initiallyOwned: true, name: $@"Local\Sumika.Hub.{port}", out bool createdNew);
+    if (!createdNew)
+    {
+        singleInstanceMutex.Dispose();
+        WindowsTrayHost.OpenUrl(hubUrl);
+        return;
+    }
+}
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls(hubUrl);
@@ -276,7 +291,42 @@ app.Map("/n/{nodeId}/{**rest}", async (HttpContext ctx, string nodeId, string? r
 });
 
 Console.WriteLine($"Sumika Hub listening on {hubUrl} (data: {configStore.DataDir})");
-await app.RunAsync();
+
+WindowsTrayHost? trayHost = null;
+try
+{
+    await app.StartAsync();
+
+    if (!noTray && OperatingSystem.IsWindows())
+    {
+        trayHost = new WindowsTrayHost(
+            hubUrl: hubUrl,
+            dataDir: configStore.DataDir,
+            nodesFilePath: configStore.NodesFilePath,
+            onExitRequested: () => app.Lifetime.StopApplication(),
+            openBrowserOnStart: !silent);
+        trayHost.Start();
+    }
+
+    await app.WaitForShutdownAsync();
+}
+finally
+{
+    trayHost?.Dispose();
+    singleInstanceMutex?.Dispose();
+}
+
+static bool HasFlag(string[] cliArgs, string flag)
+{
+    foreach (string a in cliArgs)
+    {
+        if (string.Equals(a, flag, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+    }
+    return false;
+}
 
 static int ResolvePort(string[] cliArgs)
 {

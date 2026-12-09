@@ -2,7 +2,18 @@
   <PropertyGroup>
     <RootNamespace>Sumika.Hub</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\tray.ico" LogicalName="Sumika.Hub.Assets.tray.ico" />
+    <EmbeddedResource Include="Assets\app.ico" LogicalName="Sumika.Hub.Assets.app.ico" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Sumika.Contracts\Sumika.Contracts.csproj" />
   </ItemGroup>

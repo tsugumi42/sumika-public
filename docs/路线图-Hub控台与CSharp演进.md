@@ -44,8 +44,8 @@
 - [ ] **合并 `feat/dotnet-hub` 至 `main`**
   - 评估在 GitHub Actions 中补充 `.NET 10` 构建与单测步骤（同时保持既有 Go `test (windows-latest)` 绿灯）。
   - 按仓库 PR 流程合入 `main` 并更新状态记录。
-- [ ] **补齐无痛启动体验**
-  - 提供一键启动脚本或轻量 Windows 托盘壳，支持可选注册到常用桌面启动器，消除日常命令行启动负担。
+- [x] **补齐无痛启动体验**
+  - 已落地无黑框托盘 `Sumika.Hub.exe`（复用官方乌鸫多尺寸应用/托盘图标、单实例保护）及一键发布与桌面快捷方式脚本 `dotnet/scripts/install-hub-shortcut.ps1`。
 
 **阶段 1 退出标准**：控台与 `AutoSource` 在真实环境稳定常驻，单节点「重编重启」不影响 `sumika-qq` 与 `PixivMatcher`，分支已合入 `main`。
 
