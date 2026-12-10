@@ -176,6 +176,7 @@ public sealed partial class BilibiliSiteParser : ILinkSiteParser
 
         string title = data.TryGetProperty("title", out var t) ? (t.GetString() ?? "") : "";
         string desc = data.TryGetProperty("desc", out var d) ? (d.GetString() ?? "") : "";
+        if (desc.Trim() is "-" or "—" or "暂无简介") desc = "";
         string pic = data.TryGetProperty("pic", out var p) ? (p.GetString() ?? "") : "";
         string tname = data.TryGetProperty("tname", out var tn) ? (tn.GetString() ?? "") : "";
         long durationSec = LinkHttpHelper.ReadLong(data, "duration");

@@ -17,6 +17,45 @@ public sealed class LinkCardRenderer
 {
     private const float CardCornerRadius = 20f;
     private const float EqualPad = 22f;
+    private const float FooterHeight = 46f;
+
+    // Verified official 24x24 Simple Icons CC0 SVG paths (synced with viewer-hud-kit/hud-brands.js)
+    private const string SvgBilibiliLogo =
+        "M17.813 4.653h.854c1.51.054 2.769.578 3.773 1.574 1.004.995 1.524 2.249 1.56 3.76v7.36c-.036 1.51-.556 2.769-1.56 3.773s-2.262 1.524-3.773 1.56H5.333c-1.51-.036-2.769-.556-3.773-1.56S.036 18.858 0 17.347v-7.36c.036-1.511.556-2.765 1.56-3.76 1.004-.996 2.262-1.52 3.773-1.574h.774l-1.174-1.12a1.234 1.234 0 0 1-.373-.906c0-.356.124-.658.373-.907l.027-.027c.267-.249.573-.373.92-.373.347 0 .653.124.92.373L9.653 4.44c.071.071.134.142.187.213h4.267a.836.836 0 0 1 .16-.213l2.853-2.747c.267-.249.573-.373.92-.373.347 0 .662.151.929.4.267.249.391.551.391.907 0 .355-.124.657-.373.906zM5.333 7.24c-.746.018-1.373.276-1.88.773-.506.498-.769 1.13-.786 1.894v7.52c.017.764.28 1.395.786 1.893.507.498 1.134.756 1.88.773h13.334c.746-.017 1.373-.275 1.88-.773.506-.498.769-1.129.786-1.893v-7.52c-.017-.765-.28-1.396-.786-1.894-.507-.497-1.134-.755-1.88-.773zM8 11.107c.373 0 .684.124.933.373.25.249.383.569.4.96v1.173c-.017.391-.15.711-.4.96-.249.25-.56.374-.933.374s-.684-.125-.933-.374c-.25-.249-.383-.569-.4-.96V12.44c0-.373.129-.689.386-.947.258-.257.574-.386.947-.386zm8 0c.373 0 .684.124.933.373.25.249.383.569.4.96v1.173c-.017.391-.15.711-.4.96-.249.25-.56.374-.933.374s-.684-.125-.933-.374c-.25-.249-.383-.569-.4-.96V12.44c.017-.391.15-.711.4-.96.249-.249.56-.373.933-.373Z";
+
+    private const string SvgXLogo =
+        "M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z";
+
+    private const string SvgPixivLogo =
+        "M4.94 0A4.953 4.953 0 0 0 0 4.94v14.12A4.953 4.953 0 0 0 4.94 24h14.12A4.953 4.953 0 0 0 24 19.06c-.014 1.355 0-14.12 0-14.12A4.953 4.953 0 0 0 19.06 0Zm1.783 5.465h.904a.37.37 0 0 1 .31.17l.752 1.17a6.172 6.172 0 0 1 10.01 4.834 6.172 6.172 0 0 1-9.394 5.265v2.016a.37.37 0 0 1-.37.367H6.724a.37.37 0 0 1-.37-.367V5.834a.37.37 0 0 1 .37-.37m5.804 2.951a3.222 3.222 0 1 0-.002 6.443 3.222 3.222 0 0 0 .002-6.443";
+
+    // Crisp 24x24 UI / social metric icons
+    private const string SvgThumbUp =
+        "M2 20h3V10H2v10zm19.5-9.5c0-1.1-.9-2-2-2h-5.6l.85-4.1.03-.32c0-.41-.17-.79-.44-1.06L13.17 2 7.59 7.59C7.22 7.95 7 8.45 7 9v9c0 1.1.9 2 2 2h7.6c.83 0 1.54-.5 1.84-1.22l2.9-6.77c.1-.23.16-.47.16-.73v-.78z";
+
+    private const string SvgCoin =
+        "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2.2a7.8 7.8 0 1 1 0 15.6 7.8 7.8 0 0 1 0-15.6zm-3.2 4.3h6.4v1.7h-2.3v1.6h2.6v1.7h-2.6v2.7h-1.8v-2.7H8.5v-1.7h2.6v-1.6H8.8V8.5z";
+
+    private const string SvgStar =
+        "M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z";
+
+    private const string SvgPlayBox =
+        "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm5.5 4.5v7l6.5-3.5-6.5-3.5z";
+
+    private const string SvgDanmaku =
+        "M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm2.5 4.2v1.8h7V8.2h-7zm0 3.6v1.8h11v-1.8h-11z";
+
+    private const string SvgReply =
+        "M20 3H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h3.5l3.5 3.5 3.5-3.5H20a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 13h-6.3L11 18.7 8.3 16H4V5h16v11z";
+
+    private const string SvgRetweet =
+        "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z";
+
+    private const string SvgHeart =
+        "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z";
+
+    private const string SvgEye =
+        "M12 5C6.5 5 2 9.2 1 12c1 2.8 5.5 7 11 7s10-4.2 11-7c-1-2.8-5.5-7-11-7zm0 11.5A4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z";
 
     private static readonly string[] PreferredFonts =
     [
@@ -39,6 +78,7 @@ public sealed class LinkCardRenderer
     private sealed record CardPalette(
         SKColor CardBg,
         SKColor Divider,
+        SKColor AvatarRing,
         SKColor MediaSlotBg,
         SKColor TextPrimary,
         SKColor TextSecondary,
@@ -46,6 +86,8 @@ public sealed class LinkCardRenderer
         SKColor Accent,
         SKColor TagBg,
         SKColor TagText);
+
+    private sealed record MetricItem(string SvgPath, string Value);
 
     public byte[] RenderPng(LinkParseResult result, byte[]? thumbnailBytes = null, int width = 600)
     {
@@ -100,7 +142,7 @@ public sealed class LinkCardRenderer
     }
 
     // -------------------------------------------------------------------------
-    // 1. X / Twitter Native Card (600px mobile-friendly, transparent rounded corners)
+    // 1. X / Twitter Native Card
     // -------------------------------------------------------------------------
     private byte[] RenderXCard(
         LinkParseResult result,
@@ -122,25 +164,25 @@ public sealed class LinkCardRenderer
         using var metaFont = new SKFont(regular, 13.5f);
         using var statFont = new SKFont(bold, 14.5f);
 
-        string bodyText = !string.IsNullOrWhiteSpace(result.Summary) ? result.Summary : result.Title;
+        string bodyText = CleanPlaceholderSummary(!string.IsNullOrWhiteSpace(result.Summary) ? result.Summary : result.Title);
         var bodyLines = WrapTextSmart(bodyText, bodyFont, contentW, maxLines: 7);
         const float bodyLineH = 29;
         float mediaH = ComputeMediaGridHeight(images, contentW, maxSingleHeight: 390);
-        List<string> stats = BuildXStats(result);
+        var stats = BuildXStats(result);
 
-        float height = pad * 2
+        float bodySectionH = pad
             + avatarSize
             + (bodyLines.Count > 0 ? 14 + bodyLines.Count * bodyLineH : 0)
             + (mediaH > 0 ? 14 + mediaH : 0)
-            + (!string.IsNullOrWhiteSpace(result.PublishedAt) ? 26 : 0)
-            + (stats.Count > 0 ? 34 : 20);
+            + (!string.IsNullOrWhiteSpace(result.PublishedAt) ? 24 : 0)
+            + 14;
 
-        int h = (int)Math.Ceiling(height);
-        using var surface = CreateTransparentCardSurface(width, h, p.CardBg, out var canvas);
+        int h = (int)Math.Ceiling(bodySectionH + FooterHeight);
+        using var surface = CreateBaseSurface(width, h, p.CardBg, out var canvas);
         float y = pad;
 
         string authorDisplay = !string.IsNullOrWhiteSpace(result.Author) ? result.Author : "X User";
-        DrawCircleAvatar(canvas, avatar, pad, y, avatarSize, p.Accent, authorDisplay, bold);
+        DrawCircleAvatar(canvas, avatar, pad, y, avatarSize, p.Accent, p.AvatarRing, authorDisplay, bold);
 
         float nameX = pad + avatarSize + 12;
         using var primaryPaint = MakePaint(p.TextPrimary);
@@ -154,8 +196,7 @@ public sealed class LinkCardRenderer
             canvas.DrawText(TruncateToWidth(result.AuthorHandle, handleFont, contentW - avatarSize - 56), nameX, y + 39, SKTextAlign.Left, handleFont, secondaryPaint);
         }
 
-        // Vector X Logo (top-right)
-        DrawXLogo(canvas, width - pad - 24, y + 10, 22, p.TextPrimary);
+        DrawSvgIcon(canvas, SvgXLogo, width - pad - 22, y + 10, 22, p.TextPrimary);
 
         y += avatarSize;
 
@@ -180,33 +221,27 @@ public sealed class LinkCardRenderer
         {
             y += 20;
             canvas.DrawText(result.PublishedAt, pad, y, SKTextAlign.Left, metaFont, mutedPaint);
-            y += 6;
         }
 
-        y += 10;
-        using var divPaint = new SKPaint { Color = p.Divider, StrokeWidth = 1 };
-        canvas.DrawLine(pad, y, pad + contentW, y, divPaint);
-        y += 22;
+        // Perfectly vertically centered footer bar
+        float divY = h - FooterHeight;
+        DrawFooterDivider(canvas, pad, divY, contentW, p.Divider);
+        float centerY = divY + FooterHeight / 2f;
 
         if (stats.Count > 0)
         {
-            float sx = pad;
-            foreach (string st in stats)
-            {
-                canvas.DrawText(st, sx, y, SKTextAlign.Left, statFont, secondaryPaint);
-                sx += statFont.MeasureText(st) + 20;
-            }
+            DrawMetricRow(canvas, stats, pad, centerY, statFont, p.TextSecondary, iconSize: 15.5f, gap: 22f);
         }
         else
         {
-            canvas.DrawText(TruncateToWidth(result.CanonicalUrl, metaFont, contentW), pad, y, SKTextAlign.Left, metaFont, mutedPaint);
+            canvas.DrawText(TruncateToWidth(result.CanonicalUrl, metaFont, contentW), pad, GetCenteredBaseline(centerY, metaFont), SKTextAlign.Left, metaFont, mutedPaint);
         }
 
-        return EncodePng(surface);
+        return FinalizeRoundedPng(surface, width, h);
     }
 
     // -------------------------------------------------------------------------
-    // 2. Bilibili Native Card (600px mobile-friendly, vector TV logo)
+    // 2. Bilibili Native Card (official Simple Icons TV logo + triple icons)
     // -------------------------------------------------------------------------
     private byte[] RenderBilibiliCard(
         LinkParseResult result,
@@ -231,19 +266,19 @@ public sealed class LinkCardRenderer
         using var metaFont = new SKFont(regular, 13);
 
         string displayTitle = !string.IsNullOrWhiteSpace(result.Title) ? result.Title : result.CanonicalUrl;
+        string cleanSummary = CleanPlaceholderSummary(result.Summary);
         var titleLines = WrapTextSmart(displayTitle, titleFont, contentW, maxLines: 2);
-        var descLines = WrapTextSmart(result.Summary, bodyFont, contentW, maxLines: 2);
-        List<string> stats = BuildBilibiliStats(result);
+        var descLines = WrapTextSmart(cleanSummary, bodyFont, contentW, maxLines: 2);
+        var stats = BuildBilibiliStats(result);
 
-        float infoH = pad
+        float infoAboveFooter = pad
             + titleLines.Count * 30
             + 12 + 32 // UP row
             + (descLines.Count > 0 ? 10 + descLines.Count * 22 : 0)
-            + 14 + 26 // divider + stats bar
-            + pad;
+            + 16;
 
-        int h = (int)Math.Ceiling(coverH + infoH);
-        using var surface = CreateTransparentCardSurface(width, h, p.CardBg, out var canvas);
+        int h = (int)Math.Ceiling(coverH + infoAboveFooter + FooterHeight);
+        using var surface = CreateBaseSurface(width, h, p.CardBg, out var canvas);
         float y = 0;
 
         if (hasCover)
@@ -262,13 +297,13 @@ public sealed class LinkCardRenderer
             };
             canvas.DrawRect(scrimRect, scrimPaint);
 
-            var overlayParts = new List<string>();
-            if (result.Stats.TryGetValue("views", out string? vw)) overlayParts.Add($"▶ {vw}");
-            if (result.Stats.TryGetValue("danmaku", out string? dm)) overlayParts.Add($"弹幕 {dm}");
-            if (overlayParts.Count > 0)
+            // Cover bottom-left: play & danmaku icons
+            var overlayStats = new List<MetricItem>();
+            if (result.Stats.TryGetValue("views", out string? vw)) overlayStats.Add(new MetricItem(SvgPlayBox, vw));
+            if (result.Stats.TryGetValue("danmaku", out string? dm)) overlayStats.Add(new MetricItem(SvgDanmaku, dm));
+            if (overlayStats.Count > 0)
             {
-                using var white = MakePaint(SKColors.White);
-                canvas.DrawText(string.Join("   ", overlayParts), pad, coverH - 15, SKTextAlign.Left, statFont, white);
+                DrawMetricRow(canvas, overlayStats, pad, coverH - 22, statFont, SKColors.White, iconSize: 16f, gap: 18f);
             }
 
             if (!string.IsNullOrWhiteSpace(result.DurationText))
@@ -278,7 +313,7 @@ public sealed class LinkCardRenderer
                 using var durBg = MakePaint(new SKColor(0, 0, 0, 190));
                 using var white = MakePaint(SKColors.White);
                 canvas.DrawRoundRect(new SKRoundRect(durRect, 6, 6), durBg);
-                canvas.DrawText(result.DurationText, durRect.MidX, durRect.Bottom - 6, SKTextAlign.Center, pillFont, white);
+                canvas.DrawText(result.DurationText, durRect.MidX, GetCenteredBaseline(durRect.MidY, pillFont), SKTextAlign.Center, pillFont, white);
             }
 
             y = coverH;
@@ -299,18 +334,19 @@ public sealed class LinkCardRenderer
         y += 12;
         const float upAv = 32;
         string upName = !string.IsNullOrWhiteSpace(result.Author) ? result.Author : "bilibili";
-        DrawCircleAvatar(canvas, avatar, pad, y, upAv, p.Accent, upName, bold);
+        DrawCircleAvatar(canvas, avatar, pad, y, upAv, p.Accent, p.AvatarRing, upName, bold);
 
+        float upCenterY = y + upAv / 2f;
         float ux = pad + upAv + 10;
-        DrawPill(canvas, "UP", ux, y + 5, pillFont, p.TagBg, p.Accent, out float upPillW);
+        DrawPillCentered(canvas, "UP", ux, upCenterY, pillFont, p.TagBg, p.Accent, out float upPillW);
         ux += upPillW + 8;
-        DrawTextWithEmoji(canvas, TruncateToWidth(upName, upFont, contentW - upAv - 150), ux, y + 21, upFont, primaryPaint);
+        DrawTextWithEmoji(canvas, TruncateToWidth(upName, upFont, contentW - upAv - 150), ux, GetCenteredBaseline(upCenterY, upFont), upFont, primaryPaint);
 
         if (result.Tags.Count > 0)
         {
             string tname = result.Tags[0];
-            float tw = pillFont.MeasureText(tname) + 18;
-            DrawPill(canvas, tname, pad + contentW - tw, y + 5, pillFont, p.TagBg, p.Accent, out _);
+            float tw = pillFont.MeasureText(tname) + 16;
+            DrawPillCentered(canvas, tname, pad + contentW - tw, upCenterY, pillFont, p.TagBg, p.Accent, out _);
         }
         y += upAv;
 
@@ -324,27 +360,29 @@ public sealed class LinkCardRenderer
             }
         }
 
-        y += 14;
-        using var divPaint = new SKPaint { Color = p.Divider, StrokeWidth = 1 };
-        canvas.DrawLine(pad, y, pad + contentW, y, divPaint);
-        y += 22;
+        // Perfectly vertically centered footer bar: official Bilibili TV logo + triple icons + date
+        float divY = h - FooterHeight;
+        DrawFooterDivider(canvas, pad, divY, contentW, p.Divider);
+        float centerY = divY + FooterHeight / 2f;
 
-        // Vector Bilibili TV logo + stats + date
-        DrawBilibiliLogo(canvas, pad, y - 15, 22, p.Accent);
+        const float logoSize = 21f;
+        DrawSvgIcon(canvas, SvgBilibiliLogo, pad, centerY - logoSize / 2f, logoSize, p.Accent);
+
         if (stats.Count > 0)
         {
-            canvas.DrawText(string.Join("  ·  ", stats), pad + 30, y, SKTextAlign.Left, statFont, secondaryPaint);
-        }
-        if (!string.IsNullOrWhiteSpace(result.PublishedAt))
-        {
-            canvas.DrawText(result.PublishedAt, pad + contentW, y, SKTextAlign.Right, metaFont, mutedPaint);
+            DrawMetricRow(canvas, stats, pad + logoSize + 14, centerY, statFont, p.TextSecondary, iconSize: 15.5f, gap: 18f);
         }
 
-        return EncodePng(surface);
+        if (!string.IsNullOrWhiteSpace(result.PublishedAt))
+        {
+            canvas.DrawText(result.PublishedAt, pad + contentW, GetCenteredBaseline(centerY, metaFont), SKTextAlign.Right, metaFont, mutedPaint);
+        }
+
+        return FinalizeRoundedPng(surface, width, h);
     }
 
     // -------------------------------------------------------------------------
-    // 3. Pixiv Native Card (600px mobile-friendly, vector P badge)
+    // 3. Pixiv Native Card (official Simple Icons Pixiv logo + heart/like/eye icons)
     // -------------------------------------------------------------------------
     private byte[] RenderPixivCard(
         LinkParseResult result,
@@ -379,16 +417,16 @@ public sealed class LinkCardRenderer
             .Take(5)
             .ToList();
         bool hasTags = displayTags.Count > 0;
+        var stats = BuildPixivStats(result);
 
-        float infoH = pad
+        float infoAboveFooter = pad
             + titleLines.Count * 29
             + 12 + 24
-            + (hasTags ? 12 + 26 : 0)
-            + 14 + 26
-            + pad;
+            + (hasTags ? 12 + 24 : 0)
+            + 16;
 
-        int h = (int)Math.Ceiling(artH + infoH);
-        using var surface = CreateTransparentCardSurface(width, h, p.CardBg, out var canvas);
+        int h = (int)Math.Ceiling(artH + infoAboveFooter + FooterHeight);
+        using var surface = CreateBaseSurface(width, h, p.CardBg, out var canvas);
         float y = 0;
 
         if (artH > 0)
@@ -401,19 +439,19 @@ public sealed class LinkCardRenderer
             float bx = pad;
             if (result.Tags.Any(t => string.Equals(t, "R-18", StringComparison.OrdinalIgnoreCase)))
             {
-                DrawPill(canvas, "R-18", bx, 14, pillFont, new SKColor(235, 58, 92), SKColors.White, out float w1);
+                DrawPillCentered(canvas, "R-18", bx, 26, pillFont, new SKColor(235, 58, 92), SKColors.White, out float w1);
                 bx += w1 + 8;
             }
             if (result.Tags.Any(t => string.Equals(t, "AI生成", StringComparison.OrdinalIgnoreCase)))
             {
-                DrawPill(canvas, "AI", bx, 14, pillFont, new SKColor(115, 92, 230), SKColors.White, out _);
+                DrawPillCentered(canvas, "AI", bx, 26, pillFont, new SKColor(115, 92, 230), SKColors.White, out _);
             }
 
             if (result.MediaCount > 1)
             {
                 string pg = $"1/{result.MediaCount}";
-                float pgW = pillFont.MeasureText(pg) + 18;
-                DrawPill(canvas, pg, width - pad - pgW, 14, pillFont, new SKColor(0, 0, 0, 180), SKColors.White, out _);
+                float pgW = pillFont.MeasureText(pg) + 16;
+                DrawPillCentered(canvas, pg, width - pad - pgW, 26, pillFont, new SKColor(0, 0, 0, 180), SKColors.White, out _);
             }
 
             y = artH;
@@ -421,7 +459,6 @@ public sealed class LinkCardRenderer
 
         y += pad;
         using var primaryPaint = MakePaint(p.TextPrimary);
-        using var secondaryPaint = MakePaint(p.TextSecondary);
         using var mutedPaint = MakePaint(p.TextMuted);
         using var accentPaint = MakePaint(p.Accent);
 
@@ -433,43 +470,43 @@ public sealed class LinkCardRenderer
 
         y += 12;
         string artist = !string.IsNullOrWhiteSpace(result.Author) ? result.Author : "Pixiv";
-        DrawTextWithEmoji(canvas, TruncateToWidth(artist, authorFont, contentW * 0.48f), pad, y + 17, authorFont, accentPaint);
-
-        var pStats = BuildPixivStats(result);
-        if (pStats.Count > 0)
-        {
-            canvas.DrawText(string.Join("  ·  ", pStats), pad + contentW, y + 17, SKTextAlign.Right, statFont, secondaryPaint);
-        }
+        DrawTextWithEmoji(canvas, TruncateToWidth(artist, authorFont, contentW), pad, y + 17, authorFont, accentPaint);
         y += 24;
 
         if (hasTags)
         {
             y += 12;
             float tx = pad;
+            float tagCenterY = y + 12;
             foreach (string tag in displayTags)
             {
                 string label = $"#{tag}";
                 float pw = pillFont.MeasureText(label) + 16;
                 if (tx + pw > pad + contentW) break;
-                DrawPill(canvas, label, tx, y, pillFont, p.TagBg, p.TagText, out _);
+                DrawPillCentered(canvas, label, tx, tagCenterY, pillFont, p.TagBg, p.TagText, out _);
                 tx += pw + 8;
             }
-            y += 26;
         }
 
-        y += 14;
-        using var divPaint = new SKPaint { Color = p.Divider, StrokeWidth = 1 };
-        canvas.DrawLine(pad, y, pad + contentW, y, divPaint);
-        y += 22;
+        // Perfectly vertically centered footer bar: official Pixiv logo + stats + date
+        float divY = h - FooterHeight;
+        DrawFooterDivider(canvas, pad, divY, contentW, p.Divider);
+        float centerY = divY + FooterHeight / 2f;
 
-        // Vector Pixiv P logo
-        DrawPixivLogo(canvas, pad, y - 16, 22, p.Accent, bold);
+        const float logoSize = 20f;
+        DrawSvgIcon(canvas, SvgPixivLogo, pad, centerY - logoSize / 2f, logoSize, p.Accent);
+
+        if (stats.Count > 0)
+        {
+            DrawMetricRow(canvas, stats, pad + logoSize + 14, centerY, statFont, p.TextSecondary, iconSize: 15.5f, gap: 18f);
+        }
+
         string rightFooter = !string.IsNullOrWhiteSpace(result.PublishedAt)
             ? result.PublishedAt
-            : TruncateToWidth(result.CanonicalUrl, metaFont, contentW - 40);
-        canvas.DrawText(rightFooter, pad + contentW, y, SKTextAlign.Right, metaFont, mutedPaint);
+            : TruncateToWidth(result.CanonicalUrl, metaFont, contentW - 180);
+        canvas.DrawText(rightFooter, pad + contentW, GetCenteredBaseline(centerY, metaFont), SKTextAlign.Right, metaFont, mutedPaint);
 
-        return EncodePng(surface);
+        return FinalizeRoundedPng(surface, width, h);
     }
 
     // -------------------------------------------------------------------------
@@ -498,15 +535,15 @@ public sealed class LinkCardRenderer
 
         string displayTitle = !string.IsNullOrWhiteSpace(result.Title) ? result.Title : (!string.IsNullOrWhiteSpace(result.Author) ? result.Author : result.CanonicalUrl);
         var titleLines = WrapTextSmart(displayTitle, titleFont, textW, maxLines: 2);
-        var bodyLines = WrapTextSmart(result.Summary, bodyFont, textW, maxLines: 4);
+        var bodyLines = WrapTextSmart(CleanPlaceholderSummary(result.Summary), bodyFont, textW, maxLines: 4);
 
         float textH = 26 + 10 + titleLines.Count * 28
             + (string.IsNullOrWhiteSpace(result.Author) ? 0 : 22)
             + (bodyLines.Count > 0 ? 8 + bodyLines.Count * 22 : 0);
         float contentH = Math.Max(textH, hasThumb ? thumbSize : 0);
-        int h = (int)Math.Ceiling(pad * 2 + contentH + 30);
+        int h = (int)Math.Ceiling(pad + contentH + 16 + FooterHeight);
 
-        using var surface = CreateTransparentCardSurface(width, h, p.CardBg, out var canvas);
+        using var surface = CreateBaseSurface(width, h, p.CardBg, out var canvas);
         float y = pad;
 
         using var primaryPaint = MakePaint(p.TextPrimary);
@@ -514,7 +551,7 @@ public sealed class LinkCardRenderer
         using var mutedPaint = MakePaint(p.TextMuted);
 
         string siteLabel = string.IsNullOrWhiteSpace(result.Site) ? "WEB" : result.Site.ToUpperInvariant();
-        DrawPill(canvas, siteLabel, pad, y, siteFont, p.TagBg, p.Accent, out _);
+        DrawPillCentered(canvas, siteLabel, pad, y + 12, siteFont, p.TagBg, p.Accent, out _);
         y += 34;
 
         foreach (string line in titleLines)
@@ -550,75 +587,92 @@ public sealed class LinkCardRenderer
             canvas.Restore();
         }
 
-        float footerY = h - pad - 2;
-        using var divPaint = new SKPaint { Color = p.Divider, StrokeWidth = 1 };
-        canvas.DrawLine(pad, footerY - 16, width - pad, footerY - 16, divPaint);
-        canvas.DrawText(TruncateToWidth(result.CanonicalUrl, metaFont, width - pad * 2), pad, footerY, SKTextAlign.Left, metaFont, mutedPaint);
+        float divY = h - FooterHeight;
+        DrawFooterDivider(canvas, pad, divY, width - pad * 2, p.Divider);
+        float centerY = divY + FooterHeight / 2f;
+        canvas.DrawText(TruncateToWidth(result.CanonicalUrl, metaFont, width - pad * 2), pad, GetCenteredBaseline(centerY, metaFont), SKTextAlign.Left, metaFont, mutedPaint);
 
-        return EncodePng(surface);
+        return FinalizeRoundedPng(surface, width, h);
     }
 
     // -------------------------------------------------------------------------
-    // Transparent Rounded Surface & Platform Vector Logos
+    // Seamless Single-Pass DstIn Rounded Masking (zero corner seams!)
     // -------------------------------------------------------------------------
-    private static SKSurface CreateTransparentCardSurface(int width, int height, SKColor cardBg, out SKCanvas canvas)
+    private static SKSurface CreateBaseSurface(int width, int height, SKColor cardBg, out SKCanvas canvas)
     {
         var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
         canvas = surface.Canvas;
-        canvas.Clear(SKColors.Transparent);
-        var cardRect = new SKRoundRect(new SKRect(0, 0, width, height), CardCornerRadius, CardCornerRadius);
-        canvas.ClipRoundRect(cardRect, antialias: true);
-        using var fill = MakePaint(cardBg);
-        canvas.DrawRect(new SKRect(0, 0, width, height), fill);
+        canvas.Clear(cardBg);
         return surface;
     }
 
-    private static void DrawXLogo(SKCanvas canvas, float x, float y, float size, SKColor color)
+    private static byte[] FinalizeRoundedPng(SKSurface contentSurface, int width, int height)
     {
-        // Classic X mark: one thick hollow-feel diagonal ribbon + one crisp counter diagonal.
-        using var stroke = new SKPaint { Color = color, IsAntialias = true, IsStroke = true, StrokeWidth = size * 0.13f, StrokeCap = SKStrokeCap.Butt };
-        using var fill = MakePaint(color);
-
-        using var ribbon = new SKPathBuilder();
-        ribbon.MoveTo(x + size * 0.08f, y + size * 0.06f);
-        ribbon.LineTo(x + size * 0.34f, y + size * 0.06f);
-        ribbon.LineTo(x + size * 0.92f, y + size * 0.94f);
-        ribbon.LineTo(x + size * 0.66f, y + size * 0.94f);
-        ribbon.Close();
-        using var rPath = ribbon.Detach();
-        canvas.DrawPath(rPath, fill);
-
-        canvas.DrawLine(x + size * 0.86f, y + size * 0.08f, x + size * 0.14f, y + size * 0.92f, stroke);
+        using var contentImg = contentSurface.Snapshot();
+        using var outSurface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        var outCanvas = outSurface.Canvas;
+        outCanvas.Clear(SKColors.Transparent);
+        using var shader = SKShader.CreateImage(contentImg);
+        using var paint = new SKPaint { IsAntialias = true, Shader = shader };
+        outCanvas.DrawRoundRect(new SKRoundRect(new SKRect(0, 0, width, height), CardCornerRadius, CardCornerRadius), paint);
+        using var finalImg = outSurface.Snapshot();
+        using var data = finalImg.Encode(SKEncodedImageFormat.Png, 95);
+        return data.ToArray();
     }
 
-    private static void DrawBilibiliLogo(SKCanvas canvas, float x, float y, float size, SKColor pink)
+    private static void DrawFooterDivider(SKCanvas canvas, float x, float y, float width, SKColor color)
     {
-        // Signature Bilibili small TV icon: two angled antennae + rounded TV body + slanted eyes.
-        using var stroke = new SKPaint { Color = pink, IsAntialias = true, IsStroke = true, StrokeWidth = 2.1f, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
-        float w = size;
-        float h = size * 0.74f;
-        float bodyY = y + size * 0.24f;
-
-        // Antennae
-        canvas.DrawLine(x + w * 0.26f, y + size * 0.02f, x + w * 0.42f, bodyY, stroke);
-        canvas.DrawLine(x + w * 0.74f, y + size * 0.02f, x + w * 0.58f, bodyY, stroke);
-
-        // Rounded TV screen
-        canvas.DrawRoundRect(new SKRoundRect(new SKRect(x + 1, bodyY, x + w - 1, bodyY + h), 4.5f, 4.5f), stroke);
-
-        // Slanted eyes
-        canvas.DrawLine(x + w * 0.28f, bodyY + h * 0.46f, x + w * 0.40f, bodyY + h * 0.36f, stroke);
-        canvas.DrawLine(x + w * 0.72f, bodyY + h * 0.46f, x + w * 0.60f, bodyY + h * 0.36f, stroke);
+        using var divPaint = new SKPaint { Color = color, StrokeWidth = 1 };
+        canvas.DrawLine(x, y, x + width, y, divPaint);
     }
 
-    private static void DrawPixivLogo(SKCanvas canvas, float x, float y, float size, SKColor blue, SKTypeface bold)
+    private static float GetCenteredBaseline(float centerY, SKFont font)
     {
-        var rect = new SKRect(x, y, x + size, y + size);
-        using var bg = MakePaint(blue);
-        canvas.DrawRoundRect(new SKRoundRect(rect, 6, 6), bg);
-        using var f = new SKFont(bold, size * 0.72f);
-        using var white = MakePaint(SKColors.White);
-        canvas.DrawText("P", rect.MidX, rect.Bottom - size * 0.22f, SKTextAlign.Center, f, white);
+        var m = font.Metrics;
+        return centerY - (m.Ascent + m.Descent) / 2f;
+    }
+
+    private static void DrawSvgIcon(SKCanvas canvas, string svgPathData, float x, float y, float size, SKColor color)
+    {
+        using var path = SKPath.ParseSvgPathData(svgPathData);
+        if (path is null) return;
+        float scale = size / 24f;
+        canvas.Save();
+        canvas.Translate(x, y);
+        canvas.Scale(scale, scale);
+        using var paint = MakePaint(color);
+        canvas.DrawPath(path, paint);
+        canvas.Restore();
+    }
+
+    private static void DrawMetricRow(
+        SKCanvas canvas,
+        IReadOnlyList<MetricItem> items,
+        float startX,
+        float centerY,
+        SKFont font,
+        SKColor color,
+        float iconSize,
+        float gap)
+    {
+        float x = startX;
+        float baselineY = GetCenteredBaseline(centerY, font);
+        using var paint = MakePaint(color);
+
+        foreach (var item in items)
+        {
+            DrawSvgIcon(canvas, item.SvgPath, x, centerY - iconSize / 2f, iconSize, color);
+            x += iconSize + 5f;
+            canvas.DrawText(item.Value, x, baselineY, SKTextAlign.Left, font, paint);
+            x += font.MeasureText(item.Value) + gap;
+        }
+    }
+
+    private static string CleanPlaceholderSummary(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        string t = raw.Trim();
+        return t is "-" or "—" or "–" or "暂无简介" ? "" : t;
     }
 
     // -------------------------------------------------------------------------
@@ -713,7 +767,16 @@ public sealed class LinkCardRenderer
     // -------------------------------------------------------------------------
     // Shared Drawing & Typography Helpers
     // -------------------------------------------------------------------------
-    private static void DrawCircleAvatar(SKCanvas canvas, SKBitmap? avatar, float x, float y, float size, SKColor fallbackBg, string name, SKTypeface bold)
+    private static void DrawCircleAvatar(
+        SKCanvas canvas,
+        SKBitmap? avatar,
+        float x,
+        float y,
+        float size,
+        SKColor fallbackBg,
+        SKColor ringColor,
+        string name,
+        SKTypeface bold)
     {
         var rect = new SKRect(x, y, x + size, y + size);
         canvas.Save();
@@ -729,19 +792,30 @@ public sealed class LinkCardRenderer
             string ch = string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[..1].ToUpperInvariant();
             using var f = new SKFont(bold, size * 0.46f);
             using var white = MakePaint(SKColors.White);
-            canvas.DrawText(ch, rect.MidX, rect.MidY + size * 0.16f, SKTextAlign.Center, f, white);
+            canvas.DrawText(ch, rect.MidX, GetCenteredBaseline(rect.MidY, f), SKTextAlign.Center, f, white);
         }
         canvas.Restore();
+
+        // Adaptive subtle contrast ring so dark avatars stand out on dark cards and light avatars stand out on light cards.
+        using var ringPaint = new SKPaint
+        {
+            Color = ringColor,
+            IsAntialias = true,
+            IsStroke = true,
+            StrokeWidth = 1.5f,
+        };
+        canvas.DrawCircle(rect.MidX, rect.MidY, size / 2f - 0.75f, ringPaint);
     }
 
-    private static void DrawPill(SKCanvas canvas, string text, float x, float y, SKFont font, SKColor bg, SKColor fg, out float pillWidth)
+    private static void DrawPillCentered(SKCanvas canvas, string text, float x, float centerY, SKFont font, SKColor bg, SKColor fg, out float pillWidth)
     {
         pillWidth = font.MeasureText(text) + 16;
-        const float h = 23;
+        const float h = 23f;
+        float top = centerY - h / 2f;
         using var bgPaint = MakePaint(bg);
         using var fgPaint = MakePaint(fg);
-        canvas.DrawRoundRect(new SKRoundRect(new SKRect(x, y, x + pillWidth, y + h), 7, 7), bgPaint);
-        canvas.DrawText(text, x + 8, y + 16, SKTextAlign.Left, font, fgPaint);
+        canvas.DrawRoundRect(new SKRoundRect(new SKRect(x, top, x + pillWidth, top + h), 7, 7), bgPaint);
+        canvas.DrawText(text, x + 8, GetCenteredBaseline(centerY, font), SKTextAlign.Left, font, fgPaint);
     }
 
     private static float ComputeMediaGridHeight(List<SKBitmap> images, float width, float maxSingleHeight)
@@ -812,31 +886,31 @@ public sealed class LinkCardRenderer
         canvas.Restore();
     }
 
-    private static List<string> BuildXStats(LinkParseResult r)
+    private static List<MetricItem> BuildXStats(LinkParseResult r)
     {
-        var list = new List<string>();
-        if (r.Stats.TryGetValue("replies", out string? rep)) list.Add($"回复 {rep}");
-        if (r.Stats.TryGetValue("retweets", out string? rt)) list.Add($"转发 {rt}");
-        if (r.Stats.TryGetValue("likes", out string? lk)) list.Add($"喜欢 {lk}");
-        if (r.Stats.TryGetValue("views", out string? vw)) list.Add($"浏览 {vw}");
+        var list = new List<MetricItem>();
+        if (r.Stats.TryGetValue("replies", out string? rep)) list.Add(new MetricItem(SvgReply, rep));
+        if (r.Stats.TryGetValue("retweets", out string? rt)) list.Add(new MetricItem(SvgRetweet, rt));
+        if (r.Stats.TryGetValue("likes", out string? lk)) list.Add(new MetricItem(SvgHeart, lk));
+        if (r.Stats.TryGetValue("views", out string? vw)) list.Add(new MetricItem(SvgEye, vw));
         return list;
     }
 
-    private static List<string> BuildBilibiliStats(LinkParseResult r)
+    private static List<MetricItem> BuildBilibiliStats(LinkParseResult r)
     {
-        var list = new List<string>();
-        if (r.Stats.TryGetValue("likes", out string? lk)) list.Add($"赞 {lk}");
-        if (r.Stats.TryGetValue("coin", out string? cn)) list.Add($"币 {cn}");
-        if (r.Stats.TryGetValue("favorite", out string? fav)) list.Add($"藏 {fav}");
+        var list = new List<MetricItem>();
+        if (r.Stats.TryGetValue("likes", out string? lk)) list.Add(new MetricItem(SvgThumbUp, lk));
+        if (r.Stats.TryGetValue("coin", out string? cn)) list.Add(new MetricItem(SvgCoin, cn));
+        if (r.Stats.TryGetValue("favorite", out string? fav)) list.Add(new MetricItem(SvgStar, fav));
         return list;
     }
 
-    private static List<string> BuildPixivStats(LinkParseResult r)
+    private static List<MetricItem> BuildPixivStats(LinkParseResult r)
     {
-        var list = new List<string>();
-        if (r.Stats.TryGetValue("bookmarks", out string? bm)) list.Add($"收藏 {bm}");
-        if (r.Stats.TryGetValue("likes", out string? lk)) list.Add($"赞 {lk}");
-        if (r.Stats.TryGetValue("views", out string? vw)) list.Add($"浏览 {vw}");
+        var list = new List<MetricItem>();
+        if (r.Stats.TryGetValue("bookmarks", out string? bm)) list.Add(new MetricItem(SvgHeart, bm));
+        if (r.Stats.TryGetValue("likes", out string? lk)) list.Add(new MetricItem(SvgThumbUp, lk));
+        if (r.Stats.TryGetValue("views", out string? vw)) list.Add(new MetricItem(SvgEye, vw));
         return list;
     }
 
@@ -858,6 +932,7 @@ public sealed class LinkCardRenderer
             return new CardPalette(
                 CardBg: cardBg,
                 Divider: new SKColor(44, 51, 63),
+                AvatarRing: new SKColor(255, 255, 255, 62),
                 MediaSlotBg: new SKColor(15, 18, 24),
                 TextPrimary: new SKColor(238, 241, 246),
                 TextSecondary: new SKColor(154, 165, 181),
@@ -870,6 +945,7 @@ public sealed class LinkCardRenderer
         return new CardPalette(
             CardBg: SKColors.White,
             Divider: new SKColor(235, 238, 242),
+            AvatarRing: new SKColor(0, 0, 0, 36),
             MediaSlotBg: new SKColor(244, 246, 249),
             TextPrimary: new SKColor(20, 23, 28),
             TextSecondary: new SKColor(83, 100, 113),
@@ -1012,12 +1088,5 @@ public sealed class LinkCardRenderer
             if (MeasureTextWithEmoji(cand, font) <= maxWidth) return cand;
         }
         return "…";
-    }
-
-    private static byte[] EncodePng(SKSurface surface)
-    {
-        using var img = surface.Snapshot();
-        using var data = img.Encode(SKEncodedImageFormat.Png, 95);
-        return data.ToArray();
     }
 }
