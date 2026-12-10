@@ -354,6 +354,7 @@ public sealed class QqLinkPipelineTests
         try
         {
             await serverReady.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(() => client.IsConnected, timeoutMs: 5000);
             string? auth = await receivedAuth.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal($"Bearer {mockAuth}", auth);
 
