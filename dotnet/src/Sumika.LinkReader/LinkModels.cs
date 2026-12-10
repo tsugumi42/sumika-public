@@ -23,6 +23,7 @@ public sealed record QuotedLinkPost
     public string AuthorHandle { get; init; } = "";
     public string AuthorAvatarUrl { get; init; } = "";
     public string Text { get; init; } = "";
+    public string TranslatedText { get; init; } = "";
     public string ThumbnailUrl { get; init; } = "";
 }
 
@@ -37,6 +38,8 @@ public sealed record LinkParseResult
     public string AuthorHandle { get; init; } = "";
     public string AuthorAvatarUrl { get; init; } = "";
     public string Summary { get; init; } = "";
+    public string TranslatedSummary { get; init; } = "";
+    public string TranslationMeta { get; init; } = "";
     public string PublishedAt { get; init; } = "";
     public long PublishedAtMs { get; init; }
     public string DurationText { get; init; } = "";

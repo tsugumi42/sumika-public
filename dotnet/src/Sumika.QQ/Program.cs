@@ -433,6 +433,8 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
         string brand = doc.RootElement.TryGetProperty("brand", out var br) && !string.IsNullOrWhiteSpace(br.GetString())
             ? br.GetString()!
             : store.GetConfig().LinkXBrandStyle;
+        string? translatedSummary = doc.RootElement.TryGetProperty("translatedSummary", out var ts) ? ts.GetString() : null;
+        string? translatedQuote = doc.RootElement.TryGetProperty("translatedQuote", out var tq) ? tq.GetString() : null;
         if (string.IsNullOrWhiteSpace(url))
         {
             return Results.BadRequest(new { ok = false, error = "missing url" });
@@ -441,6 +443,14 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
         if (!parsed.Ok)
         {
             return Results.BadRequest(new { ok = false, error = parsed.Error ?? "parse failed" });
+        }
+        if (!string.IsNullOrWhiteSpace(translatedSummary))
+        {
+            parsed = parsed with { TranslatedSummary = translatedSummary.Trim(), TranslationMeta = "译文" };
+        }
+        if (!string.IsNullOrWhiteSpace(translatedQuote) && parsed.QuotedPost is not null)
+        {
+            parsed = parsed with { QuotedPost = parsed.QuotedPost with { TranslatedText = translatedQuote.Trim() } };
         }
 
         async Task<byte[]?> TryFetchAsync(string? target)

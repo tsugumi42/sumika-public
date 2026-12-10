@@ -128,7 +128,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
                     Author = string.IsNullOrWhiteSpace(qAuthor) ? $"@{qHandle}" : qAuthor.Trim(),
                     AuthorHandle = string.IsNullOrWhiteSpace(qHandle) ? "" : $"@{qHandle}",
                     AuthorAvatarUrl = qAvatar,
-                    Text = LinkHttpHelper.TruncatePreservingNewlines(qText, 180),
+                    Text = LinkHttpHelper.TruncatePreservingNewlines(qText, 1500),
                     ThumbnailUrl = qThumb,
                 };
             }
@@ -229,7 +229,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             QuotedPost = quotedPost,
             MediaSlots = mediaSlots,
             Stats = stats,
-            Summary = LinkHttpHelper.TruncatePreservingNewlines(text, options.MaxSummaryChars),
+            Summary = LinkHttpHelper.TruncatePreservingNewlines(text, 4000),
             ImageUrls = images,
             VideoUrls = videos,
             FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),

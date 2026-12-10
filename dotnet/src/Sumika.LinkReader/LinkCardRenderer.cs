@@ -63,12 +63,6 @@ public sealed class LinkCardRenderer
     private const string SvgTwitterHeartOutline =
         "M16.697 5.5c-1.222-.06-2.679.51-3.89 2.16l-.805 1.09-.806-1.09C9.984 6.01 8.526 5.44 7.304 5.5c-1.243.07-2.349.78-2.91 1.91-.552 1.12-.633 2.78.479 4.82 1.074 1.97 3.257 4.27 7.129 6.61 3.87-2.34 6.052-4.64 7.126-6.61 1.111-2.04 1.03-3.7.477-4.82-.561-1.13-1.666-1.84-2.908-1.91zm4.187 7.69c-1.351 2.48-4.001 5.12-8.379 7.67l-.503.3-.504-.3c-4.379-2.55-7.029-5.19-8.382-7.67-1.36-2.5-1.41-4.86-.514-6.67.887-1.79 2.647-2.91 4.601-3.01 1.651-.09 3.368.56 4.798 2.01 1.429-1.45 3.146-2.1 4.796-2.01 1.954.1 3.714 1.22 4.601 3.01.896 1.81.846 4.17-.514 6.67z";
 
-    private const string SvgBookmark =
-        "M4 4.5C4 3.12 5.119 2 6.5 2h11C18.881 2 20 3.12 20 4.5v18.44l-8-5.71-8 5.71V4.5zM6.5 4c-.276 0-.5.22-.5.5v14.56l6-4.29 6 4.29V4.5c0-.28-.224-.5-.5-.5h-11z";
-
-    private const string SvgShare =
-        "M12 2.59l5.7 5.7-1.41 1.42L13 6.41V16h-2V6.41l-3.3 3.3-1.41-1.42L12 2.59zM21 15l-.02 3.51c0 1.38-1.12 2.49-2.5 2.49H5.5C4.11 21 3 19.88 3 18.5V15h2v3.5c0 .28.22.5.5.5h12.98c.28 0 .5-.22.5-.5L19 15h2z";
-
     private const string SvgHeart =
         "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z";
 
@@ -196,20 +190,41 @@ public sealed class LinkCardRenderer
         using var quoteBodyFont = new SKFont(regular, 15f);
 
         string bodyText = CleanPlaceholderSummary(!string.IsNullOrWhiteSpace(result.Summary) ? result.Summary : result.Title);
-        var bodyLines = WrapTextSmart(bodyText, bodyFont, contentW, maxLines: 8);
+        var bodyLines = WrapTextSmart(bodyText, bodyFont, contentW, maxLines: 80);
         const float bodyLineH = 30;
+
+        // Optional main tweet translation block (unfolded)
+        string transText = CleanPlaceholderSummary(result.TranslatedSummary);
+        const float transPadX = 14f;
+        const float transPadY = 11f;
+        using var transLabelFont = new SKFont(bold, 12.5f);
+        using var transBodyFont = new SKFont(regular, 18.5f);
+        const float transLineH = 27f;
+        var transLines = !string.IsNullOrWhiteSpace(transText)
+            ? WrapTextSmart(transText, transBodyFont, contentW - transPadX * 2 - 4f, maxLines: 80)
+            : [];
+        float transBoxH = transLines.Count > 0 ? transPadY * 2 + 18 + 6 + transLines.Count * transLineH : 0;
+
         float mediaH = ComputeMediaGridHeight(images, contentW, maxSingleHeight: 400);
 
-        // Optional Quote Tweet box height calculation
+        // Optional Quote Tweet box (unfolded + optional quote translation)
         List<string> quoteLines = [];
+        List<string> quoteTransLines = [];
         float quoteBoxH = 0;
         if (result.QuotedPost is not null)
         {
             const float qPad = 14f;
             float qTextW = contentW - qPad * 2 - (quoteThumb is not null ? 86 : 0);
-            quoteLines = WrapTextSmart(result.QuotedPost.Text, quoteBodyFont, qTextW, maxLines: 3);
-            float qInnerH = 22 + (quoteLines.Count > 0 ? 8 + quoteLines.Count * 21 : 0);
-            quoteBoxH = qPad * 2 + Math.Max(qInnerH, quoteThumb is not null ? 74 : 0);
+            quoteLines = WrapTextSmart(result.QuotedPost.Text, quoteBodyFont, qTextW, maxLines: 30);
+            string qTrans = CleanPlaceholderSummary(result.QuotedPost.TranslatedText);
+            if (!string.IsNullOrWhiteSpace(qTrans))
+            {
+                quoteTransLines = WrapTextSmart(qTrans, quoteBodyFont, contentW - qPad * 2 - 10f, maxLines: 30);
+            }
+            float qMainH = 22 + (quoteLines.Count > 0 ? 8 + quoteLines.Count * 22 : 0);
+            float qTopBlockH = Math.Max(qMainH, quoteThumb is not null ? 74 : 0);
+            float qTransBlockH = quoteTransLines.Count > 0 ? 10 + 18 + 4 + quoteTransLines.Count * 22 : 0;
+            quoteBoxH = qPad * 2 + qTopBlockH + qTransBlockH;
         }
 
         string detailTime = FormatTweetDetailTimestamp(result);
@@ -221,6 +236,7 @@ public sealed class LinkCardRenderer
         float bodySectionH = pad
             + avatarSize
             + (bodyLines.Count > 0 ? 14 + bodyLines.Count * bodyLineH : 0)
+            + (transBoxH > 0 ? 12 + transBoxH : 0)
             + (mediaH > 0 ? 14 + mediaH : 0)
             + (quoteBoxH > 0 ? 12 + quoteBoxH : 0)
             + (hasTimeRow ? 16 + 22 : 0)
@@ -268,6 +284,29 @@ public sealed class LinkCardRenderer
             }
         }
 
+        // Main tweet translation block
+        if (transBoxH > 0)
+        {
+            y += 12;
+            var tRect = new SKRect(pad, y, pad + contentW, y + transBoxH);
+            using var tBg = MakePaint(p.Accent.WithAlpha(isDark ? (byte)22 : (byte)14));
+            canvas.DrawRoundRect(new SKRoundRect(tRect, 12, 12), tBg);
+            using var tBar = MakePaint(p.Accent);
+            canvas.DrawRoundRect(new SKRoundRect(new SKRect(pad, y + 10, pad + 3.5f, y + transBoxH - 10), 2, 2), tBar);
+
+            string tLabel = string.IsNullOrWhiteSpace(result.TranslationMeta) ? "译文" : result.TranslationMeta.Trim();
+            float tx = pad + transPadX + 4f;
+            float ty = y + transPadY;
+            canvas.DrawText(tLabel, tx, ty + 13, SKTextAlign.Left, transLabelFont, accentPaint);
+            ty += 24;
+            foreach (string tl in transLines)
+            {
+                DrawHighlightedLineWithEmoji(canvas, tl, tx, ty + 19, transBodyFont, primaryPaint, accentPaint);
+                ty += transLineH;
+            }
+            y += transBoxH;
+        }
+
         if (mediaH > 0)
         {
             y += 14;
@@ -302,8 +341,8 @@ public sealed class LinkCardRenderer
             float qLineY = qy + 28;
             foreach (string ql in quoteLines)
             {
-                DrawHighlightedLineWithEmoji(canvas, ql, qx, qLineY + 14, quoteBodyFont, primaryPaint, accentPaint);
-                qLineY += 21;
+                DrawHighlightedLineWithEmoji(canvas, ql, qx, qLineY + 15, quoteBodyFont, primaryPaint, accentPaint);
+                qLineY += 22;
             }
 
             if (quoteThumb is not null)
@@ -313,6 +352,27 @@ public sealed class LinkCardRenderer
                 canvas.ClipRoundRect(new SKRoundRect(qtRect, 10, 10), antialias: true);
                 DrawCenterCropped(canvas, quoteThumb, qtRect);
                 canvas.Restore();
+            }
+
+            if (quoteTransLines.Count > 0)
+            {
+                float qTopEnd = y + qPad + Math.Max(22 + (quoteLines.Count > 0 ? 8 + quoteLines.Count * 22 : 0), quoteThumb is not null ? 74 : 0);
+                float qtDivY = qTopEnd + 8;
+                using var qDivPaint = new SKPaint { Color = p.Divider, StrokeWidth = 1 };
+                canvas.DrawLine(qx, qtDivY, qRect.Right - qPad, qtDivY, qDivPaint);
+
+                float qtTextY = qtDivY + 10;
+                using var qBar = MakePaint(p.Accent);
+                float qTransBodyH = 18 + 4 + quoteTransLines.Count * 22;
+                canvas.DrawRoundRect(new SKRoundRect(new SKRect(qx, qtTextY, qx + 3f, qtTextY + qTransBodyH - 4), 1.5f, 1.5f), qBar);
+
+                canvas.DrawText("译文", qx + 10, qtTextY + 13, SKTextAlign.Left, transLabelFont, accentPaint);
+                qtTextY += 22;
+                foreach (string qtl in quoteTransLines)
+                {
+                    DrawHighlightedLineWithEmoji(canvas, qtl, qx + 10, qtTextY + 15, quoteBodyFont, primaryPaint, accentPaint);
+                    qtTextY += 22;
+                }
             }
 
             y += quoteBoxH;
@@ -1161,11 +1221,6 @@ public sealed class LinkCardRenderer
         if (r.Stats.TryGetValue("replies", out string? rep)) list.Add(new MetricItem(SvgReply, rep));
         if (r.Stats.TryGetValue("retweets", out string? rt)) list.Add(new MetricItem(SvgRetweet, rt));
         if (r.Stats.TryGetValue("likes", out string? lk)) list.Add(new MetricItem(SvgTwitterHeartOutline, lk));
-        if (list.Count > 0)
-        {
-            list.Add(new MetricItem(SvgBookmark, ""));
-            list.Add(new MetricItem(SvgShare, ""));
-        }
         return list;
     }
 
