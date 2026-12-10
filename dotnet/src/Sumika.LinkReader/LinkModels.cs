@@ -10,6 +10,13 @@ public sealed record LinkReaderOptions
     public bool AllowLoopbackForTesting { get; init; }
 }
 
+public sealed record LinkMediaSlot
+{
+    public string ThumbnailUrl { get; init; } = "";
+    public bool IsVideo { get; init; }
+    public string DurationText { get; init; } = "";
+}
+
 public sealed record QuotedLinkPost
 {
     public string Author { get; init; } = "";
@@ -36,6 +43,7 @@ public sealed record LinkParseResult
     public bool IsVideo { get; init; }
     public int MediaCount { get; init; }
     public QuotedLinkPost? QuotedPost { get; init; }
+    public List<LinkMediaSlot> MediaSlots { get; init; } = [];
     public Dictionary<string, string> Stats { get; init; } = [];
     public List<string> ImageUrls { get; init; } = [];
     public List<string> VideoUrls { get; init; } = [];

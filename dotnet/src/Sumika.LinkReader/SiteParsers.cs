@@ -142,30 +142,71 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
 
         var images = new List<string>();
         var videos = new List<string>();
+        var mediaSlots = new List<LinkMediaSlot>();
         if (tweet.TryGetProperty("media", out var media)
             && media.ValueKind == JsonValueKind.Object)
         {
-            if (media.TryGetProperty("photos", out var photos) && photos.ValueKind == JsonValueKind.Array)
+            if (media.TryGetProperty("all", out var allArr) && allArr.ValueKind == JsonValueKind.Array && allArr.GetArrayLength() > 0)
             {
-                foreach (var p in photos.EnumerateArray())
+                foreach (var item in allArr.EnumerateArray())
                 {
-                    if (p.TryGetProperty("url", out var u) && !string.IsNullOrWhiteSpace(u.GetString()))
+                    string mType = item.TryGetProperty("type", out var mt) ? (mt.GetString() ?? "") : "";
+                    if (string.Equals(mType, "video", StringComparison.OrdinalIgnoreCase) || string.Equals(mType, "gif", StringComparison.OrdinalIgnoreCase))
                     {
-                        images.Add(u.GetString()!);
+                        string vUrl = item.TryGetProperty("url", out var vu) ? (vu.GetString() ?? "") : "";
+                        string thUrl = item.TryGetProperty("thumbnail_url", out var th) ? (th.GetString() ?? "") : "";
+                        long durSec = (long)Math.Round(item.TryGetProperty("duration", out var dEl) && dEl.TryGetDouble(out double dv) ? dv : 0);
+                        if (!string.IsNullOrWhiteSpace(vUrl)) videos.Add(vUrl);
+                        if (!string.IsNullOrWhiteSpace(thUrl))
+                        {
+                            images.Add(thUrl);
+                            mediaSlots.Add(new LinkMediaSlot
+                            {
+                                ThumbnailUrl = thUrl,
+                                IsVideo = true,
+                                DurationText = string.Equals(mType, "gif", StringComparison.OrdinalIgnoreCase) ? "GIF" : LinkHttpHelper.FormatDuration(durSec),
+                            });
+                        }
+                    }
+                    else
+                    {
+                        string pUrl = item.TryGetProperty("url", out var pu) ? (pu.GetString() ?? "") : "";
+                        if (!string.IsNullOrWhiteSpace(pUrl))
+                        {
+                            images.Add(pUrl);
+                            mediaSlots.Add(new LinkMediaSlot { ThumbnailUrl = pUrl, IsVideo = false });
+                        }
                     }
                 }
             }
-            if (media.TryGetProperty("videos", out var vids) && vids.ValueKind == JsonValueKind.Array)
+            else
             {
-                foreach (var v in vids.EnumerateArray())
+                if (media.TryGetProperty("photos", out var photos) && photos.ValueKind == JsonValueKind.Array)
                 {
-                    if (v.TryGetProperty("url", out var u) && !string.IsNullOrWhiteSpace(u.GetString()))
+                    foreach (var p in photos.EnumerateArray())
                     {
-                        videos.Add(u.GetString()!);
+                        if (p.TryGetProperty("url", out var u) && !string.IsNullOrWhiteSpace(u.GetString()))
+                        {
+                            string uStr = u.GetString()!;
+                            images.Add(uStr);
+                            mediaSlots.Add(new LinkMediaSlot { ThumbnailUrl = uStr, IsVideo = false });
+                        }
                     }
-                    if (v.TryGetProperty("thumbnail_url", out var th) && !string.IsNullOrWhiteSpace(th.GetString()))
+                }
+                if (media.TryGetProperty("videos", out var vids) && vids.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var v in vids.EnumerateArray())
                     {
-                        images.Add(th.GetString()!);
+                        if (v.TryGetProperty("url", out var u) && !string.IsNullOrWhiteSpace(u.GetString()))
+                        {
+                            videos.Add(u.GetString()!);
+                        }
+                        if (v.TryGetProperty("thumbnail_url", out var th) && !string.IsNullOrWhiteSpace(th.GetString()))
+                        {
+                            string thStr = th.GetString()!;
+                            images.Add(thStr);
+                            mediaSlots.Add(new LinkMediaSlot { ThumbnailUrl = thStr, IsVideo = true });
+                        }
                     }
                 }
             }
@@ -186,6 +227,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             IsVideo = videos.Count > 0,
             MediaCount = Math.Max(images.Count, videos.Count),
             QuotedPost = quotedPost,
+            MediaSlots = mediaSlots,
             Stats = stats,
             Summary = LinkHttpHelper.TruncatePreservingNewlines(text, options.MaxSummaryChars),
             ImageUrls = images,

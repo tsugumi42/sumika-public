@@ -34,9 +34,6 @@ public sealed class LinkCardRenderer
     private const string SvgTwitterBirdLogo =
         "M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-7.496 13.998-13.985 0-.21 0-.42-.015-.63A9.935 9.935 0 0024 4.59z";
 
-    private const string SvgBookmark =
-        "M6 3h12a2 2 0 0 1 2 2v16l-8-4-8 4V5a2 2 0 0 1 2-2zm0 2v12.8l6-3 6 3V5H6z";
-
     private const string SvgPixivLogo =
         "M4.94 0A4.953 4.953 0 0 0 0 4.94v14.12A4.953 4.953 0 0 0 4.94 24h14.12A4.953 4.953 0 0 0 24 19.06c-.014 1.355 0-14.12 0-14.12A4.953 4.953 0 0 0 19.06 0Zm1.783 5.465h.904a.37.37 0 0 1 .31.17l.752 1.17a6.172 6.172 0 0 1 10.01 4.834 6.172 6.172 0 0 1-9.394 5.265v2.016a.37.37 0 0 1-.37.367H6.724a.37.37 0 0 1-.37-.367V5.834a.37.37 0 0 1 .37-.37m5.804 2.951a3.222 3.222 0 1 0-.002 6.443 3.222 3.222 0 0 0 .002-6.443";
 
@@ -56,11 +53,21 @@ public sealed class LinkCardRenderer
     private const string SvgDanmaku =
         "M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm2.5 4.2v1.8h7V8.2h-7zm0 3.6v1.8h11v-1.8h-11z";
 
+    // Official 24x24 Twitter/X action bar SVG paths extracted directly from live X DOM
     private const string SvgReply =
-        "M20 3H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h3.5l3.5 3.5 3.5-3.5H20a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 13h-6.3L11 18.7 8.3 16H4V5h16v11z";
+        "M1.751 10c0-4.42 3.584-8 8.005-8h4.366c4.49 0 8.129 3.64 8.129 8.13 0 2.96-1.607 5.68-4.196 7.11l-8.054 4.46v-3.69h-.067c-4.49.1-8.183-3.51-8.183-8.01zm8.005-6c-3.317 0-6.005 2.69-6.005 6 0 3.37 2.77 6.08 6.138 6.01l.351-.01h1.761v2.3l5.087-2.81c1.951-1.08 3.163-3.13 3.163-5.36 0-3.39-2.744-6.13-6.129-6.13H9.756z";
 
     private const string SvgRetweet =
-        "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z";
+        "M4.5 3.88l4.432 4.14-1.364 1.46L5.5 7.55V16c0 1.1.896 2 2 2H13v2H7.5c-2.209 0-4-1.79-4-4V7.55L1.432 9.48.068 8.02 4.5 3.88zM16.5 6H11V4h5.5c2.209 0 4 1.79 4 4v8.45l2.068-1.93 1.364 1.46-4.432 4.14-4.432-4.14 1.364-1.46 2.068 1.93V8c0-1.1-.896-2-2-2z";
+
+    private const string SvgTwitterHeartOutline =
+        "M16.697 5.5c-1.222-.06-2.679.51-3.89 2.16l-.805 1.09-.806-1.09C9.984 6.01 8.526 5.44 7.304 5.5c-1.243.07-2.349.78-2.91 1.91-.552 1.12-.633 2.78.479 4.82 1.074 1.97 3.257 4.27 7.129 6.61 3.87-2.34 6.052-4.64 7.126-6.61 1.111-2.04 1.03-3.7.477-4.82-.561-1.13-1.666-1.84-2.908-1.91zm4.187 7.69c-1.351 2.48-4.001 5.12-8.379 7.67l-.503.3-.504-.3c-4.379-2.55-7.029-5.19-8.382-7.67-1.36-2.5-1.41-4.86-.514-6.67.887-1.79 2.647-2.91 4.601-3.01 1.651-.09 3.368.56 4.798 2.01 1.429-1.45 3.146-2.1 4.796-2.01 1.954.1 3.714 1.22 4.601 3.01.896 1.81.846 4.17-.514 6.67z";
+
+    private const string SvgBookmark =
+        "M4 4.5C4 3.12 5.119 2 6.5 2h11C18.881 2 20 3.12 20 4.5v18.44l-8-5.71-8 5.71V4.5zM6.5 4c-.276 0-.5.22-.5.5v14.56l6-4.29 6 4.29V4.5c0-.28-.224-.5-.5-.5h-11z";
+
+    private const string SvgShare =
+        "M12 2.59l5.7 5.7-1.41 1.42L13 6.41V16h-2V6.41l-3.3 3.3-1.41-1.42L12 2.59zM21 15l-.02 3.51c0 1.38-1.12 2.49-2.5 2.49H5.5C4.11 21 3 19.88 3 18.5V15h2v3.5c0 .28.22.5.5.5h12.98c.28 0 .5-.22.5-.5L19 15h2z";
 
     private const string SvgHeart =
         "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z";
@@ -265,7 +272,7 @@ public sealed class LinkCardRenderer
         {
             y += 14;
             var mediaRect = new SKRect(pad, y, pad + contentW, y + mediaH);
-            DrawMediaGrid(canvas, images, mediaRect, 16, p.MediaSlotBg, result.IsVideo, p.Accent, gap: 2f, borderColor: mediaBorderColor);
+            DrawMediaGrid(canvas, images, mediaRect, 16, p.MediaSlotBg, result.IsVideo, p.Accent, bold, gap: 2f, borderColor: mediaBorderColor, slots: result.MediaSlots, totalMediaCount: result.MediaCount);
             y += mediaH;
         }
 
@@ -1031,60 +1038,99 @@ public sealed class LinkCardRenderer
         SKRect area,
         float radius,
         SKColor slotBg,
-        bool isVideo,
+        bool isVideoFallback,
         SKColor accent,
+        SKTypeface bold,
         float gap = 4f,
-        SKColor? borderColor = null)
+        SKColor? borderColor = null,
+        IReadOnlyList<LinkMediaSlot>? slots = null,
+        int totalMediaCount = 0)
     {
         canvas.Save();
         canvas.ClipRoundRect(new SKRoundRect(area, radius, radius), antialias: true);
         using var bg = MakePaint(slotBg);
         canvas.DrawRect(area, bg);
 
+        var cellRects = new List<SKRect>(4);
         if (images.Count == 1)
         {
-            DrawCenterCropped(canvas, images[0], area);
+            cellRects.Add(area);
         }
         else if (images.Count == 2)
         {
             float halfW = (area.Width - gap) / 2f;
-            DrawCenterCropped(canvas, images[0], new SKRect(area.Left, area.Top, area.Left + halfW, area.Bottom));
-            DrawCenterCropped(canvas, images[1], new SKRect(area.Left + halfW + gap, area.Top, area.Right, area.Bottom));
+            cellRects.Add(new SKRect(area.Left, area.Top, area.Left + halfW, area.Bottom));
+            cellRects.Add(new SKRect(area.Left + halfW + gap, area.Top, area.Right, area.Bottom));
         }
         else if (images.Count == 3)
         {
             float halfW = (area.Width - gap) / 2f;
             float halfH = (area.Height - gap) / 2f;
-            DrawCenterCropped(canvas, images[0], new SKRect(area.Left, area.Top, area.Left + halfW, area.Bottom));
-            DrawCenterCropped(canvas, images[1], new SKRect(area.Left + halfW + gap, area.Top, area.Right, area.Top + halfH));
-            DrawCenterCropped(canvas, images[2], new SKRect(area.Left + halfW + gap, area.Top + halfH + gap, area.Right, area.Bottom));
+            cellRects.Add(new SKRect(area.Left, area.Top, area.Left + halfW, area.Bottom));
+            cellRects.Add(new SKRect(area.Left + halfW + gap, area.Top, area.Right, area.Top + halfH));
+            cellRects.Add(new SKRect(area.Left + halfW + gap, area.Top + halfH + gap, area.Right, area.Bottom));
         }
         else
         {
             float halfW = (area.Width - gap) / 2f;
             float halfH = (area.Height - gap) / 2f;
-            DrawCenterCropped(canvas, images[0], new SKRect(area.Left, area.Top, area.Left + halfW, area.Top + halfH));
-            DrawCenterCropped(canvas, images[1], new SKRect(area.Left + halfW + gap, area.Top, area.Right, area.Top + halfH));
-            DrawCenterCropped(canvas, images[2], new SKRect(area.Left, area.Top + halfH + gap, area.Left + halfW, area.Bottom));
-            DrawCenterCropped(canvas, images[3], new SKRect(area.Left + halfW + gap, area.Top + halfH + gap, area.Right, area.Bottom));
+            cellRects.Add(new SKRect(area.Left, area.Top, area.Left + halfW, area.Top + halfH));
+            cellRects.Add(new SKRect(area.Left + halfW + gap, area.Top, area.Right, area.Top + halfH));
+            cellRects.Add(new SKRect(area.Left, area.Top + halfH + gap, area.Left + halfW, area.Bottom));
+            cellRects.Add(new SKRect(area.Left + halfW + gap, area.Top + halfH + gap, area.Right, area.Bottom));
         }
 
-        if (isVideo)
+        using var pillFont = new SKFont(bold, 12.5f);
+        for (int i = 0; i < cellRects.Count && i < images.Count; i++)
         {
-            float cx = area.MidX;
-            float cy = area.MidY;
-            using var circle = MakePaint(accent.WithAlpha(220));
-            using var ring = new SKPaint { Color = SKColors.White, IsAntialias = true, IsStroke = true, StrokeWidth = 2.5f };
-            canvas.DrawCircle(cx, cy, 28, circle);
-            canvas.DrawCircle(cx, cy, 28, ring);
-            using var triBuilder = new SKPathBuilder();
-            triBuilder.MoveTo(cx - 7, cy - 11);
-            triBuilder.LineTo(cx + 13, cy);
-            triBuilder.LineTo(cx - 7, cy + 11);
-            triBuilder.Close();
-            using var tri = triBuilder.Detach();
-            using var white = MakePaint(SKColors.White);
-            canvas.DrawPath(tri, white);
+            var rect = cellRects[i];
+            DrawCenterCropped(canvas, images[i], rect);
+
+            bool cellIsVideo = slots is { Count: > 0 } && i < slots.Count
+                ? slots[i].IsVideo
+                : (images.Count == 1 && isVideoFallback);
+
+            if (cellIsVideo)
+            {
+                float r = images.Count == 1 ? 28f : 21f;
+                float cx = rect.MidX;
+                float cy = rect.MidY;
+                using var circle = MakePaint(accent.WithAlpha(228));
+                using var ring = new SKPaint { Color = SKColors.White, IsAntialias = true, IsStroke = true, StrokeWidth = 2.5f };
+                canvas.DrawCircle(cx, cy, r, circle);
+                canvas.DrawCircle(cx, cy, r, ring);
+
+                float triScale = r / 28f;
+                using var triBuilder = new SKPathBuilder();
+                triBuilder.MoveTo(cx - 7f * triScale, cy - 10.5f * triScale);
+                triBuilder.LineTo(cx + 12.5f * triScale, cy);
+                triBuilder.LineTo(cx - 7f * triScale, cy + 10.5f * triScale);
+                triBuilder.Close();
+                using var tri = triBuilder.Detach();
+                using var white = MakePaint(SKColors.White);
+                canvas.DrawPath(tri, white);
+
+                string dur = slots is { Count: > 0 } && i < slots.Count ? slots[i].DurationText : "";
+                if (!string.IsNullOrWhiteSpace(dur))
+                {
+                    float dw = pillFont.MeasureText(dur) + 12;
+                    var durRect = new SKRect(rect.Left + 8, rect.Bottom - 28, rect.Left + 8 + dw, rect.Bottom - 8);
+                    using var durBg = MakePaint(new SKColor(0, 0, 0, 185));
+                    canvas.DrawRoundRect(new SKRoundRect(durRect, 5, 5), durBg);
+                    canvas.DrawText(dur, durRect.MidX, GetCenteredBaseline(durRect.MidY, pillFont), SKTextAlign.Center, pillFont, white);
+                }
+            }
+
+            // Overflow "+N" mask on the 4th tile when tweet carries >4 media items (e.g., 11-photo tweets)
+            if (i == cellRects.Count - 1 && totalMediaCount > cellRects.Count)
+            {
+                using var dim = MakePaint(new SKColor(0, 0, 0, 145));
+                canvas.DrawRect(rect, dim);
+                string more = $"+{totalMediaCount - cellRects.Count}";
+                using var moreFont = new SKFont(bold, 26);
+                using var white = MakePaint(SKColors.White);
+                canvas.DrawText(more, rect.MidX, GetCenteredBaseline(rect.MidY, moreFont), SKTextAlign.Center, moreFont, white);
+            }
         }
 
         canvas.Restore();
@@ -1104,7 +1150,7 @@ public sealed class LinkCardRenderer
             string period = local.Hour < 12 ? "上午" : "下午";
             int h12 = local.Hour % 12;
             if (h12 == 0) h12 = 12;
-            return $"{period} {h12}:{local.Minute:D2} · {local.Year}年{local.Month}月{local.Day}日";
+            return $"{period}{h12}:{local.Minute:D2} · {local.Year}年{local.Month}月{local.Day}日";
         }
         return r.PublishedAt;
     }
@@ -1114,8 +1160,12 @@ public sealed class LinkCardRenderer
         var list = new List<MetricItem>();
         if (r.Stats.TryGetValue("replies", out string? rep)) list.Add(new MetricItem(SvgReply, rep));
         if (r.Stats.TryGetValue("retweets", out string? rt)) list.Add(new MetricItem(SvgRetweet, rt));
-        if (r.Stats.TryGetValue("likes", out string? lk)) list.Add(new MetricItem(SvgHeart, lk));
-        if (list.Count > 0) list.Add(new MetricItem(SvgBookmark, ""));
+        if (r.Stats.TryGetValue("likes", out string? lk)) list.Add(new MetricItem(SvgTwitterHeartOutline, lk));
+        if (list.Count > 0)
+        {
+            list.Add(new MetricItem(SvgBookmark, ""));
+            list.Add(new MetricItem(SvgShare, ""));
+        }
         return list;
     }
 
