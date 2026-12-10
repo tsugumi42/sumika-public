@@ -460,10 +460,23 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
             return Results.BadRequest(new { ok = false, error = parsed.Error ?? "parse failed" });
         }
         var cfg = store.GetConfig();
-        if ((autoTranslate || cfg.LinkTranslateEnabled) && string.IsNullOrWhiteSpace(translatedSummary))
+        Task<LinkParseResult> translateTask = (autoTranslate || cfg.LinkTranslateEnabled) && string.IsNullOrWhiteSpace(translatedSummary)
+            ? translator.TranslateLinkResultAsync(parsed, cfg.ToTranslationConfig(forceEnabled: true, engineOverride: transEngine), ct)
+            : Task.FromResult(parsed);
+
+        async Task<byte[]?> TryFetchAsync(string? target)
         {
-            parsed = await translator.TranslateLinkResultAsync(parsed, cfg.ToTranslationConfig(forceEnabled: true, engineOverride: transEngine), ct);
+            if (string.IsNullOrWhiteSpace(target)) return null;
+            try { return (await mediaCache.FetchOrGetAsync(target, ct)).Bytes; } catch { return null; }
         }
+
+        var avTask = TryFetchAsync(parsed.AuthorAvatarUrl);
+        var qAvTask = TryFetchAsync(parsed.QuotedPost?.AuthorAvatarUrl);
+        var qThTask = TryFetchAsync(parsed.QuotedPost?.ThumbnailUrl);
+        var imgTasks = parsed.ImageUrls.Take(4).Select(TryFetchAsync).ToArray();
+        await Task.WhenAll(imgTasks.Cast<Task>().Concat([translateTask, avTask, qAvTask, qThTask]));
+        parsed = translateTask.Result;
+
         if (!string.IsNullOrWhiteSpace(translatedSummary))
         {
             parsed = parsed with
@@ -483,18 +496,6 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
                 },
             };
         }
-
-        async Task<byte[]?> TryFetchAsync(string? target)
-        {
-            if (string.IsNullOrWhiteSpace(target)) return null;
-            try { return (await mediaCache.FetchOrGetAsync(target, ct)).Bytes; } catch { return null; }
-        }
-
-        var avTask = TryFetchAsync(parsed.AuthorAvatarUrl);
-        var qAvTask = TryFetchAsync(parsed.QuotedPost?.AuthorAvatarUrl);
-        var qThTask = TryFetchAsync(parsed.QuotedPost?.ThumbnailUrl);
-        var imgTasks = parsed.ImageUrls.Take(4).Select(TryFetchAsync).ToArray();
-        await Task.WhenAll(imgTasks.Concat([avTask, qAvTask, qThTask]));
 
         var imgs = imgTasks.Select(t => t.Result).Where(b => b is { Length: > 0 }).Select(b => b!).ToList();
         byte[] png = cardRenderer.RenderPng(parsed, new CardRenderOptions

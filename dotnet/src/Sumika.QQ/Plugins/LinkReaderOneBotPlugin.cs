@@ -45,12 +45,9 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
         string startEmoji = (ctx.Config.LinkStartEmoji ?? "").Trim();
         string doneEmoji = (ctx.Config.LinkDoneEmoji ?? "").Trim();
         string failEmoji = (ctx.Config.LinkFailEmoji ?? "").Trim();
-        bool postedStartEmoji = false;
-
-        if (canSendGroup && !string.IsNullOrEmpty(startEmoji))
-        {
-            postedStartEmoji = await ctx.Sender.SetMsgEmojiLikeAsync(ev.MessageId, startEmoji, set: true, ct);
-        }
+        Task<bool>? startEmojiTask = canSendGroup && !string.IsNullOrEmpty(startEmoji)
+            ? ctx.Sender.SetMsgEmojiLikeAsync(ev.MessageId, startEmoji, set: true, ct)
+            : null;
 
         bool anyReplied = false;
         bool anyFailed = false;
@@ -80,13 +77,25 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
             {
                 byte[]? cardPng = null;
                 List<byte[]> originalImages = [];
-                if (_translator is not null && ctx.Config.LinkTranslateEnabled)
+
+                // Pipeline translation, card asset downloads, and background video prefetch in parallel.
+                Task<LinkParseResult> translateTask = _translator is not null && ctx.Config.LinkTranslateEnabled
+                    ? _translator.TranslateLinkResultAsync(parsed, ctx.Config.ToTranslationConfig(), ct)
+                    : Task.FromResult(parsed);
+
+                Task<(byte[]? Avatar, List<byte[]> Images, byte[]? QuoteAvatar, byte[]? QuoteThumb)>? assetsTask = ctx.Config.LinkSendCardImage
+                    ? FetchCardAssetsAsync(parsed, ct)
+                    : null;
+
+                Task<byte[]?>? videoPrefetchTask = ctx.Config.LinkSendVideo && parsed.VideoUrls.Count > 0
+                    ? TryFetchBytesAsync(parsed.VideoUrls[0], ct)
+                    : null;
+
+                if (assetsTask is not null)
                 {
-                    parsed = await _translator.TranslateLinkResultAsync(parsed, ctx.Config.ToTranslationConfig(), ct);
-                }
-                if (ctx.Config.LinkSendCardImage)
-                {
-                    var (avatarBytes, mediaImages, quoteAvatarBytes, quoteThumbBytes) = await FetchCardAssetsAsync(parsed, ct);
+                    await Task.WhenAll(translateTask, assetsTask);
+                    parsed = translateTask.Result;
+                    var (avatarBytes, mediaImages, quoteAvatarBytes, quoteThumbBytes) = assetsTask.Result;
                     cardPng = _cardRenderer.RenderPng(parsed, new CardRenderOptions
                     {
                         Theme = "auto",
@@ -101,6 +110,10 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     {
                         originalImages = mediaImages.Select(b => MediaCacheService.PrepareImageForQq(b)).ToList();
                     }
+                }
+                else
+                {
+                    parsed = await translateTask;
                 }
 
                 long groupId = ev.GroupId!.Value;
@@ -137,10 +150,10 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 if (replied) anyReplied = true;
                 else anyFailed = true;
 
-                // QQ cannot inline video with images in the same message; send video separately with pacing delay.
-                if (replied && ctx.Config.LinkSendVideo && parsed.VideoUrls.Count > 0)
+                // QQ cannot inline video with images in the same message; await prefetched video and send separately.
+                if (replied && videoPrefetchTask is not null)
                 {
-                    byte[]? videoBytes = await TryFetchBytesAsync(parsed.VideoUrls[0], ct);
+                    byte[]? videoBytes = await videoPrefetchTask;
                     if (videoBytes is { Length: > 0 })
                     {
                         await Task.Delay(350, ct);
@@ -166,6 +179,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
         {
             if (canSendGroup)
             {
+                bool postedStartEmoji = startEmojiTask is not null && await startEmojiTask;
                 if (postedStartEmoji)
                 {
                     await ctx.Sender.SetMsgEmojiLikeAsync(ev.MessageId, startEmoji, set: false, ct);
