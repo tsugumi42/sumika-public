@@ -266,6 +266,18 @@ public sealed class QqLinkPipelineTests
 
                 outboundFrames.Enqueue(text);
                 frameSignal.Release();
+
+                if (doc.RootElement.TryGetProperty("echo", out var ackEcho) && ackEcho.ValueKind == JsonValueKind.String)
+                {
+                    byte[] ackBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+                    {
+                        status = "ok",
+                        retcode = 0,
+                        data = new { message_id = 9001 },
+                        echo = ackEcho.GetString(),
+                    }));
+                    await ws.SendAsync(ackBytes, WebSocketMessageType.Text, endOfMessage: true, ctx.RequestAborted);
+                }
             }
         });
         await mockApp.StartAsync();

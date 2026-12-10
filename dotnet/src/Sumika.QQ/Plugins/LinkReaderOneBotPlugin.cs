@@ -83,19 +83,19 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     ? _translator.TranslateLinkResultAsync(parsed, ctx.Config.ToTranslationConfig(), ct)
                     : Task.FromResult(parsed);
 
-                Task<(byte[]? Avatar, List<byte[]> Images, byte[]? QuoteAvatar, byte[]? QuoteThumb)>? assetsTask = ctx.Config.LinkSendCardImage
+                Task<(byte[]? Avatar, List<byte[]> CardImages, List<byte[]> OriginalPhotos, byte[]? QuoteAvatar, byte[]? QuoteThumb)>? assetsTask = ctx.Config.LinkSendCardImage
                     ? FetchCardAssetsAsync(parsed, ct)
                     : null;
 
-                Task<byte[]?>? videoPrefetchTask = ctx.Config.LinkSendVideo && parsed.VideoUrls.Count > 0
-                    ? TryFetchBytesAsync(parsed.VideoUrls[0], ct)
-                    : null;
+                Task<byte[]?>[] videoPrefetchTasks = ctx.Config.LinkSendVideo && parsed.VideoUrls.Count > 0
+                    ? parsed.VideoUrls.Take(4).Select(u => TryFetchBytesAsync(u, ct)).ToArray()
+                    : [];
 
                 if (assetsTask is not null)
                 {
                     await Task.WhenAll(translateTask, assetsTask);
                     parsed = translateTask.Result;
-                    var (avatarBytes, mediaImages, quoteAvatarBytes, quoteThumbBytes) = assetsTask.Result;
+                    var (avatarBytes, mediaImages, photoImages, quoteAvatarBytes, quoteThumbBytes) = assetsTask.Result;
                     cardPng = _cardRenderer.RenderPng(parsed, new CardRenderOptions
                     {
                         Theme = "auto",
@@ -106,9 +106,9 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                         QuoteAvatarBytes = quoteAvatarBytes,
                         QuoteThumbBytes = quoteThumbBytes,
                     });
-                    if (ctx.Config.LinkAttachOriginalImages && mediaImages.Count > 0 && ShouldAttachOriginalImages(parsed))
+                    if (ctx.Config.LinkAttachOriginalImages && photoImages.Count > 0)
                     {
-                        originalImages = mediaImages.Select(b => MediaCacheService.PrepareImageForQq(b)).ToList();
+                        originalImages = photoImages.Select(b => MediaCacheService.PrepareImageForQq(b)).ToList();
                     }
                 }
                 else
@@ -150,14 +150,17 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 if (replied) anyReplied = true;
                 else anyFailed = true;
 
-                // QQ cannot inline video with images in the same message; await prefetched video and send separately.
-                if (replied && videoPrefetchTask is not null)
+                // QQ cannot inline video with images in the same message; await prefetched videos and send sequentially after card/photos land.
+                if (replied && videoPrefetchTasks.Length > 0)
                 {
-                    byte[]? videoBytes = await videoPrefetchTask;
-                    if (videoBytes is { Length: > 0 })
+                    foreach (var vTask in videoPrefetchTasks)
                     {
-                        await Task.Delay(350, ct);
-                        await ctx.Sender.SendGroupVideoAsync(groupId, videoBytes, ct);
+                        byte[]? videoBytes = await vTask;
+                        if (videoBytes is { Length: > 0 })
+                        {
+                            await Task.Delay(350, ct);
+                            await ctx.Sender.SendGroupVideoAsync(groupId, videoBytes, ct);
+                        }
                     }
                 }
             }
@@ -196,15 +199,13 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
         }
     }
 
-    private static bool ShouldAttachOriginalImages(LinkParseResult parsed)
+    private static bool IsImageCentricSite(LinkParseResult parsed)
     {
-        // Attach original photos for image-centric posts (X tweets with photos, Pixiv artworks); skip pure video cover thumbnails.
-        if (parsed.IsVideo && parsed.VideoUrls.Count > 0) return false;
         string s = (parsed.Site ?? "").Trim().ToLowerInvariant();
         return s is "x" or "twitter" or "pixiv";
     }
 
-    private async Task<(byte[]? Avatar, List<byte[]> Images, byte[]? QuoteAvatar, byte[]? QuoteThumb)> FetchCardAssetsAsync(LinkParseResult parsed, CancellationToken ct)
+    private async Task<(byte[]? Avatar, List<byte[]> CardImages, List<byte[]> OriginalPhotos, byte[]? QuoteAvatar, byte[]? QuoteThumb)> FetchCardAssetsAsync(LinkParseResult parsed, CancellationToken ct)
     {
         Task<byte[]?> avatarTask = TryFetchBytesAsync(parsed.AuthorAvatarUrl, ct);
         Task<byte[]?> qAvatarTask = TryFetchBytesAsync(parsed.QuotedPost?.AuthorAvatarUrl, ct);
@@ -213,12 +214,32 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
 
         await Task.WhenAll(imageTasks.Concat([avatarTask, qAvatarTask, qThumbTask]));
 
-        var images = new List<byte[]>();
-        foreach (var t in imageTasks)
+        var cardImages = new List<byte[]>();
+        var originalPhotos = new List<byte[]>();
+        bool imageCentric = IsImageCentricSite(parsed);
+        bool hasSlots = parsed.MediaSlots.Count > 0;
+        bool fallbackAttachAll = imageCentric && !(parsed.IsVideo && parsed.VideoUrls.Count > 0);
+
+        for (int i = 0; i < imageTasks.Length; i++)
         {
-            if (t.Result is { Length: > 0 } bytes) images.Add(bytes);
+            if (imageTasks[i].Result is not { Length: > 0 } bytes) continue;
+            cardImages.Add(bytes);
+            if (!imageCentric) continue;
+
+            if (hasSlots)
+            {
+                // For mixed photo+video posts, attach only real photos and skip video cover thumbnails.
+                if (i < parsed.MediaSlots.Count && !parsed.MediaSlots[i].IsVideo)
+                {
+                    originalPhotos.Add(bytes);
+                }
+            }
+            else if (fallbackAttachAll)
+            {
+                originalPhotos.Add(bytes);
+            }
         }
-        return (avatarTask.Result, images, qAvatarTask.Result, qThumbTask.Result);
+        return (avatarTask.Result, cardImages, originalPhotos, qAvatarTask.Result, qThumbTask.Result);
     }
 
     private async Task<byte[]?> TryFetchBytesAsync(string? url, CancellationToken ct)

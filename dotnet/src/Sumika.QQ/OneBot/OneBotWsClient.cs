@@ -71,18 +71,11 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
             segments.Add(new { type = "text", data = new { text } });
         }
 
-        var payload = new
+        return await CallActionSucceededAsync("send_group_msg", new
         {
-            action = "send_group_msg",
-            @params = new
-            {
-                group_id = groupId,
-                message = segments,
-            },
-            echo = $"sumika-{Guid.NewGuid():N}",
-        };
-
-        return await SendRawAsync(ws, payload, ct);
+            group_id = groupId,
+            message = segments,
+        }, ct, timeoutMs: 60000);
     }
 
     public async Task<bool> SendGroupForwardImagesAsync(long groupId, string title, IReadOnlyList<byte[]> images, CancellationToken ct)
@@ -115,20 +108,13 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
         }
         if (nodes.Count == 0) return false;
 
-        var payload = new
+        return await CallActionSucceededAsync("send_group_forward_msg", new
         {
-            action = "send_group_forward_msg",
-            @params = new
-            {
-                group_id = groupId,
-                messages = nodes,
-                prompt = $"[{nick}] 共 {nodes.Count} 张原图",
-                summary = $"点击查看全部 {nodes.Count} 张原图",
-            },
-            echo = $"sumika-fwd-{Guid.NewGuid():N}",
-        };
-
-        return await SendRawAsync(ws, payload, ct);
+            group_id = groupId,
+            messages = nodes,
+            prompt = $"[{nick}] 共 {nodes.Count} 张原图",
+            summary = $"点击查看全部 {nodes.Count} 张原图",
+        }, ct, timeoutMs: 90000);
     }
 
     public async Task<bool> SendGroupVideoAsync(long groupId, byte[] videoBytes, CancellationToken ct)
@@ -139,27 +125,19 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
             return false;
         }
 
-        var payload = new
+        return await CallActionSucceededAsync("send_group_msg", new
         {
-            action = "send_group_msg",
-            @params = new
+            group_id = groupId,
+            message = new object[]
             {
-                group_id = groupId,
-                message = new object[]
-                {
-                    new { type = "video", data = new { file = EncodeMediaRef(videoBytes, isVideo: true) } },
-                },
+                new { type = "video", data = new { file = EncodeMediaRef(videoBytes, isVideo: true) } },
             },
-            echo = $"sumika-vid-{Guid.NewGuid():N}",
-        };
-
-        return await SendRawAsync(ws, payload, ct);
+        }, ct, timeoutMs: 90000);
     }
 
     public async Task<bool> SetMsgEmojiLikeAsync(long messageId, string emojiId, bool set = true, CancellationToken ct = default)
     {
-        var ws = _ws;
-        if (ws is null || ws.State != WebSocketState.Open || string.IsNullOrWhiteSpace(emojiId))
+        if (string.IsNullOrWhiteSpace(emojiId))
         {
             return false;
         }
@@ -168,14 +146,21 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
             ? new { message_id = messageId, emoji_id = emojiId.Trim() }
             : new { message_id = messageId, emoji_id = emojiId.Trim(), set = false };
 
-        var payload = new
-        {
-            action = "set_msg_emoji_like",
-            @params = parameters,
-            echo = $"sumika-react-{Guid.NewGuid():N}",
-        };
+        return await CallActionSucceededAsync("set_msg_emoji_like", parameters, ct, timeoutMs: 8000);
+    }
 
-        return await SendRawAsync(ws, payload, ct);
+    private async Task<bool> CallActionSucceededAsync(string action, object parameters, CancellationToken ct, int timeoutMs)
+    {
+        var reply = await CallActionAsync(action, parameters, ct, timeoutMs);
+        if (!reply.HasValue)
+        {
+            return false;
+        }
+        if (reply.Value.TryGetProperty("retcode", out var rc) && rc.TryGetInt32(out int code) && code != 0)
+        {
+            return false;
+        }
+        return true;
     }
 
     public async Task<JsonElement?> CallActionAsync(string action, object parameters, CancellationToken ct, int timeoutMs = 10000)

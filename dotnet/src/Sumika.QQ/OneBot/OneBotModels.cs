@@ -18,7 +18,7 @@ public sealed record QqHostConfig
     /// <summary>"google" | "edge" | "ai"</summary>
     public string LinkTranslationEngine { get; init; } = "google";
     /// <summary>"original_first" | "translated_first" | "translated_only"</summary>
-    public string LinkTranslationDisplayMode { get; init; } = "original_first";
+    public string LinkTranslationDisplayMode { get; init; } = "translated_only";
     public string LinkTranslationAiBaseUrl { get; init; } = "";
     public string LinkTranslationAiApiKey { get; init; } = "";
     public string LinkTranslationAiModel { get; init; } = "";
