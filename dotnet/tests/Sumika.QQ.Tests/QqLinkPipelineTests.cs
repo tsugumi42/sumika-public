@@ -746,6 +746,35 @@ public sealed class QqLinkPipelineTests
     }
 
     [Fact]
+    public void WrapTextSmart_RespectsKinsokuPunctuation_AndSemanticBreaks()
+    {
+        var renderer = new LinkCardRenderer();
+        using var font = new SKFont(SKTypeface.Default, 20);
+
+        // 1. Closing punctuation must never appear at the start of line 2.
+        string text1 = "这是一段用于测试中文避头尾排版的句子，看看逗号会不会掉到下一行开头。";
+        float w1 = font.MeasureText("这是一段用于测试中文避头尾排版的句子") + 2;
+        var lines1 = renderer.WrapTextSmart(text1, font, w1, maxLines: 3);
+        Assert.True(lines1.Count >= 2);
+        Assert.False("，。！？、；：）】》」』".Contains(lines1[1][0]), $"Line 2 started with forbidden punctuation: {lines1[1]}");
+
+        // 2. Opening bracket must not dangle alone at the end of line 1.
+        string text2 = "前面几个普通汉字【完整标题内容】后面继续";
+        float w2 = font.MeasureText("前面几个普通汉字【") + 2;
+        var lines2 = renderer.WrapTextSmart(text2, font, w2, maxLines: 3);
+        Assert.True(lines2.Count >= 2);
+        Assert.False(lines2[0].EndsWith('【'), $"Line 1 ended with dangling opening bracket: {lines2[0]}");
+        Assert.StartsWith("【", lines2[1]);
+
+        // 3. Semantic break prefers breaking right after 】 when near line end.
+        string text3 = "【官方高能预告】接下来是很长的副标题测试内容";
+        float w3 = font.MeasureText("【官方高能预告】接下") + 2;
+        var lines3 = renderer.WrapTextSmart(text3, font, w3, maxLines: 3);
+        Assert.True(lines3.Count >= 2);
+        Assert.Equal("【官方高能预告】", lines3[0]);
+    }
+
+    [Fact]
     public async Task LinkReaderPlugin_RespectsInlineImages_PerGroupForwardThreshold_AndSeparateVideo()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-fwd-test-{Guid.NewGuid():N}");

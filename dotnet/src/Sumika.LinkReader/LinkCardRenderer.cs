@@ -1067,7 +1067,17 @@ public sealed class LinkCardRenderer
         canvas.DrawImage(img, src, dst, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
     }
 
-    private List<string> WrapTextSmart(string? text, SKFont font, float maxWidth, int maxLines)
+    private static bool IsNoLineStartChar(char c) =>
+        c is '，' or '。' or '！' or '？' or '、' or '；' or '：' or '）' or '】' or '》' or '」' or '』' or '〉' or '〕' or '％' or '…' or '—' or '–' or '·'
+            or ',' or '.' or '!' or '?' or ';' or ':' or ')' or ']' or '}' or '%';
+
+    private static bool IsNoLineEndChar(char c) =>
+        c is '（' or '【' or '《' or '「' or '『' or '〈' or '〔' or '(' or '[';
+
+    private static bool IsSemanticBreakAfterChar(char c) =>
+        c is '】' or '」' or '』' or '》' or '〉' or '〕' or '|' or '｜' or '/' or '·' or '，' or '。' or '！' or '？' or '、' or '；' or '：' or ' ';
+
+    public List<string> WrapTextSmart(string? text, SKFont font, float maxWidth, int maxLines)
     {
         var lines = new List<string>();
         if (string.IsNullOrWhiteSpace(text) || maxLines <= 0) return lines;
@@ -1091,12 +1101,14 @@ public sealed class LinkCardRenderer
                 bool isLastLine = lines.Count == maxLines - 1;
                 int len = 0;
                 int lastSafeBreak = -1;
+                int lastSemanticBreak = -1;
 
                 while (idx + len < para.Length)
                 {
                     int step = char.IsHighSurrogate(para[idx + len]) && idx + len + 1 < para.Length ? 2 : 1;
                     string slice = para.Substring(idx, len + step);
-                    if (MeasureTextWithEmoji(slice, font) > maxWidth)
+                    float w = MeasureTextWithEmoji(slice, font);
+                    if (w > maxWidth)
                     {
                         break;
                     }
@@ -1105,14 +1117,42 @@ public sealed class LinkCardRenderer
                     {
                         lastSafeBreak = len + step;
                     }
+                    if (IsSemanticBreakAfterChar(ch) && w >= maxWidth * 0.70f)
+                    {
+                        lastSemanticBreak = len + step;
+                    }
                     len += step;
                 }
 
                 if (len == 0) len = char.IsHighSurrogate(para[idx]) && idx + 1 < para.Length ? 2 : 1;
 
-                if (idx + len < para.Length && lastSafeBreak > 0 && IsAsciiWordChar(para[idx + len]) && IsAsciiWordChar(para[idx + len - 1]))
+                if (!isLastLine && idx + len < para.Length)
                 {
-                    len = lastSafeBreak;
+                    // 1. Keep ASCII words intact.
+                    if (lastSafeBreak > 0 && IsAsciiWordChar(para[idx + len]) && IsAsciiWordChar(para[idx + len - 1]))
+                    {
+                        len = lastSafeBreak;
+                    }
+
+                    // 2. Prefer semantic break points (after 】/｜/,/space) when near line end.
+                    if (lastSemanticBreak > 0 && lastSemanticBreak < len)
+                    {
+                        len = lastSemanticBreak;
+                    }
+
+                    // 3. Kinsoku: prevent closing punctuation from starting the next line.
+                    int guard = 0;
+                    while (idx + len < para.Length && IsNoLineStartChar(para[idx + len]) && len > 2 && guard++ < 3)
+                    {
+                        len -= (len >= 2 && char.IsLowSurrogate(para[idx + len - 1])) ? 2 : 1;
+                    }
+
+                    // 4. Kinsoku: prevent opening brackets from dangling at line end.
+                    guard = 0;
+                    while (len > 1 && IsNoLineEndChar(para[idx + len - 1]) && guard++ < 2)
+                    {
+                        len -= 1;
+                    }
                 }
 
                 string line = para.Substring(idx, len).Trim();
