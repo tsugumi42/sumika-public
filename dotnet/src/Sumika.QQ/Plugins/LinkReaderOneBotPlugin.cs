@@ -234,9 +234,19 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                                 }
                             }
                         }
+                        if (!replied && cardPng is { Length: > 0 } && originalImages.Count > 0)
+                        {
+                            // Step 4: drop original images and retry with card image + link only.
+                            await Task.Delay(350, ct);
+                            if (await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, [cardPng], ct))
+                            {
+                                replied = true;
+                                decision = "replied_card_only_fallback";
+                            }
+                        }
                         if (!replied)
                         {
-                            // Step 4: plain text fallback.
+                            // Step 5: plain text fallback.
                             replied = await ctx.Sender.SendGroupTextAsync(groupId, ev.MessageId, parsed.FormatPlainText(), ct);
                             decision = replied ? "replied_text_fallback" : "send_failed";
                         }
