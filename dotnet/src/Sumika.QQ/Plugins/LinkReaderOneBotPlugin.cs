@@ -59,6 +59,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
             else
             {
                 byte[]? cardPng = null;
+                List<byte[]> originalImages = [];
                 if (ctx.Config.LinkSendCardImage)
                 {
                     var (avatarBytes, mediaImages) = await FetchCardAssetsAsync(parsed, ct);
@@ -68,14 +69,51 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                         AvatarBytes = avatarBytes,
                         MediaImages = mediaImages,
                     });
+                    if (ctx.Config.LinkAttachOriginalImages && mediaImages.Count > 0 && ShouldAttachOriginalImages(parsed))
+                    {
+                        originalImages = mediaImages;
+                    }
                 }
 
-                // When card image is rendered, send only a compact canonical URL caption to avoid cluttered text+image walls.
+                long groupId = ev.GroupId!.Value;
                 string replyText = cardPng is { Length: > 0 }
                     ? parsed.FormatCompactCaption()
                     : parsed.FormatPlainText();
-                replied = await ctx.Sender.SendGroupRichAsync(ev.GroupId!.Value, ev.MessageId, replyText, cardPng, ct);
-                decision = replied ? "replied" : "send_failed";
+
+                int totalImages = (cardPng is { Length: > 0 } ? 1 : 0) + originalImages.Count;
+                int forwardThreshold = ctx.Config.ResolveForwardThreshold(groupId);
+                bool splitToForward = cardPng is { Length: > 0 }
+                    && originalImages.Count > 0
+                    && forwardThreshold > 0
+                    && totalImages >= forwardThreshold;
+
+                if (splitToForward)
+                {
+                    // Message 1: card + compact URL; Message 2: forward album of all original images.
+                    bool sentCard = await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, [cardPng!], ct);
+                    string fwdTitle = !string.IsNullOrWhiteSpace(parsed.Author) ? $"{parsed.Site} · {parsed.Author}" : parsed.Site;
+                    bool sentFwd = await ctx.Sender.SendGroupForwardImagesAsync(groupId, fwdTitle, originalImages, ct);
+                    replied = sentCard || sentFwd;
+                    decision = replied ? "replied_card_and_forward" : "send_failed";
+                }
+                else
+                {
+                    var inlineImages = new List<byte[]>();
+                    if (cardPng is { Length: > 0 }) inlineImages.Add(cardPng);
+                    inlineImages.AddRange(originalImages);
+                    replied = await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, inlineImages, ct);
+                    decision = replied ? (originalImages.Count > 0 ? "replied_card_with_images" : "replied") : "send_failed";
+                }
+
+                // QQ cannot inline video with images in the same message; send video separately if present.
+                if (replied && ctx.Config.LinkSendVideo && parsed.VideoUrls.Count > 0)
+                {
+                    byte[]? videoBytes = await TryFetchBytesAsync(parsed.VideoUrls[0], ct);
+                    if (videoBytes is { Length: > 0 })
+                    {
+                        await ctx.Sender.SendGroupVideoAsync(groupId, videoBytes, ct);
+                    }
+                }
             }
 
             _store.AppendLinkResult(new LinkParseRecord
@@ -90,6 +128,14 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 RecordedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             });
         }
+    }
+
+    private static bool ShouldAttachOriginalImages(LinkParseResult parsed)
+    {
+        // Attach original photos for image-centric posts (X tweets with photos, Pixiv artworks); skip pure video cover thumbnails.
+        if (parsed.IsVideo && parsed.VideoUrls.Count > 0) return false;
+        string s = (parsed.Site ?? "").Trim().ToLowerInvariant();
+        return s is "x" or "twitter" or "pixiv";
     }
 
     private async Task<(byte[]? Avatar, List<byte[]> Images)> FetchCardAssetsAsync(LinkParseResult parsed, CancellationToken ct)

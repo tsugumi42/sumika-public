@@ -33,7 +33,10 @@ var mediaCache = new MediaCacheService(new MediaCacheOptions
 });
 var imageTracker = new RecentImageTracker(mediaCache, mediaCacheDir);
 var extReplyDedupe = new System.Collections.Concurrent.ConcurrentDictionary<string, long>(StringComparer.Ordinal);
-var cardRenderer = new LinkCardRenderer();
+var twemojiCache = new TwemojiCache(
+    cacheDir: Path.Combine(store.DataDir, "twemoji-cache"),
+    proxyUrl: string.IsNullOrWhiteSpace(initialCfg.ProxyUrl) ? null : initialCfg.ProxyUrl);
+var cardRenderer = new LinkCardRenderer(twemojiCache);
 
 var pluginHost = new OneBotPluginHost();
 pluginHost.Register(new LinkReaderOneBotPlugin(linkReader, mediaCache, cardRenderer, store));
@@ -470,6 +473,7 @@ finally
 {
     linkReader.Dispose();
     mediaCache.Dispose();
+    twemojiCache.Dispose();
     store.Dispose();
 }
 

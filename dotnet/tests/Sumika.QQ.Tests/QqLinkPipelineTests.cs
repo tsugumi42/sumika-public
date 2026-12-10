@@ -737,6 +737,118 @@ public sealed class QqLinkPipelineTests
         });
         Assert.True(pixivPng.Length > 5000);
         Assert.Equal(0x89, pixivPng[0]);
+
+        // Verify transparent rounded corners (top-left pixel (0,0) must have alpha == 0).
+        using var decodedCard = SKBitmap.Decode(xPng);
+        Assert.NotNull(decodedCard);
+        Assert.Equal(600, decodedCard!.Width);
+        Assert.Equal(0, decodedCard.GetPixel(0, 0).Alpha);
+    }
+
+    [Fact]
+    public async Task LinkReaderPlugin_RespectsInlineImages_PerGroupForwardThreshold_AndSeparateVideo()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-fwd-test-{Guid.NewGuid():N}");
+        byte[] imgBytes = CreateSamplePng(120, 120);
+        byte[] vidBytes = new byte[1024];
+        new Random(3).NextBytes(vidBytes);
+
+        using var stubHttp = new StubHttpHandler(req =>
+        {
+            string u = req.RequestUri!.AbsoluteUri;
+            if (u.Contains("api.fxtwitter.com/alice/status/1001", StringComparison.Ordinal))
+            {
+                string json = """
+                    {"tweet":{"text":"two photos","author":{"name":"Alice","screen_name":"alice"},
+                     "media":{"photos":[{"url":"https://pbs.twimg.com/p1.png"},{"url":"https://pbs.twimg.com/p2.png"}]}}}
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json"), RequestMessage = req };
+            }
+            if (u.Contains("api.fxtwitter.com/alice/status/1002", StringComparison.Ordinal))
+            {
+                string json = """
+                    {"tweet":{"text":"three photos","author":{"name":"Alice","screen_name":"alice"},
+                     "media":{"photos":[{"url":"https://pbs.twimg.com/p1.png"},{"url":"https://pbs.twimg.com/p2.png"},{"url":"https://pbs.twimg.com/p3.png"}]}}}
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json"), RequestMessage = req };
+            }
+            if (u.EndsWith(".mp4", StringComparison.Ordinal))
+            {
+                var rv = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(vidBytes), RequestMessage = req };
+                rv.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("video/mp4");
+                return rv;
+            }
+            var ri = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(imgBytes), RequestMessage = req };
+            ri.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+            return ri;
+        });
+
+        using var store = new QqStore(tempDir);
+        using var reader = new LinkReaderService(new LinkReaderOptions(), stubHttp);
+        using var media = new MediaCacheService(new MediaCacheOptions(), stubHttp);
+        var renderer = new LinkCardRenderer();
+        var plugin = new LinkReaderOneBotPlugin(reader, media, renderer, store);
+
+        var sent = new List<string>();
+        var sender = new FakeSender(sent);
+        var guard = new OneBotGuard();
+
+        // Global threshold = 4 (card + 2 photos = 3 < 4 -> inline; card + 3 photos = 4 >= 4 -> split card + forward).
+        // Group 20003 overrides threshold to 3 (card + 2 photos = 3 >= 3 -> split).
+        var cfg = new QqHostConfig
+        {
+            SendEnabled = true,
+            AllowedGroups = [20002, 20003],
+            LinkParseEnabled = true,
+            LinkSendCardImage = true,
+            LinkAttachOriginalImages = true,
+            LinkForwardThreshold = 4,
+            LinkForwardThresholdByGroup = new Dictionary<long, int> { [20003] = 3 },
+            LinkCooldownSec = 0,
+        };
+        Assert.Equal(4, cfg.ResolveForwardThreshold(20002));
+        Assert.Equal(3, cfg.ResolveForwardThreshold(20003));
+
+        var ctx = new OneBotPluginContext(cfg, guard, sender);
+        try
+        {
+            // Case 1: Group 20002, 2 photos + 1 card = 3 < 4 -> single inline message with 3 images.
+            await plugin.OnMessageAsync(new OneBotMessageEvent
+            {
+                MessageId = 1, SelfId = 90001, UserId = 30001, GroupId = 20002, MessageType = "group",
+                Urls = ["https://x.com/alice/status/1001"],
+            }, ctx, CancellationToken.None);
+            Assert.Single(sender.RichMessages);
+            Assert.Equal(3, sender.RichMessages[0].ImageCount);
+            Assert.Empty(sender.ForwardAlbums);
+
+            // Case 2: Group 20002, 3 photos + 1 card = 4 >= 4 -> 2 separate messages (card+link, forward album of 3 photos).
+            await plugin.OnMessageAsync(new OneBotMessageEvent
+            {
+                MessageId = 2, SelfId = 90001, UserId = 30001, GroupId = 20002, MessageType = "group",
+                Urls = ["https://x.com/alice/status/1002"],
+            }, ctx, CancellationToken.None);
+            Assert.Equal(2, sender.RichMessages.Count);
+            Assert.Equal(1, sender.RichMessages[1].ImageCount);
+            Assert.Single(sender.ForwardAlbums);
+            Assert.Equal(3, sender.ForwardAlbums[0].ImageCount);
+
+            // Case 3: Group 20003 overrides threshold to 3 -> 2 photos + 1 card = 3 >= 3 splits into card + forward!
+            await plugin.OnMessageAsync(new OneBotMessageEvent
+            {
+                MessageId = 3, SelfId = 90001, UserId = 30001, GroupId = 20003, MessageType = "group",
+                Urls = ["https://x.com/alice/status/1001"],
+            }, ctx, CancellationToken.None);
+            Assert.Equal(3, sender.RichMessages.Count);
+            Assert.Equal(1, sender.RichMessages[2].ImageCount);
+            Assert.Equal(2, sender.ForwardAlbums.Count);
+            Assert.Equal(2, sender.ForwardAlbums[1].ImageCount);
+        }
+        finally
+        {
+            store.Dispose();
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
     }
 
     [Fact]
@@ -899,15 +1011,32 @@ public sealed class QqLinkPipelineTests
 
     private sealed class FakeSender(List<string> sent) : IOneBotSender
     {
+        public List<(string Text, int ImageCount)> RichMessages { get; } = [];
+        public List<(string Title, int ImageCount)> ForwardAlbums { get; } = [];
+        public int VideoCount { get; private set; }
+
         public Task<bool> SendGroupTextAsync(long groupId, long? replyMessageId, string text, CancellationToken ct)
         {
             sent.Add(text);
             return Task.FromResult(true);
         }
 
-        public Task<bool> SendGroupRichAsync(long groupId, long? replyMessageId, string text, byte[]? cardPng, CancellationToken ct)
+        public Task<bool> SendGroupRichAsync(long groupId, long? replyMessageId, string text, IReadOnlyList<byte[]>? images, CancellationToken ct)
         {
             sent.Add(text);
+            RichMessages.Add((text, images?.Count ?? 0));
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> SendGroupForwardImagesAsync(long groupId, string title, IReadOnlyList<byte[]> images, CancellationToken ct)
+        {
+            ForwardAlbums.Add((title, images.Count));
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> SendGroupVideoAsync(long groupId, byte[] videoBytes, CancellationToken ct)
+        {
+            VideoCount++;
             return Task.FromResult(true);
         }
     }

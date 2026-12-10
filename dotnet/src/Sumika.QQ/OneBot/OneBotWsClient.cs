@@ -36,9 +36,9 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
     }
 
     public Task<bool> SendGroupTextAsync(long groupId, long? replyMessageId, string text, CancellationToken ct) =>
-        SendGroupRichAsync(groupId, replyMessageId, text, cardPng: null, ct);
+        SendGroupRichAsync(groupId, replyMessageId, text, images: null, ct);
 
-    public async Task<bool> SendGroupRichAsync(long groupId, long? replyMessageId, string text, byte[]? cardPng, CancellationToken ct)
+    public async Task<bool> SendGroupRichAsync(long groupId, long? replyMessageId, string text, IReadOnlyList<byte[]>? images, CancellationToken ct)
     {
         var ws = _ws;
         if (ws is null || ws.State != WebSocketState.Open)
@@ -51,9 +51,15 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
         {
             segments.Add(new { type = "reply", data = new { id = replyMessageId.Value.ToString() } });
         }
-        if (cardPng is { Length: > 0 })
+        if (images is not null)
         {
-            segments.Add(new { type = "image", data = new { file = $"base64://{Convert.ToBase64String(cardPng)}" } });
+            foreach (byte[] img in images)
+            {
+                if (img is { Length: > 0 })
+                {
+                    segments.Add(new { type = "image", data = new { file = $"base64://{Convert.ToBase64String(img)}" } });
+                }
+            }
         }
         if (!string.IsNullOrWhiteSpace(text))
         {
@@ -69,6 +75,77 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
                 message = segments,
             },
             echo = $"sumika-{Guid.NewGuid():N}",
+        };
+
+        return await SendRawAsync(ws, payload, ct);
+    }
+
+    public async Task<bool> SendGroupForwardImagesAsync(long groupId, string title, IReadOnlyList<byte[]> images, CancellationToken ct)
+    {
+        var ws = _ws;
+        if (ws is null || ws.State != WebSocketState.Open || images.Count == 0)
+        {
+            return false;
+        }
+
+        string uin = SelfId > 0 ? SelfId.ToString() : "10000";
+        string nick = string.IsNullOrWhiteSpace(title) ? "原图" : title.Trim();
+        var nodes = new List<object>(images.Count);
+        foreach (byte[] img in images)
+        {
+            if (img is not { Length: > 0 }) continue;
+            nodes.Add(new
+            {
+                type = "node",
+                data = new
+                {
+                    uin,
+                    name = nick,
+                    content = new object[]
+                    {
+                        new { type = "image", data = new { file = $"base64://{Convert.ToBase64String(img)}" } },
+                    },
+                },
+            });
+        }
+        if (nodes.Count == 0) return false;
+
+        var payload = new
+        {
+            action = "send_group_forward_msg",
+            @params = new
+            {
+                group_id = groupId,
+                messages = nodes,
+                prompt = $"[{nick}] 共 {nodes.Count} 张原图",
+                summary = $"点击查看全部 {nodes.Count} 张原图",
+            },
+            echo = $"sumika-fwd-{Guid.NewGuid():N}",
+        };
+
+        return await SendRawAsync(ws, payload, ct);
+    }
+
+    public async Task<bool> SendGroupVideoAsync(long groupId, byte[] videoBytes, CancellationToken ct)
+    {
+        var ws = _ws;
+        if (ws is null || ws.State != WebSocketState.Open || videoBytes.Length == 0)
+        {
+            return false;
+        }
+
+        var payload = new
+        {
+            action = "send_group_msg",
+            @params = new
+            {
+                group_id = groupId,
+                message = new object[]
+                {
+                    new { type = "video", data = new { file = $"base64://{Convert.ToBase64String(videoBytes)}" } },
+                },
+            },
+            echo = $"sumika-vid-{Guid.NewGuid():N}",
         };
 
         return await SendRawAsync(ws, payload, ct);

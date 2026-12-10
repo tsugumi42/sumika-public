@@ -3,7 +3,12 @@ namespace Sumika.QQ.OneBot;
 public interface IOneBotSender
 {
     Task<bool> SendGroupTextAsync(long groupId, long? replyMessageId, string text, CancellationToken ct);
-    Task<bool> SendGroupRichAsync(long groupId, long? replyMessageId, string text, byte[]? cardPng, CancellationToken ct);
+    Task<bool> SendGroupRichAsync(long groupId, long? replyMessageId, string text, IReadOnlyList<byte[]>? images, CancellationToken ct);
+    Task<bool> SendGroupForwardImagesAsync(long groupId, string title, IReadOnlyList<byte[]> images, CancellationToken ct);
+    Task<bool> SendGroupVideoAsync(long groupId, byte[] videoBytes, CancellationToken ct);
+
+    Task<bool> SendGroupRichAsync(long groupId, long? replyMessageId, string text, byte[]? cardPng, CancellationToken ct) =>
+        SendGroupRichAsync(groupId, replyMessageId, text, cardPng is { Length: > 0 } ? [cardPng] : null, ct);
 }
 
 public sealed record OneBotPluginContext(

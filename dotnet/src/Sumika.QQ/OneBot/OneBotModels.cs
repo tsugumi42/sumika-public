@@ -12,6 +12,12 @@ public sealed record QqHostConfig
     public List<long> AllowedGroups { get; init; } = [];
     public bool LinkParseEnabled { get; init; } = true;
     public bool LinkSendCardImage { get; init; } = true;
+    public bool LinkAttachOriginalImages { get; init; } = true;
+    public bool LinkSendVideo { get; init; } = true;
+    /// <summary>Total image count (including the card image itself) at or above which original images split into a forward message. Default 4; &lt;= 0 disables forward splitting.</summary>
+    public int LinkForwardThreshold { get; init; } = 4;
+    /// <summary>Per-group override for LinkForwardThreshold (higher priority than global LinkForwardThreshold).</summary>
+    public Dictionary<long, int> LinkForwardThresholdByGroup { get; init; } = [];
     public int LinkCacheTtlSec { get; init; } = 60;
     public int MediaCacheTtlSec { get; init; } = 120;
     public int LinkCooldownSec { get; init; } = 30;
@@ -20,6 +26,15 @@ public sealed record QqHostConfig
     public string ProxyUrl { get; init; } = "";
     public KeywordReplyConfig KeywordReply { get; init; } = KeywordReplyConfig.CreateDefault();
     public RepeaterConfig Repeater { get; init; } = new();
+
+    public int ResolveForwardThreshold(long groupId)
+    {
+        if (LinkForwardThresholdByGroup is not null && LinkForwardThresholdByGroup.TryGetValue(groupId, out int perGroup))
+        {
+            return perGroup;
+        }
+        return LinkForwardThreshold;
+    }
 }
 
 public sealed record KeywordReplyRule
