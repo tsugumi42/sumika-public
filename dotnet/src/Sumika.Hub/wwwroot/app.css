@@ -292,6 +292,60 @@ body,
   color: var(--hud-danger);
 }
 
+.hub-col-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hub-check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 12px;
+}
+
+.hub-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--hud-fs-sm);
+  color: var(--hud-text-dim);
+  cursor: pointer;
+}
+
+.hub-msg-row,
+.hub-rule-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--hud-bg-0);
+  border: 1px solid var(--hud-border);
+}
+
+.hub-rule-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hub-msg-text {
+  font-size: var(--hud-fs-sm);
+  color: var(--hud-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.hub-card-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid var(--hud-border);
+}
+
 .hub-status-bar {
   display: flex;
   align-items: center;

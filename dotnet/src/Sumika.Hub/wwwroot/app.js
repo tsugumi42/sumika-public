@@ -24,6 +24,14 @@ const state = {
   logs: [],
   logNodeFilter: "",
   busyNodes: new Set(),
+  qqCsStatus: null,
+  qqCsConfig: null,
+  qqCsConversations: [],
+  qqCsMessages: [],
+  qqCsConvFilter: "",
+  qqCsSearchQuery: "",
+  qqCsCardPreviewUrl: "",
+  qqCsCardBlobUrl: "",
 };
 
 const api = {
@@ -124,6 +132,7 @@ const navControl = createSegmentedControl({
   value: state.tab,
   items: [
     { id: "nodes", label: "节点控台", icon: "activity" },
+    { id: "qqcs", label: "QQ 业务", icon: "search" },
     { id: "autosource", label: "自动识图", icon: "image" },
     { id: "bus", label: "事件总线", icon: "sparkles" },
     { id: "logs", label: "节点日志", icon: "terminal" },
@@ -182,6 +191,7 @@ function switchTab(id) {
   state.tab = id;
   navControl.setValue(id, { silent: true });
   renderStage();
+  if (id === "qqcs") loadQqCs();
   if (id === "autosource") loadAutoSource();
   if (id === "bus") loadBusRecent();
   if (id === "logs") loadLogs();
@@ -196,6 +206,8 @@ function renderStage() {
   updateStatusBar();
   if (state.tab === "nodes") {
     renderNodesTab();
+  } else if (state.tab === "qqcs") {
+    renderQqCsTab();
   } else if (state.tab === "autosource") {
     renderAutoSourceTab();
   } else if (state.tab === "bus") {
@@ -886,6 +898,435 @@ async function loadNodes() {
   const data = await api.get("/api/nodes");
   state.nodes = data.nodes || [];
   state.specs = data.specs || [];
+}
+
+function isQqCsOnline() {
+  const n = state.nodes.find((x) => x.id === "sumika-qq-cs");
+  return Boolean(n && (n.healthy || n.running));
+}
+
+async function loadQqCs(beforeSeq = null) {
+  if (!isQqCsOnline()) {
+    state.qqCsStatus = null;
+    state.qqCsConfig = null;
+    if (state.tab === "qqcs") renderQqCsTab();
+    return;
+  }
+  try {
+    const qs = new URLSearchParams({ limit: "15" });
+    if (state.qqCsConvFilter) qs.set("conversation", state.qqCsConvFilter);
+    if (state.qqCsSearchQuery.trim()) qs.set("q", state.qqCsSearchQuery.trim());
+    if (beforeSeq) qs.set("beforeSeq", String(beforeSeq));
+
+    const [st, cfg, convs, msgs] = await Promise.all([
+      api.get("/n/sumika-qq-cs/api/status"),
+      api.get("/n/sumika-qq-cs/api/config"),
+      api.get("/n/sumika-qq-cs/api/history/conversations"),
+      api.get(`/n/sumika-qq-cs/api/history/messages?${qs.toString()}`),
+    ]);
+    state.qqCsStatus = st;
+    state.qqCsConfig = cfg.config;
+    state.qqCsConversations = convs.items || [];
+    state.qqCsMessages = beforeSeq
+      ? [...state.qqCsMessages, ...(msgs.items || [])]
+      : (msgs.items || []);
+  } catch (err) {
+    state.qqCsStatus = null;
+    showToast(`读取 Sumika.QQ 失败：${err.message}`, "err");
+  }
+  if (state.tab === "qqcs") renderQqCsTab();
+}
+
+function parseGroupIdList(raw) {
+  return String(raw || "")
+    .split(/[\s,，]+/)
+    .map((x) => Number(x.trim()))
+    .filter((n) => Number.isInteger(n) && n > 0);
+}
+
+function renderQqCsTab() {
+  stageEl.replaceChildren();
+  const online = isQqCsOnline();
+  const st = state.qqCsStatus;
+  const cfg = state.qqCsConfig;
+
+  const head = el("div", "hub-section-head");
+  head.append(
+    h(
+      "div",
+      {},
+      el("h2", "", "QQ 业务与聊天回溯"),
+      el("div", "hub-section-sub", "对接独立 C# OneBot 框架（sumika-qq-cs）：本地 SQLite 历史回溯、离线补拉、关键词回复、复读与卡片预览。")
+    ),
+    h(
+      "div",
+      { class: "hub-actions" },
+      h(
+        "button",
+        {
+          type: "button",
+          class: "hud-btn sm",
+          disabled: !online,
+          onClick: async () => {
+            try {
+              const body = state.qqCsConvFilter.startsWith("group:")
+                ? { groupId: Number(state.qqCsConvFilter.slice(6)) }
+                : {};
+              const res = await api.post("/n/sumika-qq-cs/api/history/backfill", body);
+              const total = (res.reports || []).reduce((acc, r) => acc + (r.insertedCount || 0), 0);
+              showToast(`离线回溯完成，新补录 ${total} 条消息`, "ok");
+              await loadQqCs();
+            } catch (err) {
+              showToast(`离线回溯失败：${err.message}`, "err");
+            }
+          },
+        },
+        "离线补拉历史"
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          class: "hud-btn sm ghost",
+          onClick: () => loadQqCs(),
+        },
+        "刷新"
+      )
+    )
+  );
+  stageEl.append(head);
+
+  if (!online || !cfg) {
+    const empty = el("div", "hub-card hub-empty");
+    empty.textContent = "独立节点 sumika-qq-cs 当前未运行。请先在「节点控台」启动 sumika-qq-cs 后刷新本页。";
+    stageEl.append(empty);
+    return;
+  }
+
+  const twoCol = el("div", "hub-two-col");
+
+  const histCard = el("div", "hub-card");
+  const obState = st?.oneBot?.connected
+    ? el("span", "hud-badge sm tone-ok", "OneBot 已连接")
+    : el("span", "hud-badge sm tone-warn", "OneBot 未连接");
+  histCard.append(
+    h(
+      "div",
+      { class: "hub-card-head" },
+      h("div", {}, el("h3", "", "聊天记录本地回溯"), el("div", "hub-card-id", st?.dbPath || "chat.db")),
+      obState
+    )
+  );
+
+  const filterBar = el("div", "hub-field-row");
+  const convOptions = [
+    { value: "", label: `全部会话 (${state.qqCsConversations.length})` },
+    ...state.qqCsConversations.map((c) => ({
+      value: c.conversationKey,
+      label: `${c.conversationKey} (${c.messageCount})`,
+    })),
+  ];
+  const convSelect = createSelect({
+    value: state.qqCsConvFilter,
+    options: convOptions,
+    ariaLabel: "按会话筛选",
+    onChange: (val) => {
+      state.qqCsConvFilter = val;
+      loadQqCs();
+    },
+  });
+  const searchInput = h("input", {
+    type: "text",
+    value: state.qqCsSearchQuery,
+    placeholder: "按关键词或发言人检索历史...",
+  });
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      state.qqCsSearchQuery = searchInput.value;
+      loadQqCs();
+    }
+  });
+  const searchBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "hud-btn sm accent",
+      onClick: () => {
+        state.qqCsSearchQuery = searchInput.value;
+        loadQqCs();
+      },
+    },
+    "检索"
+  );
+  filterBar.append(convSelect.el, searchInput, searchBtn);
+  histCard.append(filterBar);
+
+  const msgList = el("div", "hub-list");
+  if (state.qqCsMessages.length === 0) {
+    msgList.append(el("div", "hub-empty", "暂无匹配的本地聊天记录"));
+  } else {
+    for (const m of state.qqCsMessages) {
+      const row = el("div", "hub-msg-row");
+      const meta = el("div", "hub-meta-row");
+      meta.append(
+        el("span", "hub-card-id", m.conversationKey),
+        el("span", "", m.senderName || String(m.userId)),
+        el("span", "hub-card-id", fmtTime(m.occurredAtMs || m.receivedAtMs))
+      );
+      if (m.isBackfill) meta.append(el("span", "hud-badge sm", "补拉"));
+      if (m.urls?.length) meta.append(el("span", "hud-badge sm tone-ok", `${m.urls.length} 链接`));
+      if (m.imageUrls?.length) meta.append(el("span", "hud-badge sm", `${m.imageUrls.length} 图`));
+      row.append(meta, el("div", "hub-msg-text", m.plainText || "(无纯文本内容)"));
+      msgList.append(row);
+    }
+  }
+  histCard.append(msgList);
+
+  if (state.qqCsMessages.length >= 15) {
+    const oldestSeq = state.qqCsMessages[state.qqCsMessages.length - 1]?.seq;
+    if (oldestSeq) {
+      histCard.append(
+        h(
+          "button",
+          {
+            type: "button",
+            class: "hud-btn sm ghost",
+            onClick: () => loadQqCs(oldestSeq),
+          },
+          "加载更早消息"
+        )
+      );
+    }
+  }
+
+  const rightCol = el("div", "hub-col-stack");
+
+  const cfgCard = el("div", "hub-card");
+  cfgCard.append(
+    h(
+      "div",
+      { class: "hub-card-head" },
+      h("div", {}, el("h3", "", "插件与安全护栏配置"), el("div", "hub-card-id", `已挂载：${(st?.plugins || []).join(" · ")}`)),
+      cfg.sendEnabled
+        ? el("span", "hud-badge sm tone-ok", "允许白名单外发")
+        : el("span", "hud-badge sm tone-warn", "只读观察模式")
+    )
+  );
+
+  const sendEnabledCb = h("input", { type: "checkbox", checked: Boolean(cfg.sendEnabled) });
+  const linkEnabledCb = h("input", { type: "checkbox", checked: Boolean(cfg.linkParseEnabled) });
+  const cardImgCb = h("input", { type: "checkbox", checked: Boolean(cfg.linkSendCardImage) });
+  const backfillCb = h("input", { type: "checkbox", checked: Boolean(cfg.backfillOnConnect) });
+  const groupsInput = h("input", {
+    type: "text",
+    value: (cfg.allowedGroups || []).join(", "),
+    placeholder: "白名单群号，逗号分隔（空表示不外发）",
+  });
+
+  const kwCfg = cfg.keywordReply || { enabled: false, rules: [] };
+  const kwEnabledCb = h("input", { type: "checkbox", checked: Boolean(kwCfg.enabled) });
+  const rulesCopy = (kwCfg.rules || []).map((r) => ({ ...r }));
+
+  const repCfg = cfg.repeater || { enabled: false, chance: 1, cooldownSec: 180, homophones: [] };
+  const repEnabledCb = h("input", { type: "checkbox", checked: Boolean(repCfg.enabled) });
+  const repChanceInput = h("input", { type: "number", step: "0.05", min: "0", max: "1", value: String(repCfg.chance ?? 1) });
+  const repCoolInput = h("input", { type: "number", min: "0", max: "86400", value: String(repCfg.cooldownSec ?? 180) });
+  const repHomoInput = h("textarea", {
+    rows: "2",
+    placeholder: "同音写法每行一组，逗号分隔，例如：我超,我草",
+  });
+  repHomoInput.value = (repCfg.homophones || []).map((g) => g.join(",")).join("\n");
+
+  const rulesListEl = el("div", "hub-list");
+  function renderRulesList() {
+    rulesListEl.replaceChildren();
+    if (rulesCopy.length === 0) {
+      rulesListEl.append(el("div", "hub-empty", "暂无关键词规则"));
+      return;
+    }
+    rulesCopy.forEach((r, idx) => {
+      const item = el("div", "hub-rule-row");
+      item.append(
+        h(
+          "div",
+          {},
+          el("strong", "", (r.keywords || []).join(" / ") || r.id),
+          el("div", "hub-card-id", `→ ${r.reply || "(随机池)"} · ${r.delayMinMs ?? 1000}-${r.delayMaxMs ?? 3000}ms · 冷却 ${r.cooldownSec ?? 15}s`)
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "hud-btn sm ghost",
+            onClick: () => {
+              rulesCopy.splice(idx, 1);
+              renderRulesList();
+            },
+          },
+          "删除"
+        )
+      );
+      rulesListEl.append(item);
+    });
+  }
+  renderRulesList();
+
+  const newKwInput = h("input", { type: "text", placeholder: "触发关键词（如：吃什么）" });
+  const newReplyInput = h("input", { type: "text", placeholder: "固定回复（如：是啊 吃什么）" });
+  const addRuleBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "hud-btn sm",
+      onClick: () => {
+        const kw = newKwInput.value.trim();
+        const rp = newReplyInput.value.trim();
+        if (!kw || !rp) {
+          showToast("请填写关键词与回复内容", "warn");
+          return;
+        }
+        rulesCopy.push({
+          id: `rule-${Date.now().toString(36)}`,
+          name: kw,
+          enabled: true,
+          matchType: "contains",
+          keywords: [kw],
+          replyType: "text",
+          reply: rp,
+          delayMinMs: 1000,
+          delayMaxMs: 3000,
+          cooldownSec: 15,
+          groups: [],
+        });
+        newKwInput.value = "";
+        newReplyInput.value = "";
+        renderRulesList();
+      },
+    },
+    "添加规则"
+  );
+
+  const mkCheck = (labelText, cb) => h("label", { class: "hub-check" }, cb, el("span", "", labelText));
+  const checkGrid = el("div", "hub-check-grid");
+  checkGrid.append(
+    mkCheck("允许群外发（总闸）", sendEnabledCb),
+    mkCheck("启用链接解析", linkEnabledCb),
+    mkCheck("附带卡片图", cardImgCb),
+    mkCheck("连接自动离线补拉", backfillCb),
+    mkCheck("启用关键词回复", kwEnabledCb),
+    mkCheck("启用群复读", repEnabledCb)
+  );
+
+  const saveCfgBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "hud-btn sm accent",
+      onClick: async () => {
+        try {
+          const homophones = repHomoInput.value
+            .split(/\r?\n/)
+            .map((line) => line.split(/[,，]/).map((s) => s.trim()).filter(Boolean))
+            .filter((g) => g.length >= 2);
+          const nextCfg = {
+            ...cfg,
+            sendEnabled: sendEnabledCb.checked,
+            allowedGroups: parseGroupIdList(groupsInput.value),
+            linkParseEnabled: linkEnabledCb.checked,
+            linkSendCardImage: cardImgCb.checked,
+            backfillOnConnect: backfillCb.checked,
+            keywordReply: {
+              ...kwCfg,
+              enabled: kwEnabledCb.checked,
+              rules: rulesCopy,
+            },
+            repeater: {
+              ...repCfg,
+              enabled: repEnabledCb.checked,
+              chance: Number(repChanceInput.value) || 1,
+              cooldownSec: Number(repCoolInput.value) || 180,
+              homophones,
+            },
+          };
+          await api.post("/n/sumika-qq-cs/api/config", nextCfg);
+          showToast("Sumika.QQ 配置已保存并立即生效", "ok");
+          await loadQqCs();
+        } catch (err) {
+          showToast(`保存失败：${err.message}`, "err");
+        }
+      },
+    },
+    "保存插件配置"
+  );
+
+  cfgCard.append(
+    checkGrid,
+    h("div", { class: "hub-field" }, el("label", "", "允许外发白名单群号"), groupsInput),
+    h("div", { class: "hub-field" }, el("label", "", "关键词回复规则（1-3 秒随机延迟）"), rulesListEl, h("div", { class: "hub-field-row" }, newKwInput, newReplyInput, addRuleBtn)),
+    h(
+      "div",
+      { class: "hub-field-row" },
+      h("div", { class: "hub-field" }, el("label", "", "复读概率 (0-1)"), repChanceInput),
+      h("div", { class: "hub-field" }, el("label", "", "复读群冷却 (秒)"), repCoolInput)
+    ),
+    h("div", { class: "hub-field" }, el("label", "", "复读同音写法组"), repHomoInput),
+    h("div", { class: "hub-actions" }, saveCfgBtn)
+  );
+
+  const previewCard = el("div", "hub-card");
+  previewCard.append(
+    h("div", { class: "hub-card-head" }, h("div", {}, el("h3", "", "链接解析与卡片预览"), el("div", "hub-card-id", "走 SkiaSharp + 媒体时限缓存")))
+  );
+  const urlInput = h("input", {
+    type: "text",
+    value: state.qqCsCardPreviewUrl,
+    placeholder: "输入 B站 / Pixiv / X / BOOTH / 网页链接...",
+  });
+  const previewBox = el("div", "hub-card-preview");
+  if (state.qqCsCardBlobUrl) {
+    previewBox.append(h("img", { src: state.qqCsCardBlobUrl, alt: "链接卡片预览" }));
+  } else {
+    previewBox.append(el("div", "hub-empty", "输入链接点击「生成卡片」即可实时预览 SkiaSharp 渲染效果"));
+  }
+  const previewBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "hud-btn sm accent",
+      onClick: async () => {
+        const target = urlInput.value.trim();
+        if (!target) return;
+        state.qqCsCardPreviewUrl = target;
+        previewBtn.disabled = true;
+        try {
+          const resp = await fetch("/n/sumika-qq-cs/api/links/card", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Sumika-Client": "hub" },
+            body: JSON.stringify({ url: target }),
+          });
+          if (!resp.ok) {
+            const errJson = await resp.json().catch(() => ({}));
+            throw new Error(errJson.error || `HTTP ${resp.status}`);
+          }
+          const blob = await resp.blob();
+          if (state.qqCsCardBlobUrl) URL.revokeObjectURL(state.qqCsCardBlobUrl);
+          state.qqCsCardBlobUrl = URL.createObjectURL(blob);
+          previewBox.replaceChildren(h("img", { src: state.qqCsCardBlobUrl, alt: "链接卡片预览" }));
+          showToast("卡片渲染完成", "ok");
+        } catch (err) {
+          showToast(`卡片渲染失败：${err.message}`, "err");
+        } finally {
+          previewBtn.disabled = false;
+        }
+      },
+    },
+    "生成卡片"
+  );
+  previewCard.append(h("div", { class: "hub-field-row" }, urlInput, previewBtn), previewBox);
+
+  rightCol.append(cfgCard, previewCard);
+  twoCol.append(histCard, rightCol);
+  stageEl.append(twoCol);
 }
 
 async function loadAutoSource() {
