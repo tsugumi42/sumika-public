@@ -41,11 +41,13 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
             return;
         }
 
-        bool canSendGroup = ev.MessageType == "group" && ev.GroupId.HasValue && ctx.Guard.CanSendReply(ev, ctx.Config, out _);
+        bool canReplyHere = ctx.Guard.CanSendLinkReply(ev, ctx.Config, out string primaryDenyReason);
+        var crossTargets = ctx.Guard.ResolveCrossForwardTargets(ev, ctx.Config);
+        bool canSendGroupEmoji = ev.MessageType == "group" && ev.GroupId.HasValue && (canReplyHere || crossTargets.Count > 0);
         string startEmoji = (ctx.Config.LinkStartEmoji ?? "").Trim();
         string doneEmoji = (ctx.Config.LinkDoneEmoji ?? "").Trim();
         string failEmoji = (ctx.Config.LinkFailEmoji ?? "").Trim();
-        Task<bool>? startEmojiTask = canSendGroup && !string.IsNullOrEmpty(startEmoji)
+        Task<bool>? startEmojiTask = canSendGroupEmoji && !string.IsNullOrEmpty(startEmoji)
             ? ctx.Sender.SetMsgEmojiLikeAsync(ev.MessageId, startEmoji, set: true, ct)
             : null;
 
@@ -65,9 +67,9 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 decision = $"parse_failed:{parsed.Error}";
                 anyFailed = true;
             }
-            else if (!ctx.Guard.CanSendReply(ev, ctx.Config, out string denyReason))
+            else if (!canReplyHere && crossTargets.Count == 0)
             {
-                decision = denyReason;
+                decision = primaryDenyReason;
             }
             else if (!ctx.Guard.TryReserveLinkCooldown(ev.ConversationKey, parsed.CanonicalUrl, ctx.Config.LinkCooldownSec))
             {
@@ -116,163 +118,76 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     parsed = await translateTask;
                 }
 
-                long groupId = ev.GroupId!.Value;
                 string replyText = cardPng is { Length: > 0 }
                     ? parsed.FormatCompactCaption()
                     : parsed.FormatPlainText();
 
-                int totalImages = (cardPng is { Length: > 0 } ? 1 : 0) + originalImages.Count;
-                int forwardThreshold = ctx.Config.ResolveForwardThreshold(groupId);
-                bool splitToForward = cardPng is { Length: > 0 }
-                    && originalImages.Count > 0
-                    && forwardThreshold > 0
-                    && totalImages >= forwardThreshold;
+                var fwdDisplay = BuildForwardDisplay(parsed, originalImages.Count, ctx.Config);
 
-                string fwdTitle = !string.IsNullOrWhiteSpace(parsed.Author) ? $"{parsed.Site} · {parsed.Author}" : parsed.Site;
-
-                if (splitToForward)
+                // 1. Primary reply (source group or owner private)
+                if (canReplyHere)
                 {
-                    // Message 1: card + compact URL; slight pacing delay; Message 2: forward album of normalized original images.
-                    bool sentCard = await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, [cardPng!], ct);
-                    bool cardRecovered = false;
-                    if (!sentCard)
+                    if (ev.MessageType == "group" && ev.GroupId.HasValue)
                     {
-                        // Step 2: strip metadata & re-encode clean image, retry upright inline.
-                        byte[]? cleanCard = MediaCacheService.ReencodeCleanForQq(cardPng!);
-                        if (cleanCard is { Length: > 0 })
-                        {
-                            await Task.Delay(350, ct);
-                            if (await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, [cleanCard], ct))
-                            {
-                                sentCard = true;
-                                cardRecovered = true;
-                            }
-                        }
-                    }
-                    if (!sentCard && ctx.Config.LinkRotateOnReject)
-                    {
-                        // Step 3: rotate 180° inline (no ugly forward wrapper).
-                        byte[]? rotCard = MediaCacheService.Rotate180(cardPng!);
-                        if (rotCard is { Length: > 0 })
-                        {
-                            await Task.Delay(350, ct);
-                            if (await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, [rotCard], ct))
-                            {
-                                sentCard = true;
-                                cardRecovered = true;
-                            }
-                        }
-                    }
-                    await Task.Delay(350, ct);
-                    bool sentFwd = await ctx.Sender.SendGroupForwardImagesAsync(groupId, fwdTitle, originalImages, ct);
-                    bool fwdRotated = false;
-                    if (!sentFwd)
-                    {
-                        var cleanOrig = ReencodeImagesClean(originalImages);
-                        if (cleanOrig.Count > 0)
-                        {
-                            await Task.Delay(350, ct);
-                            sentFwd = await ctx.Sender.SendGroupForwardImagesAsync(groupId, fwdTitle, cleanOrig, ct);
-                            if (sentFwd) fwdRotated = true;
-                        }
-                    }
-                    if (!sentFwd && ctx.Config.LinkRotateOnReject)
-                    {
-                        var rotOrig = RotateImages180(originalImages);
-                        if (rotOrig.Count > 0)
-                        {
-                            await Task.Delay(350, ct);
-                            sentFwd = await ctx.Sender.SendGroupForwardImagesAsync(groupId, $"{fwdTitle} (已旋转)", rotOrig, ct);
-                            fwdRotated = sentFwd;
-                        }
-                    }
-                    if (!sentCard && !sentFwd)
-                    {
-                        replied = await ctx.Sender.SendGroupTextAsync(groupId, ev.MessageId, parsed.FormatPlainText(), ct);
-                        decision = replied ? "replied_text_fallback" : "send_failed";
+                        (replied, decision) = await DeliverToGroupAsync(
+                            ctx.Sender, ctx.Config, ev.GroupId.Value, ev.MessageId, parsed, replyText, cardPng, originalImages, fwdDisplay, ct);
                     }
                     else
                     {
-                        replied = true;
-                        decision = (cardRecovered || fwdRotated) ? "replied_card_and_forward_recovered" : "replied_card_and_forward";
+                        (replied, decision) = await DeliverToPrivateAsync(
+                            ctx.Sender, ctx.Config, ev.UserId, ev.MessageId, parsed, replyText, cardPng, originalImages, fwdDisplay, ct);
                     }
                 }
-                else
+
+                // Collect prefetched videos once so both primary and cross-forwarded groups reuse the same bytes.
+                var readyVideos = new List<byte[]>();
+                if (videoPrefetchTasks.Length > 0 && (replied || crossTargets.Count > 0))
                 {
-                    var inlineImages = new List<byte[]>();
-                    if (cardPng is { Length: > 0 }) inlineImages.Add(cardPng);
-                    inlineImages.AddRange(originalImages);
-                    replied = await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, inlineImages, ct);
-                    if (replied)
+                    foreach (var vTask in videoPrefetchTasks)
                     {
-                        decision = originalImages.Count > 0 ? "replied_card_with_images" : "replied";
+                        byte[]? vb = await vTask;
+                        if (vb is { Length: > 0 }) readyVideos.Add(vb);
                     }
-                    else if (inlineImages.Count > 0)
+                }
+
+                if (replied && readyVideos.Count > 0)
+                {
+                    foreach (byte[] vb in readyVideos)
                     {
-                        // Step 2: strip metadata & re-encode clean standard JPEG/PNG, retry upright inline.
-                        var cleanInline = ReencodeImagesClean(inlineImages);
-                        if (cleanInline.Count > 0)
+                        await Task.Delay(350, ct);
+                        if (ev.MessageType == "group" && ev.GroupId.HasValue)
+                            await ctx.Sender.SendGroupVideoAsync(ev.GroupId.Value, vb, ct);
+                        else
+                            await ctx.Sender.SendPrivateVideoAsync(ev.UserId, vb, ct);
+                    }
+                }
+
+                // 2. Keyword-triggered cross-group forwarding (reuses rendered card/images/videos)
+                int crossSent = 0;
+                foreach (long targetGroupId in crossTargets)
+                {
+                    await Task.Delay(400, ct);
+                    var (cOk, _) = await DeliverToGroupAsync(
+                        ctx.Sender, ctx.Config, targetGroupId, replyMessageId: null, parsed, replyText, cardPng, originalImages, fwdDisplay, ct);
+                    if (cOk)
+                    {
+                        crossSent++;
+                        foreach (byte[] vb in readyVideos)
                         {
                             await Task.Delay(350, ct);
-                            if (await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, cleanInline, ct))
-                            {
-                                replied = true;
-                                decision = "replied_clean_reencode";
-                            }
-                        }
-                        if (!replied && ctx.Config.LinkRotateOnReject)
-                        {
-                            // Step 3: rotate 180° inline (keeps single-message shape, no forced forward).
-                            var rotated = RotateImages180(inlineImages);
-                            if (rotated.Count > 0)
-                            {
-                                await Task.Delay(350, ct);
-                                if (await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, rotated, ct))
-                                {
-                                    replied = true;
-                                    decision = "replied_rotated_inline";
-                                }
-                            }
-                        }
-                        if (!replied && cardPng is { Length: > 0 } && originalImages.Count > 0)
-                        {
-                            // Step 4: drop original images and retry with card image + link only.
-                            await Task.Delay(350, ct);
-                            if (await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, [cardPng], ct))
-                            {
-                                replied = true;
-                                decision = "replied_card_only_fallback";
-                            }
-                        }
-                        if (!replied)
-                        {
-                            // Step 5: plain text fallback.
-                            replied = await ctx.Sender.SendGroupTextAsync(groupId, ev.MessageId, parsed.FormatPlainText(), ct);
-                            decision = replied ? "replied_text_fallback" : "send_failed";
+                            await ctx.Sender.SendGroupVideoAsync(targetGroupId, vb, ct);
                         }
                     }
-                    else
-                    {
-                        decision = "send_failed";
-                    }
+                }
+
+                if (crossSent > 0)
+                {
+                    replied = true;
+                    decision = canReplyHere ? $"{decision}+cross:{crossSent}" : $"cross_forwarded:{crossSent}";
                 }
 
                 if (replied) anyReplied = true;
                 else anyFailed = true;
-
-                // QQ cannot inline video with images in the same message; await prefetched videos and send sequentially after card/photos land.
-                if (replied && videoPrefetchTasks.Length > 0)
-                {
-                    foreach (var vTask in videoPrefetchTasks)
-                    {
-                        byte[]? videoBytes = await vTask;
-                        if (videoBytes is { Length: > 0 })
-                        {
-                            await Task.Delay(350, ct);
-                            await ctx.Sender.SendGroupVideoAsync(groupId, videoBytes, ct);
-                        }
-                    }
-                }
             }
 
             _store.AppendLinkResult(new LinkParseRecord
@@ -290,7 +205,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
         }
         finally
         {
-            if (canSendGroup)
+            if (canSendGroupEmoji)
             {
                 bool postedStartEmoji = startEmojiTask is not null && await startEmojiTask;
                 if (postedStartEmoji)
@@ -307,6 +222,216 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 }
             }
         }
+    }
+
+    private static ForwardDisplayOptions? BuildForwardDisplay(LinkParseResult parsed, int imageCount, QqHostConfig cfg)
+    {
+        if (string.IsNullOrWhiteSpace(cfg.LinkForwardNodeName)
+            && string.IsNullOrWhiteSpace(cfg.LinkForwardPromptTemplate)
+            && string.IsNullOrWhiteSpace(cfg.LinkForwardSummaryTemplate))
+        {
+            return null;
+        }
+        string title = !string.IsNullOrWhiteSpace(parsed.Title) ? parsed.Title : parsed.Site;
+        string author = !string.IsNullOrWhiteSpace(parsed.Author) ? parsed.Author : parsed.Site;
+        string textForCount = !string.IsNullOrWhiteSpace(parsed.TranslatedSummary) ? parsed.TranslatedSummary : parsed.Summary;
+        string Expand(string tpl)
+        {
+            if (string.IsNullOrWhiteSpace(tpl)) return "";
+            return tpl.Trim()
+                .Replace("$标题", title, StringComparison.Ordinal)
+                .Replace("$作者", author, StringComparison.Ordinal)
+                .Replace("$UP主", author, StringComparison.Ordinal)
+                .Replace("$站点", parsed.Site, StringComparison.Ordinal)
+                .Replace("$图片数", $"{imageCount} 张图", StringComparison.Ordinal)
+                .Replace("$字数", $"{textForCount.Length} 字", StringComparison.Ordinal);
+        }
+        return new ForwardDisplayOptions(
+            NodeName: string.IsNullOrWhiteSpace(cfg.LinkForwardNodeName) ? null : cfg.LinkForwardNodeName.Trim(),
+            Prompt: string.IsNullOrWhiteSpace(cfg.LinkForwardPromptTemplate) ? null : Expand(cfg.LinkForwardPromptTemplate),
+            Summary: string.IsNullOrWhiteSpace(cfg.LinkForwardSummaryTemplate) ? null : Expand(cfg.LinkForwardSummaryTemplate));
+    }
+
+    private static async Task<(bool Ok, string Decision)> DeliverToGroupAsync(
+        IOneBotSender sender,
+        QqHostConfig cfg,
+        long groupId,
+        long? replyMessageId,
+        LinkParseResult parsed,
+        string replyText,
+        byte[]? cardPng,
+        List<byte[]> originalImages,
+        ForwardDisplayOptions? fwdDisplay,
+        CancellationToken ct)
+    {
+        int totalImages = (cardPng is { Length: > 0 } ? 1 : 0) + originalImages.Count;
+        int forwardThreshold = cfg.ResolveForwardThreshold(groupId);
+        bool splitToForward = cardPng is { Length: > 0 }
+            && originalImages.Count > 0
+            && forwardThreshold > 0
+            && totalImages >= forwardThreshold;
+
+        string fwdTitle = !string.IsNullOrWhiteSpace(parsed.Author) ? $"{parsed.Site} · {parsed.Author}" : parsed.Site;
+
+        if (splitToForward)
+        {
+            bool sentCard = await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, [cardPng!], ct);
+            bool cardRecovered = false;
+            if (!sentCard)
+            {
+                byte[]? cleanCard = MediaCacheService.ReencodeCleanForQq(cardPng!);
+                if (cleanCard is { Length: > 0 })
+                {
+                    await Task.Delay(350, ct);
+                    if (await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, [cleanCard], ct))
+                    {
+                        sentCard = true;
+                        cardRecovered = true;
+                    }
+                }
+            }
+            if (!sentCard && cfg.LinkRotateOnReject)
+            {
+                byte[]? rotCard = MediaCacheService.Rotate180(cardPng!);
+                if (rotCard is { Length: > 0 })
+                {
+                    await Task.Delay(350, ct);
+                    if (await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, [rotCard], ct))
+                    {
+                        sentCard = true;
+                        cardRecovered = true;
+                    }
+                }
+            }
+            await Task.Delay(350, ct);
+            bool sentFwd = await sender.SendGroupForwardImagesAsync(groupId, fwdTitle, originalImages, fwdDisplay, ct);
+            bool fwdRotated = false;
+            if (!sentFwd)
+            {
+                var cleanOrig = ReencodeImagesClean(originalImages);
+                if (cleanOrig.Count > 0)
+                {
+                    await Task.Delay(350, ct);
+                    sentFwd = await sender.SendGroupForwardImagesAsync(groupId, fwdTitle, cleanOrig, fwdDisplay, ct);
+                    if (sentFwd) fwdRotated = true;
+                }
+            }
+            if (!sentFwd && cfg.LinkRotateOnReject)
+            {
+                var rotOrig = RotateImages180(originalImages);
+                if (rotOrig.Count > 0)
+                {
+                    await Task.Delay(350, ct);
+                    sentFwd = await sender.SendGroupForwardImagesAsync(groupId, $"{fwdTitle} (已旋转)", rotOrig, fwdDisplay, ct);
+                    fwdRotated = sentFwd;
+                }
+            }
+            if (!sentCard && !sentFwd)
+            {
+                bool okText = await sender.SendGroupTextAsync(groupId, replyMessageId, parsed.FormatPlainText(), ct);
+                return (okText, okText ? "replied_text_fallback" : "send_failed");
+            }
+            return (true, (cardRecovered || fwdRotated) ? "replied_card_and_forward_recovered" : "replied_card_and_forward");
+        }
+
+        var inlineImages = new List<byte[]>();
+        if (cardPng is { Length: > 0 }) inlineImages.Add(cardPng);
+        inlineImages.AddRange(originalImages);
+
+        if (await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, inlineImages, ct))
+        {
+            return (true, originalImages.Count > 0 ? "replied_card_with_images" : "replied");
+        }
+        if (inlineImages.Count == 0)
+        {
+            return (false, "send_failed");
+        }
+
+        var cleanInline = ReencodeImagesClean(inlineImages);
+        if (cleanInline.Count > 0)
+        {
+            await Task.Delay(350, ct);
+            if (await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, cleanInline, ct))
+            {
+                return (true, "replied_clean_reencode");
+            }
+        }
+        if (cfg.LinkRotateOnReject)
+        {
+            var rotated = RotateImages180(inlineImages);
+            if (rotated.Count > 0)
+            {
+                await Task.Delay(350, ct);
+                if (await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, rotated, ct))
+                {
+                    return (true, "replied_rotated_inline");
+                }
+            }
+        }
+        if (cardPng is { Length: > 0 } && originalImages.Count > 0)
+        {
+            await Task.Delay(350, ct);
+            if (await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, [cardPng], ct))
+            {
+                return (true, "replied_card_only_fallback");
+            }
+        }
+        bool fallbackText = await sender.SendGroupTextAsync(groupId, replyMessageId, parsed.FormatPlainText(), ct);
+        return (fallbackText, fallbackText ? "replied_text_fallback" : "send_failed");
+    }
+
+    private static async Task<(bool Ok, string Decision)> DeliverToPrivateAsync(
+        IOneBotSender sender,
+        QqHostConfig cfg,
+        long userId,
+        long? replyMessageId,
+        LinkParseResult parsed,
+        string replyText,
+        byte[]? cardPng,
+        List<byte[]> originalImages,
+        ForwardDisplayOptions? fwdDisplay,
+        CancellationToken ct)
+    {
+        int totalImages = (cardPng is { Length: > 0 } ? 1 : 0) + originalImages.Count;
+        int forwardThreshold = cfg.LinkForwardThreshold;
+        bool splitToForward = cardPng is { Length: > 0 }
+            && originalImages.Count > 0
+            && forwardThreshold > 0
+            && totalImages >= forwardThreshold;
+
+        string fwdTitle = !string.IsNullOrWhiteSpace(parsed.Author) ? $"{parsed.Site} · {parsed.Author}" : parsed.Site;
+
+        if (splitToForward)
+        {
+            bool sentCard = await sender.SendPrivateRichAsync(userId, replyMessageId, replyText, [cardPng!], ct);
+            await Task.Delay(350, ct);
+            bool sentFwd = await sender.SendPrivateForwardImagesAsync(userId, fwdTitle, originalImages, fwdDisplay, ct);
+            if (!sentCard && !sentFwd)
+            {
+                bool okText = await sender.SendPrivateTextAsync(userId, replyMessageId, parsed.FormatPlainText(), ct);
+                return (okText, okText ? "replied_private_text_fallback" : "send_failed");
+            }
+            return (true, "replied_private_card_and_forward");
+        }
+
+        var inlineImages = new List<byte[]>();
+        if (cardPng is { Length: > 0 }) inlineImages.Add(cardPng);
+        inlineImages.AddRange(originalImages);
+
+        if (await sender.SendPrivateRichAsync(userId, replyMessageId, replyText, inlineImages, ct))
+        {
+            return (true, "replied_private");
+        }
+        if (cardPng is { Length: > 0 } && originalImages.Count > 0)
+        {
+            await Task.Delay(350, ct);
+            if (await sender.SendPrivateRichAsync(userId, replyMessageId, replyText, [cardPng], ct))
+            {
+                return (true, "replied_private_card_only");
+            }
+        }
+        bool fallbackText = await sender.SendPrivateTextAsync(userId, replyMessageId, parsed.FormatPlainText(), ct);
+        return (fallbackText, fallbackText ? "replied_private_text_fallback" : "send_failed");
     }
 
     private static List<byte[]> ReencodeImagesClean(IReadOnlyList<byte[]> images)

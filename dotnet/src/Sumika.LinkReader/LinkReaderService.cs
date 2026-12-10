@@ -48,8 +48,14 @@ public sealed class LinkReaderService : IDisposable
             new XTwitterSiteParser(),
             new B23ShortLinkParser(),
             new BilibiliSiteParser(),
+            new BilibiliLiveSiteParser(),
+            new BilibiliDynamicSiteParser(),
             new PixivSiteParser(),
             new BoothSiteParser(),
+            new SteamStoreSiteParser(),
+            new YouTubeSiteParser(),
+            new AfdianSiteParser(),
+            new TelegramSiteParser(),
             new GenericHtmlSiteParser(),
         ];
     }

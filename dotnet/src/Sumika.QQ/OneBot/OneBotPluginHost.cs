@@ -1,11 +1,19 @@
 namespace Sumika.QQ.OneBot;
 
+public sealed record ForwardDisplayOptions(string? NodeName = null, string? Prompt = null, string? Summary = null);
+
 public interface IOneBotSender
 {
     Task<bool> SendGroupTextAsync(long groupId, long? replyMessageId, string text, CancellationToken ct);
     Task<bool> SendGroupRichAsync(long groupId, long? replyMessageId, string text, IReadOnlyList<byte[]>? images, CancellationToken ct);
     Task<bool> SendGroupForwardImagesAsync(long groupId, string title, IReadOnlyList<byte[]> images, CancellationToken ct);
+    Task<bool> SendGroupForwardImagesAsync(long groupId, string title, IReadOnlyList<byte[]> images, ForwardDisplayOptions? display, CancellationToken ct) =>
+        SendGroupForwardImagesAsync(groupId, title, images, ct);
     Task<bool> SendGroupVideoAsync(long groupId, byte[] videoBytes, CancellationToken ct);
+    Task<bool> SendPrivateTextAsync(long userId, long? replyMessageId, string text, CancellationToken ct) => Task.FromResult(false);
+    Task<bool> SendPrivateRichAsync(long userId, long? replyMessageId, string text, IReadOnlyList<byte[]>? images, CancellationToken ct) => Task.FromResult(false);
+    Task<bool> SendPrivateForwardImagesAsync(long userId, string title, IReadOnlyList<byte[]> images, ForwardDisplayOptions? display, CancellationToken ct) => Task.FromResult(false);
+    Task<bool> SendPrivateVideoAsync(long userId, byte[] videoBytes, CancellationToken ct) => Task.FromResult(false);
     Task<bool> SetMsgEmojiLikeAsync(long messageId, string emojiId, bool set = true, CancellationToken ct = default) => Task.FromResult(false);
 
     Task<bool> SendGroupRichAsync(long groupId, long? replyMessageId, string text, byte[]? cardPng, CancellationToken ct) =>

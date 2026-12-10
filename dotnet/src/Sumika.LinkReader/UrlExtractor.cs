@@ -12,7 +12,10 @@ public static partial class UrlExtractor
     [GeneratedRegex(@"https?://[^\s<>""'\\]+", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex HttpUrlRegex();
 
-    public static IReadOnlyList<string> ExtractUrls(string? text, int maxCount = 5)
+    [GeneratedRegex(@"(?<![A-Za-z0-9/_-])BV1[A-Za-z0-9]{9}(?![A-Za-z0-9])", RegexOptions.Compiled)]
+    private static partial Regex BareBvRegex();
+
+    public static IReadOnlyList<string> ExtractUrls(string? text, int maxCount = 5, bool includeBareBiliId = true)
     {
         if (string.IsNullOrWhiteSpace(text) || maxCount <= 0)
         {
@@ -31,6 +34,20 @@ public static partial class UrlExtractor
                 if (result.Count >= maxCount)
                 {
                     break;
+                }
+            }
+        }
+
+        if (includeBareBiliId && result.Count < maxCount)
+        {
+            string textWithoutUrls = HttpUrlRegex().Replace(text, " ");
+            foreach (Match m in BareBvRegex().Matches(textWithoutUrls))
+            {
+                string canonical = $"https://www.bilibili.com/video/{m.Value}";
+                if (seen.Add(canonical))
+                {
+                    result.Add(canonical);
+                    if (result.Count >= maxCount) break;
                 }
             }
         }

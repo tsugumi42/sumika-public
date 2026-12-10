@@ -78,7 +78,10 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
         }, ct, timeoutMs: 60000);
     }
 
-    public async Task<bool> SendGroupForwardImagesAsync(long groupId, string title, IReadOnlyList<byte[]> images, CancellationToken ct)
+    public Task<bool> SendGroupForwardImagesAsync(long groupId, string title, IReadOnlyList<byte[]> images, CancellationToken ct) =>
+        SendGroupForwardImagesAsync(groupId, title, images, display: null, ct);
+
+    public async Task<bool> SendGroupForwardImagesAsync(long groupId, string title, IReadOnlyList<byte[]> images, ForwardDisplayOptions? display, CancellationToken ct)
     {
         var ws = _ws;
         if (ws is null || ws.State != WebSocketState.Open || images.Count == 0)
@@ -87,33 +90,21 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
         }
 
         string uin = SelfId > 0 ? SelfId.ToString() : "10000";
-        string nick = string.IsNullOrWhiteSpace(title) ? "原图" : title.Trim();
-        var nodes = new List<object>(images.Count);
-        foreach (byte[] img in images)
-        {
-            if (img is not { Length: > 0 }) continue;
-            nodes.Add(new
-            {
-                type = "node",
-                data = new
-                {
-                    uin,
-                    name = nick,
-                    content = new object[]
-                    {
-                        new { type = "image", data = new { file = EncodeMediaRef(img, isVideo: false) } },
-                    },
-                },
-            });
-        }
+        string nick = !string.IsNullOrWhiteSpace(display?.NodeName)
+            ? display.NodeName.Trim()
+            : (string.IsNullOrWhiteSpace(title) ? "原图" : title.Trim());
+        var nodes = BuildForwardImageNodes(uin, nick, images);
         if (nodes.Count == 0) return false;
+
+        string prompt = !string.IsNullOrWhiteSpace(display?.Prompt) ? display.Prompt.Trim() : $"[{nick}] 共 {nodes.Count} 张原图";
+        string summary = !string.IsNullOrWhiteSpace(display?.Summary) ? display.Summary.Trim() : $"点击查看全部 {nodes.Count} 张原图";
 
         return await CallActionSucceededAsync("send_group_forward_msg", new
         {
             group_id = groupId,
             messages = nodes,
-            prompt = $"[{nick}] 共 {nodes.Count} 张原图",
-            summary = $"点击查看全部 {nodes.Count} 张原图",
+            prompt,
+            summary,
         }, ct, timeoutMs: 90000);
     }
 
@@ -133,6 +124,112 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
                 new { type = "video", data = new { file = EncodeMediaRef(videoBytes, isVideo: true) } },
             },
         }, ct, timeoutMs: 90000);
+    }
+
+    public Task<bool> SendPrivateTextAsync(long userId, long? replyMessageId, string text, CancellationToken ct) =>
+        SendPrivateRichAsync(userId, replyMessageId, text, images: null, ct);
+
+    public async Task<bool> SendPrivateRichAsync(long userId, long? replyMessageId, string text, IReadOnlyList<byte[]>? images, CancellationToken ct)
+    {
+        var ws = _ws;
+        if (ws is null || ws.State != WebSocketState.Open || userId <= 0)
+        {
+            return false;
+        }
+
+        var segments = new List<object>();
+        if (replyMessageId.HasValue && replyMessageId.Value != 0)
+        {
+            segments.Add(new { type = "reply", data = new { id = replyMessageId.Value.ToString() } });
+        }
+        if (images is not null)
+        {
+            foreach (byte[] img in images)
+            {
+                if (img is { Length: > 0 })
+                {
+                    segments.Add(new { type = "image", data = new { file = EncodeMediaRef(img, isVideo: false) } });
+                }
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            segments.Add(new { type = "text", data = new { text } });
+        }
+
+        return await CallActionSucceededAsync("send_private_msg", new
+        {
+            user_id = userId,
+            message = segments,
+        }, ct, timeoutMs: 60000);
+    }
+
+    public async Task<bool> SendPrivateForwardImagesAsync(long userId, string title, IReadOnlyList<byte[]> images, ForwardDisplayOptions? display, CancellationToken ct)
+    {
+        var ws = _ws;
+        if (ws is null || ws.State != WebSocketState.Open || userId <= 0 || images.Count == 0)
+        {
+            return false;
+        }
+
+        string uin = SelfId > 0 ? SelfId.ToString() : "10000";
+        string nick = !string.IsNullOrWhiteSpace(display?.NodeName)
+            ? display.NodeName.Trim()
+            : (string.IsNullOrWhiteSpace(title) ? "原图" : title.Trim());
+        var nodes = BuildForwardImageNodes(uin, nick, images);
+        if (nodes.Count == 0) return false;
+
+        string prompt = !string.IsNullOrWhiteSpace(display?.Prompt) ? display.Prompt.Trim() : $"[{nick}] 共 {nodes.Count} 张原图";
+        string summary = !string.IsNullOrWhiteSpace(display?.Summary) ? display.Summary.Trim() : $"点击查看全部 {nodes.Count} 张原图";
+
+        return await CallActionSucceededAsync("send_private_forward_msg", new
+        {
+            user_id = userId,
+            messages = nodes,
+            prompt,
+            summary,
+        }, ct, timeoutMs: 90000);
+    }
+
+    public async Task<bool> SendPrivateVideoAsync(long userId, byte[] videoBytes, CancellationToken ct)
+    {
+        var ws = _ws;
+        if (ws is null || ws.State != WebSocketState.Open || userId <= 0 || videoBytes.Length == 0)
+        {
+            return false;
+        }
+
+        return await CallActionSucceededAsync("send_private_msg", new
+        {
+            user_id = userId,
+            message = new object[]
+            {
+                new { type = "video", data = new { file = EncodeMediaRef(videoBytes, isVideo: true) } },
+            },
+        }, ct, timeoutMs: 90000);
+    }
+
+    private List<object> BuildForwardImageNodes(string uin, string nick, IReadOnlyList<byte[]> images)
+    {
+        var nodes = new List<object>(images.Count);
+        foreach (byte[] img in images)
+        {
+            if (img is not { Length: > 0 }) continue;
+            nodes.Add(new
+            {
+                type = "node",
+                data = new
+                {
+                    uin,
+                    name = nick,
+                    content = new object[]
+                    {
+                        new { type = "image", data = new { file = EncodeMediaRef(img, isVideo: false) } },
+                    },
+                },
+            });
+        }
+        return nodes;
     }
 
     public async Task<bool> SetMsgEmojiLikeAsync(long messageId, string emojiId, bool set = true, CancellationToken ct = default)

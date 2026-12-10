@@ -499,6 +499,7 @@ public sealed partial class PixivSiteParser : ILinkSiteParser
         }
 
         var tags = new List<string>();
+        if (LinkHttpHelper.ReadLong(body, "illustType") == 2) tags.Add("动图");
         if (xRestrict >= 1) tags.Add("R-18");
         if (aiType == 2) tags.Add("AI生成");
         if (body.TryGetProperty("tags", out var tagsObj)
@@ -753,6 +754,29 @@ internal static class LinkHttpHelper
             total += read;
         }
         return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    public static async Task<string?> GetStringAsync(HttpClient http, string url, CancellationToken ct, int maxBytes = 512 * 1024)
+    {
+        try
+        {
+            using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            return await ReadBoundedStringAsync(resp.Content, maxBytes, ct);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static string ReadString(JsonElement obj, string prop)
+    {
+        if (obj.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.String)
+        {
+            return el.GetString() ?? "";
+        }
+        return "";
     }
 
     public static long ReadLong(JsonElement obj, string prop)

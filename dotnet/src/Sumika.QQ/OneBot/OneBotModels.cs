@@ -11,6 +11,8 @@ public sealed record QqHostConfig
     public bool SendEnabled { get; init; } = false;
     public List<long> AllowedGroups { get; init; } = [];
     public bool LinkParseEnabled { get; init; } = true;
+    public bool LinkBareBiliIdEnabled { get; init; } = true;
+    public bool AllowOwnerPrivateLinkReply { get; init; } = false;
     public bool LinkSendCardImage { get; init; } = true;
     /// <summary>"twitter" (classic blue bird + Dim dark) | "x" (X logo + pure black dark)</summary>
     public string LinkXBrandStyle { get; init; } = "twitter";
@@ -36,6 +38,14 @@ public sealed record QqHostConfig
     public int LinkForwardThreshold { get; init; } = 4;
     /// <summary>Per-group override for LinkForwardThreshold (higher priority than global LinkForwardThreshold).</summary>
     public Dictionary<long, int> LinkForwardThresholdByGroup { get; init; } = [];
+    /// <summary>Per-group link sender whitelist (key = groupId string). When present, only OwnerUin and listed users trigger link parsing in that group.</summary>
+    public Dictionary<string, List<long>> LinkSendersByGroup { get; init; } = [];
+    /// <summary>Custom forward album node display name and templates ($标题, $作者, $UP主, $站点, $图片数, $字数).</summary>
+    public string LinkForwardNodeName { get; init; } = "";
+    public string LinkForwardPromptTemplate { get; init; } = "";
+    public string LinkForwardSummaryTemplate { get; init; } = "";
+    /// <summary>Keyword-triggered cross-group link forwarding rules with target groups and user allow/block lists.</summary>
+    public List<LinkCrossForwardRule> LinkCrossForwardRules { get; init; } = [];
     public int LinkCacheTtlSec { get; init; } = 60;
     public int MediaCacheTtlSec { get; init; } = 120;
     public int LinkCooldownSec { get; init; } = 30;
@@ -65,6 +75,18 @@ public sealed record QqHostConfig
         GoogleHtmlApiKey = LinkTranslationGoogleHtmlKey,
         ProxyUrl = string.IsNullOrWhiteSpace(ProxyUrl) ? null : ProxyUrl,
     };
+}
+
+public sealed record LinkCrossForwardRule
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public bool Enabled { get; init; } = true;
+    public List<string> Keywords { get; init; } = [];
+    public List<long> SourceGroups { get; init; } = [];
+    public List<long> TargetGroups { get; init; } = [];
+    public List<long> AllowedUsers { get; init; } = [];
+    public List<long> BlockedUsers { get; init; } = [];
 }
 
 public sealed record KeywordReplyRule

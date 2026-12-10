@@ -1135,6 +1135,61 @@ public sealed class QqLinkPipelineTests
         }
     }
 
+    [Fact]
+    public void Guard_EnforcesPerGroupSenders_OwnerPrivateLink_And_CrossGroupKeywordRules()
+    {
+        var guard = new OneBotGuard();
+        var cfg = new QqHostConfig
+        {
+            SendEnabled = true,
+            OwnerUin = "10001",
+            AllowOwnerPrivateLinkReply = true,
+            AllowedGroups = [20001, 20002],
+            LinkSendersByGroup = new Dictionary<string, List<long>> { ["20002"] = [30002] },
+            LinkCrossForwardRules =
+            [
+                new LinkCrossForwardRule
+                {
+                    Id = "r1",
+                    Enabled = true,
+                    Keywords = ["转群", "分享"],
+                    TargetGroups = [20001, 20002, 20003],
+                    AllowedUsers = [10001, 30002],
+                    BlockedUsers = [30002],
+                },
+            ],
+        };
+
+        // 1. Owner private link reply allowed when enabled; non-owner private still blocked.
+        Assert.True(guard.CanSendLinkReply(new OneBotMessageEvent { MessageType = "private", UserId = 10001 }, cfg, out string rOwner));
+        Assert.Equal("owner_private_allowed", rOwner);
+        Assert.False(guard.CanSendLinkReply(new OneBotMessageEvent { MessageType = "private", UserId = 30002 }, cfg, out _));
+
+        // 2. Per-group sender whitelist: owner & listed user allowed, unlisted user rejected.
+        Assert.True(guard.CanSendLinkReply(new OneBotMessageEvent { MessageType = "group", GroupId = 20002, UserId = 10001 }, cfg, out _));
+        Assert.True(guard.CanSendLinkReply(new OneBotMessageEvent { MessageType = "group", GroupId = 20002, UserId = 30002 }, cfg, out _));
+        Assert.False(guard.CanSendLinkReply(new OneBotMessageEvent { MessageType = "group", GroupId = 20002, UserId = 39999 }, cfg, out string rDeny));
+        Assert.Equal("sender_not_whitelisted", rDeny);
+
+        // 3. Cross-group keyword rule: owner with keyword forwards to target groups excluding source group; blocked user ignored.
+        var targets = guard.ResolveCrossForwardTargets(new OneBotMessageEvent
+        {
+            MessageType = "group", GroupId = 20001, UserId = 10001, PlainText = "转群 https://x.com/a/status/1",
+        }, cfg);
+        Assert.Equal([20002L, 20003L], targets);
+
+        var blockedTargets = guard.ResolveCrossForwardTargets(new OneBotMessageEvent
+        {
+            MessageType = "group", GroupId = 20001, UserId = 30002, PlainText = "转群 https://x.com/a/status/1",
+        }, cfg);
+        Assert.Empty(blockedTargets);
+
+        // 4. Bare Bilibili BV ID extraction
+        var extracted = UrlExtractor.ExtractUrls("快看 BV1xx411c7mD 超好看");
+        Assert.Single(extracted);
+        Assert.Equal("https://www.bilibili.com/video/BV1xx411c7mD", extracted[0]);
+    }
+
     private static byte[] CreateNoisyPng(int w, int h, int seed)
     {
         var rng = new Random(seed);

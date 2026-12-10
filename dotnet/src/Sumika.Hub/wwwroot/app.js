@@ -1125,10 +1125,15 @@ function renderQqCsTab() {
   const kwEnabledCb = h("input", { type: "checkbox", checked: Boolean(kwCfg.enabled) });
   const rulesCopy = (kwCfg.rules || []).map((r) => ({ ...r }));
 
-  const repCfg = cfg.repeater || { enabled: false, chance: 1, cooldownSec: 180, homophones: [] };
+  const repCfg = cfg.repeater || { enabled: false, chance: 1, cooldownSec: 180, homophones: [], allowedGroups: [] };
   const repEnabledCb = h("input", { type: "checkbox", checked: Boolean(repCfg.enabled) });
   const repChanceInput = h("input", { type: "number", step: "0.05", min: "0", max: "1", value: String(repCfg.chance ?? 1) });
   const repCoolInput = h("input", { type: "number", min: "0", max: "86400", value: String(repCfg.cooldownSec ?? 180) });
+  const repGroupsInput = h("input", {
+    type: "text",
+    value: (repCfg.allowedGroups || []).join(", "),
+    placeholder: "留空=所有白名单群；可填指定复读群号，逗号分隔",
+  });
   const repHomoInput = h("textarea", {
     rows: "2",
     placeholder: "同音写法每行一组，逗号分隔，例如：我超,我草",
@@ -1239,6 +1244,7 @@ function renderQqCsTab() {
               enabled: repEnabledCb.checked,
               chance: Number(repChanceInput.value) || 1,
               cooldownSec: Number(repCoolInput.value) || 180,
+              allowedGroups: parseGroupIdList(repGroupsInput.value),
               homophones,
             },
           };
@@ -1263,6 +1269,7 @@ function renderQqCsTab() {
       h("div", { class: "hub-field" }, el("label", "", "复读概率 (0-1)"), repChanceInput),
       h("div", { class: "hub-field" }, el("label", "", "复读群冷却 (秒)"), repCoolInput)
     ),
+    h("div", { class: "hub-field" }, el("label", "", "复读启用群号（分群开关）"), repGroupsInput),
     h("div", { class: "hub-field" }, el("label", "", "复读同音写法组"), repHomoInput),
     h("div", { class: "hub-actions" }, saveCfgBtn)
   );
@@ -1281,17 +1288,21 @@ function renderQqCsTab() {
   );
 
   const linkEnabledCb = h("input", { type: "checkbox", checked: Boolean(cfg.linkParseEnabled) });
+  const ownerPrivCb = h("input", { type: "checkbox", checked: Boolean(cfg.allowOwnerPrivateLinkReply) });
   const cardImgCb = h("input", { type: "checkbox", checked: Boolean(cfg.linkSendCardImage) });
   const attachOrigCb = h("input", { type: "checkbox", checked: cfg.linkAttachOriginalImages !== false });
   const sendVideoCb = h("input", { type: "checkbox", checked: cfg.linkSendVideo !== false });
+  const rotateRejectCb = h("input", { type: "checkbox", checked: cfg.linkRotateOnReject !== false });
   const transEnabledCb = h("input", { type: "checkbox", checked: Boolean(cfg.linkTranslateEnabled) });
 
   const linkCheckGrid = el("div", "hub-check-grid");
   linkCheckGrid.append(
     mkCheck("启用链接解析", linkEnabledCb),
+    mkCheck("允许主人私聊解析", ownerPrivCb),
     mkCheck("发送卡片图", cardImgCb),
     mkCheck("附带原图", attachOrigCb),
     mkCheck("单独发送视频", sendVideoCb),
+    mkCheck("拒图旋转180°重试", rotateRejectCb),
     mkCheck("自动翻译外语", transEnabledCb)
   );
 
@@ -1326,6 +1337,82 @@ function renderQqCsTab() {
   const startEmojiInput = h("input", { type: "text", value: cfg.linkStartEmoji ?? "289", placeholder: "默认 289（留空关闭）" });
   const doneEmojiInput = h("input", { type: "text", value: cfg.linkDoneEmoji ?? "124", placeholder: "默认 124（留空关闭）" });
   const failEmojiInput = h("input", { type: "text", value: cfg.linkFailEmoji ?? "9", placeholder: "默认 9（留空关闭）" });
+
+  const sendersByGroupText = Object.entries(cfg.linkSendersByGroup || {})
+    .map(([g, list]) => `${g}=${(list || []).join(",")}`)
+    .join("\n");
+  const sendersByGroupInput = h("textarea", {
+    rows: "2",
+    placeholder: "按群限制触发人，每行一条：群号=QQ1,QQ2（留空QQ则仅主人触发）",
+  });
+  sendersByGroupInput.value = sendersByGroupText;
+
+  const fwdNodeNameInput = h("input", { type: "text", value: cfg.linkForwardNodeName || "", placeholder: "例如：亚托莉" });
+  const fwdPromptInput = h("input", { type: "text", value: cfg.linkForwardPromptTemplate || "", placeholder: "例如：$标题" });
+  const fwdSummaryInput = h("input", { type: "text", value: cfg.linkForwardSummaryTemplate || "", placeholder: "例如：$UP主 · $图片数" });
+
+  const crossRulesCopy = (cfg.linkCrossForwardRules || []).map((r) => ({ ...r }));
+  const crossRulesListEl = el("div", "hub-list");
+  function renderCrossRulesList() {
+    crossRulesListEl.replaceChildren();
+    if (crossRulesCopy.length === 0) {
+      crossRulesListEl.append(el("div", "hub-empty", "暂无跨群自动转发规则"));
+      return;
+    }
+    crossRulesCopy.forEach((r, idx) => {
+      const desc = [
+        `目标群: ${(r.targetGroups || []).join(",")}`,
+        r.allowedUsers?.length ? `白名单: ${r.allowedUsers.join(",")}` : "",
+        r.blockedUsers?.length ? `黑名单: ${r.blockedUsers.join(",")}` : "",
+      ].filter(Boolean).join(" · ");
+      const item = el("div", "hub-rule-row");
+      item.append(
+        h("div", {}, el("strong", "", (r.keywords || []).join(" / ") || r.id), el("div", "hub-card-id", desc)),
+        h("button", {
+          type: "button",
+          class: "hud-btn sm ghost",
+          onClick: () => {
+            crossRulesCopy.splice(idx, 1);
+            renderCrossRulesList();
+          },
+        }, "删除")
+      );
+      crossRulesListEl.append(item);
+    });
+  }
+  renderCrossRulesList();
+
+  const cfKwInput = h("input", { type: "text", placeholder: "触发关键词，逗号分隔（如：转群,分享）" });
+  const cfTargetsInput = h("input", { type: "text", placeholder: "目标群号，逗号分隔" });
+  const cfAllowInput = h("input", { type: "text", placeholder: "用户白名单 QQ（可选）" });
+  const cfBlockInput = h("input", { type: "text", placeholder: "用户黑名单 QQ（可选）" });
+  const addCrossRuleBtn = h("button", {
+    type: "button",
+    class: "hud-btn sm",
+    onClick: () => {
+      const kws = cfKwInput.value.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
+      const tgs = parseGroupIdList(cfTargetsInput.value);
+      if (kws.length === 0 || tgs.length === 0) {
+        showToast("请填写触发关键词和目标群号", "warn");
+        return;
+      }
+      crossRulesCopy.push({
+        id: `cf-${Date.now().toString(36)}`,
+        name: kws[0],
+        enabled: true,
+        keywords: kws,
+        sourceGroups: [],
+        targetGroups: tgs,
+        allowedUsers: parseGroupIdList(cfAllowInput.value),
+        blockedUsers: parseGroupIdList(cfBlockInput.value),
+      });
+      cfKwInput.value = "";
+      cfTargetsInput.value = "";
+      cfAllowInput.value = "";
+      cfBlockInput.value = "";
+      renderCrossRulesList();
+    },
+  }, "添加跨群规则");
 
   let engineVal = cfg.linkTranslationEngine || "google";
   let transModeVal = cfg.linkTranslationDisplayMode || "original_first";
@@ -1409,15 +1496,34 @@ function renderQqCsTab() {
               }
             }
           }
+          const sendersByGroup = {};
+          for (const rawLine of sendersByGroupInput.value.split(/\r?\n/)) {
+            const line = rawLine.trim();
+            if (!line) continue;
+            const eq = line.indexOf("=");
+            if (eq > 0) {
+              const gKey = line.slice(0, eq).trim();
+              if (/^\d+$/.test(gKey)) {
+                sendersByGroup[gKey] = parseGroupIdList(line.slice(eq + 1));
+              }
+            }
+          }
           const nextCfg = {
             ...cfg,
             linkParseEnabled: linkEnabledCb.checked,
+            allowOwnerPrivateLinkReply: ownerPrivCb.checked,
             linkSendCardImage: cardImgCb.checked,
             linkAttachOriginalImages: attachOrigCb.checked,
             linkSendVideo: sendVideoCb.checked,
+            linkRotateOnReject: rotateRejectCb.checked,
             linkXBrandStyle: brandVal,
             linkForwardThreshold: Math.max(0, Number.parseInt(fwdThresholdInput.value, 10) || 0),
             linkForwardThresholdByGroup: byGroup,
+            linkSendersByGroup: sendersByGroup,
+            linkForwardNodeName: fwdNodeNameInput.value.trim(),
+            linkForwardPromptTemplate: fwdPromptInput.value.trim(),
+            linkForwardSummaryTemplate: fwdSummaryInput.value.trim(),
+            linkCrossForwardRules: crossRulesCopy,
             linkStartEmoji: startEmojiInput.value.trim(),
             linkDoneEmoji: doneEmojiInput.value.trim(),
             linkFailEmoji: failEmojiInput.value.trim(),
@@ -1455,6 +1561,22 @@ function renderQqCsTab() {
       h("div", { class: "hub-field" }, el("label", "", "收到解析表情 ID"), startEmojiInput),
       h("div", { class: "hub-field" }, el("label", "", "完成表情 ID"), doneEmojiInput),
       h("div", { class: "hub-field" }, el("label", "", "失败表情 ID"), failEmojiInput)
+    ),
+    h("div", { class: "hub-field" }, el("label", "", "按群限制链接触发人（群号=QQ1,QQ2；主人始终放行）"), sendersByGroupInput),
+    h(
+      "div",
+      { class: "hub-field-row" },
+      h("div", { class: "hub-field" }, el("label", "", "合并转发节点名"), fwdNodeNameInput),
+      h("div", { class: "hub-field" }, el("label", "", "外显提示模板"), fwdPromptInput),
+      h("div", { class: "hub-field" }, el("label", "", "外显摘要模板"), fwdSummaryInput)
+    ),
+    h(
+      "div",
+      { class: "hub-field" },
+      el("label", "", "链接附带关键词跨群自动转发规则"),
+      crossRulesListEl,
+      h("div", { class: "hub-field-row" }, cfKwInput, cfTargetsInput),
+      h("div", { class: "hub-field-row" }, cfAllowInput, cfBlockInput, addCrossRuleBtn)
     ),
     h(
       "div",
