@@ -71,7 +71,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     });
                     if (ctx.Config.LinkAttachOriginalImages && mediaImages.Count > 0 && ShouldAttachOriginalImages(parsed))
                     {
-                        originalImages = mediaImages;
+                        originalImages = mediaImages.Select(b => MediaCacheService.PrepareImageForQq(b)).ToList();
                     }
                 }
 
@@ -89,8 +89,9 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
 
                 if (splitToForward)
                 {
-                    // Message 1: card + compact URL; Message 2: forward album of all original images.
+                    // Message 1: card + compact URL; slight pacing delay; Message 2: forward album of normalized original images.
                     bool sentCard = await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, [cardPng!], ct);
+                    await Task.Delay(350, ct);
                     string fwdTitle = !string.IsNullOrWhiteSpace(parsed.Author) ? $"{parsed.Site} · {parsed.Author}" : parsed.Site;
                     bool sentFwd = await ctx.Sender.SendGroupForwardImagesAsync(groupId, fwdTitle, originalImages, ct);
                     replied = sentCard || sentFwd;
@@ -105,12 +106,13 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     decision = replied ? (originalImages.Count > 0 ? "replied_card_with_images" : "replied") : "send_failed";
                 }
 
-                // QQ cannot inline video with images in the same message; send video separately if present.
+                // QQ cannot inline video with images in the same message; send video separately with pacing delay.
                 if (replied && ctx.Config.LinkSendVideo && parsed.VideoUrls.Count > 0)
                 {
                     byte[]? videoBytes = await TryFetchBytesAsync(parsed.VideoUrls[0], ct);
                     if (videoBytes is { Length: > 0 })
                     {
+                        await Task.Delay(350, ct);
                         await ctx.Sender.SendGroupVideoAsync(groupId, videoBytes, ct);
                     }
                 }
@@ -141,7 +143,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
     private async Task<(byte[]? Avatar, List<byte[]> Images)> FetchCardAssetsAsync(LinkParseResult parsed, CancellationToken ct)
     {
         Task<byte[]?> avatarTask = TryFetchBytesAsync(parsed.AuthorAvatarUrl, ct);
-        var imageTasks = parsed.ImageUrls.Take(4).Select(u => TryFetchBytesAsync(u, ct)).ToArray();
+        var imageTasks = parsed.ImageUrls.Take(9).Select(u => TryFetchBytesAsync(u, ct)).ToArray();
 
         await Task.WhenAll(imageTasks.Prepend(avatarTask));
 

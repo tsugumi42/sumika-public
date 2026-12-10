@@ -110,20 +110,44 @@ public sealed class MediaCacheService : IDisposable
             return existing.Media with { FromCache = true };
         }
 
-        using var req = new HttpRequestMessage(HttpMethod.Get, uri);
-        ApplySiteHeaders(req, uri);
+        HttpResponseMessage? resp = null;
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, uri);
+            ApplySiteHeaders(req, uri);
+            try
+            {
+                resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+                if ((int)resp.StatusCode >= 500 && attempt == 0)
+                {
+                    resp.Dispose();
+                    resp = null;
+                    await Task.Delay(350, ct);
+                    continue;
+                }
+                break;
+            }
+            catch (HttpRequestException) when (attempt == 0 && !ct.IsCancellationRequested)
+            {
+                await Task.Delay(350, ct);
+            }
+            catch (TaskCanceledException) when (attempt == 0 && !ct.IsCancellationRequested)
+            {
+                await Task.Delay(350, ct);
+            }
+        }
 
-        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-        resp.EnsureSuccessStatusCode();
+        using var finalResp = resp ?? throw new HttpRequestException("media fetch failed after retry");
+        finalResp.EnsureSuccessStatusCode();
 
-        if (resp.Content.Headers.ContentLength is long len && len > _options.MaxItemBytes)
+        if (finalResp.Content.Headers.ContentLength is long len && len > _options.MaxItemBytes)
         {
             throw new InvalidOperationException($"media exceeds size limit ({len} > {_options.MaxItemBytes})");
         }
 
-        byte[] bytes = await ReadBoundedBytesAsync(resp.Content, _options.MaxItemBytes, ct);
+        byte[] bytes = await ReadBoundedBytesAsync(finalResp.Content, _options.MaxItemBytes, ct);
         string sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        string contentType = resp.Content.Headers.ContentType?.MediaType ?? InferContentType(uri.AbsolutePath);
+        string contentType = finalResp.Content.Headers.ContentType?.MediaType ?? InferContentType(uri.AbsolutePath);
         string kind = InferKind(contentType, uri.AbsolutePath);
         string? diskPath = PersistToDiskIfConfigured(sha256, kind, contentType, bytes);
 
@@ -322,6 +346,82 @@ public sealed class MediaCacheService : IDisposable
             }
         }
         catch { }
+    }
+
+    /// <summary>
+    /// Normalizes outbound images for QQ/OneBot reliability:
+    /// - Keeps small standard JPEG/PNG/GIF untouched (zero quality loss).
+    /// - Re-encodes oversized (&gt;3.5 MB), WebP/non-standard, or huge-dimension images to standard 8-bit sRGB JPEG
+    ///   (preserving long screenshot short-edge readability) to prevent WS frame timeouts and silent QQ drops.
+    /// </summary>
+    public static byte[] PrepareImageForQq(byte[] sourceBytes, int maxBytes = 3_500_000, int maxNormalEdge = 2560, int maxLongShortEdge = 1440)
+    {
+        if (sourceBytes.Length == 0) return sourceBytes;
+
+        bool isGif = sourceBytes.Length >= 6 && sourceBytes[0] == 0x47 && sourceBytes[1] == 0x49 && sourceBytes[2] == 0x46;
+        if (isGif) return sourceBytes;
+
+        bool isJpeg = sourceBytes.Length >= 3 && sourceBytes[0] == 0xFF && sourceBytes[1] == 0xD8 && sourceBytes[2] == 0xFF;
+        bool isPng = sourceBytes.Length >= 8 && sourceBytes[0] == 0x89 && sourceBytes[1] == 0x50 && sourceBytes[2] == 0x4E && sourceBytes[3] == 0x47;
+
+        try
+        {
+            using var bitmap = SKBitmap.Decode(sourceBytes);
+            if (bitmap is null || bitmap.Width <= 0 || bitmap.Height <= 0)
+            {
+                return sourceBytes;
+            }
+
+            int longest = Math.Max(bitmap.Width, bitmap.Height);
+            int shortest = Math.Min(bitmap.Width, bitmap.Height);
+            double aspect = shortest > 0 ? (double)longest / shortest : 1.0;
+
+            double scale = 1.0;
+            if (aspect > 2.5)
+            {
+                if (maxLongShortEdge > 0 && shortest > maxLongShortEdge)
+                {
+                    scale = (double)maxLongShortEdge / shortest;
+                }
+            }
+            else if (maxNormalEdge > 0 && longest > maxNormalEdge)
+            {
+                scale = (double)maxNormalEdge / longest;
+            }
+
+            // Fast path: already standard JPEG/PNG within size and dimension limits.
+            if ((isJpeg || isPng) && sourceBytes.Length <= maxBytes && scale >= 0.999)
+            {
+                return sourceBytes;
+            }
+
+            // Re-encode onto an opaque sRGB RGBA8888 surface (handles transparent PNG/WebP cleanly on white).
+            int dstW = Math.Max(1, (int)Math.Round(bitmap.Width * scale));
+            int dstH = Math.Max(1, (int)Math.Round(bitmap.Height * scale));
+            using var surface = SKSurface.Create(new SKImageInfo(dstW, dstH, SKColorType.Rgba8888, SKAlphaType.Opaque));
+            var canvas = surface.Canvas;
+            canvas.Clear(SKColors.White);
+            using var srcImg = SKImage.FromBitmap(bitmap);
+            canvas.DrawImage(srcImg, new SKRect(0, 0, dstW, dstH), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+            using var flatImg = surface.Snapshot();
+
+            foreach (int quality in new[] { 90, 82, 74 })
+            {
+                using var encoded = flatImg.Encode(SKEncodedImageFormat.Jpeg, quality);
+                if (encoded is null) continue;
+                byte[] jpeg = encoded.ToArray();
+                if (jpeg.Length <= maxBytes || quality == 74)
+                {
+                    return jpeg;
+                }
+            }
+        }
+        catch
+        {
+            // Fall back to original bytes if decoding fails.
+        }
+
+        return sourceBytes;
     }
 
     private static bool TryTranscodeToWebp(byte[] sourceBytes, int maxDimension, int maxLongImageShortEdge, int quality, out byte[] webpBytes)

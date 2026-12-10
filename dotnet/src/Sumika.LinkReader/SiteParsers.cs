@@ -322,7 +322,39 @@ public sealed partial class PixivSiteParser : ILinkSiteParser
         LinkHttpHelper.AddStatCount(stats, "views", LinkHttpHelper.ReadLong(body, "viewCount"));
 
         var images = new List<string>();
-        if (body.TryGetProperty("urls", out var urls) && urls.ValueKind == JsonValueKind.Object)
+        if (pageCount > 1)
+        {
+            try
+            {
+                using var pagesReq = new HttpRequestMessage(HttpMethod.Get, $"https://www.pixiv.net/ajax/illust/{id}/pages");
+                pagesReq.Headers.Referrer = new Uri($"https://www.pixiv.net/artworks/{id}");
+                pagesReq.Headers.TryAddWithoutValidation("Accept", "application/json");
+                using var pagesResp = await http.SendAsync(pagesReq, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (pagesResp.IsSuccessStatusCode)
+                {
+                    string pagesJson = await LinkHttpHelper.ReadBoundedStringAsync(pagesResp.Content, options.MaxResponseBytes, ct);
+                    using var pagesDoc = JsonDocument.Parse(pagesJson);
+                    if (pagesDoc.RootElement.TryGetProperty("body", out var pagesArr) && pagesArr.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var pg in pagesArr.EnumerateArray().Take(9))
+                        {
+                            if (!pg.TryGetProperty("urls", out var pgUrls) || pgUrls.ValueKind != JsonValueKind.Object) continue;
+                            foreach (string key in new[] { "regular", "original", "small" })
+                            {
+                                if (pgUrls.TryGetProperty(key, out var img) && !string.IsNullOrWhiteSpace(img.GetString()))
+                                {
+                                    images.Add(img.GetString()!);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        if (images.Count == 0 && body.TryGetProperty("urls", out var urls) && urls.ValueKind == JsonValueKind.Object)
         {
             foreach (string key in new[] { "regular", "original", "small" })
             {

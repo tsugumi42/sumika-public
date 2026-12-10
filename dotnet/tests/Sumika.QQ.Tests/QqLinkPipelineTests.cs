@@ -775,6 +775,29 @@ public sealed class QqLinkPipelineTests
     }
 
     [Fact]
+    public void PrepareImageForQq_NormalizesWebpAndOversizedImages_ToStandardJpeg()
+    {
+        byte[] smallPng = CreateSamplePng(120, 120);
+        // Small standard PNG passes through untouched.
+        byte[] kept = MediaCacheService.PrepareImageForQq(smallPng);
+        Assert.Same(smallPng, kept);
+
+        // WebP image is converted to standard sRGB JPEG (FF D8 FF) for QQ compatibility.
+        byte[] webp;
+        using (var bmp = SKBitmap.Decode(smallPng))
+        using (var img = SKImage.FromBitmap(bmp))
+        using (var data = img.Encode(SKEncodedImageFormat.Webp, 85))
+        {
+            webp = data.ToArray();
+        }
+        byte[] normalizedFromWebp = MediaCacheService.PrepareImageForQq(webp);
+        Assert.True(normalizedFromWebp.Length > 100);
+        Assert.Equal(0xFF, normalizedFromWebp[0]);
+        Assert.Equal(0xD8, normalizedFromWebp[1]);
+        Assert.Equal(0xFF, normalizedFromWebp[2]);
+    }
+
+    [Fact]
     public async Task LinkReaderPlugin_RespectsInlineImages_PerGroupForwardThreshold_AndSeparateVideo()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-fwd-test-{Guid.NewGuid():N}");
