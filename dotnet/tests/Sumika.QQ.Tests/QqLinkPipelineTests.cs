@@ -613,6 +613,59 @@ public sealed class QqLinkPipelineTests
     }
 
     [Fact]
+    public async Task RecentImageTracker_IngestsHumanGroupImage_AndResolvesMediaByHash()
+    {
+        string tempCacheDir = Path.Combine(Path.GetTempPath(), $"sumika-imgtrack-{Guid.NewGuid():N}");
+        byte[] samplePng = CreateNoisyPng(320, 240, seed: 5);
+
+        using var handler = new StubHttpHandler(req =>
+        {
+            var r = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(samplePng), RequestMessage = req };
+            r.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+            return r;
+        });
+
+        using var mediaCache = new MediaCacheService(new MediaCacheOptions { DiskCacheDir = tempCacheDir }, handler);
+        var tracker = new RecentImageTracker(mediaCache, tempCacheDir);
+
+        try
+        {
+            var ev = new OneBotMessageEvent
+            {
+                EventId = "ob:7001",
+                MessageId = 7001,
+                SelfId = 90001,
+                UserId = 30001,
+                GroupId = 20002,
+                MessageType = "group",
+                SenderName = "alice",
+                PlainText = "share art",
+                ImageUrls = ["https://cdn.example.org/art.png"],
+                OccurredAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            };
+
+            await tracker.IngestAsync(ev, seq: 7001, ownerUin: "10001", CancellationToken.None);
+
+            var recent = tracker.GetRecent(10);
+            Assert.Single(recent);
+            Assert.Equal("qq:group:20002", recent[0].Conversation);
+            Assert.Equal("human", recent[0].ActorKind);
+            Assert.Equal(320, recent[0].Width);
+            Assert.Equal(240, recent[0].Height);
+            Assert.Equal(64, recent[0].Hash.Length);
+
+            Assert.True(tracker.TryResolveMedia(recent[0].Hash, out byte[] bytes, out string contentType));
+            Assert.NotEmpty(bytes);
+            Assert.StartsWith("image/", contentType);
+            Assert.False(tracker.TryResolveMedia("../etc/passwd", out _, out _));
+        }
+        finally
+        {
+            try { Directory.Delete(tempCacheDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
     public void QqStore_MigratesV1ToV2_CompressesLinks_AndArchivesToBrotli()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-store-v2-{Guid.NewGuid():N}");

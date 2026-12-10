@@ -24,12 +24,15 @@ var linkReader = new LinkReaderService(new LinkReaderOptions
     CacheTtl = TimeSpan.FromSeconds(Math.Max(5, initialCfg.LinkCacheTtlSec)),
     ProxyUrl = string.IsNullOrWhiteSpace(initialCfg.ProxyUrl) ? null : initialCfg.ProxyUrl,
 });
+string mediaCacheDir = Path.Combine(store.DataDir, "media-cache");
 var mediaCache = new MediaCacheService(new MediaCacheOptions
 {
     Ttl = TimeSpan.FromSeconds(Math.Max(15, initialCfg.MediaCacheTtlSec)),
-    DiskCacheDir = Path.Combine(store.DataDir, "media-cache"),
+    DiskCacheDir = mediaCacheDir,
     ProxyUrl = string.IsNullOrWhiteSpace(initialCfg.ProxyUrl) ? null : initialCfg.ProxyUrl,
 });
+var imageTracker = new RecentImageTracker(mediaCache, mediaCacheDir);
+var extReplyDedupe = new System.Collections.Concurrent.ConcurrentDictionary<string, long>(StringComparer.Ordinal);
 var cardRenderer = new LinkCardRenderer();
 
 var pluginHost = new OneBotPluginHost();
@@ -97,9 +100,14 @@ wsClient = new OneBotWsClient(
     onMessage: async (ev, ct) =>
     {
         store.AppendMessage(ev);
+        var curCfg = store.GetConfig();
+        if (ev.ImageUrls.Count > 0 && !ev.IsBackfill && ev.UserId != ev.SelfId)
+        {
+            _ = Task.Run(() => imageTracker.IngestAsync(ev, ev.MessageId, curCfg.OwnerUin, CancellationToken.None));
+        }
         if (guard.ShouldProcessInbound(ev, out _))
         {
-            var ctx = new OneBotPluginContext(store.GetConfig(), guard, wsClient!);
+            var ctx = new OneBotPluginContext(curCfg, guard, wsClient!);
             await pluginHost.DispatchMessageAsync(ev, ctx, ct);
         }
     },
@@ -218,6 +226,73 @@ app.MapGet("/api/history/messages", (string? conversation, string? q, long? befo
     ok = true,
     items = store.QueryMessages(conversation, q, beforeSeq, limit ?? 50),
 }, SumikaJson.Options));
+
+app.MapGet("/api/history/images/recent", (int? limit) => Results.Json(new
+{
+    ok = true,
+    images = imageTracker.GetRecent(limit ?? 50),
+}, SumikaJson.Options));
+
+app.MapGet("/api/media/{hash}", (string hash) =>
+{
+    if (!imageTracker.TryResolveMedia(hash.ToLowerInvariant(), out byte[] bytes, out string contentType))
+    {
+        return Results.NotFound(new { ok = false, error = "media not found" });
+    }
+    return Results.File(bytes, contentType);
+});
+
+app.MapPost("/api/ext/reply", async (HttpRequest req, CancellationToken ct) =>
+{
+    ExtReplyRequest? body;
+    try
+    {
+        body = await JsonSerializer.DeserializeAsync<ExtReplyRequest>(req.Body, SumikaJson.Options, ct);
+    }
+    catch
+    {
+        return Results.BadRequest(new ExtReplyResponse(false, "invalid json"));
+    }
+
+    if (body is null || string.IsNullOrWhiteSpace(body.Conversation) || string.IsNullOrWhiteSpace(body.Text))
+    {
+        return Results.BadRequest(new ExtReplyResponse(false, "missing conversation or text"));
+    }
+
+    if (!TryParseGroupId(body.Conversation, out long groupId))
+    {
+        return Results.Json(new ExtReplyResponse(false, "only group conversations are allowed"), SumikaJson.Options, statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    var cfg = store.GetConfig();
+    var syntheticEv = new OneBotMessageEvent
+    {
+        MessageType = "group",
+        GroupId = groupId,
+        UserId = 0,
+        SelfId = wsClient.SelfId,
+    };
+    if (!guard.CanSendReply(syntheticEv, cfg, out string guardReason))
+    {
+        return Results.Json(new ExtReplyResponse(false, guardReason), SumikaJson.Options, statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    if (!string.IsNullOrWhiteSpace(body.DedupeKey))
+    {
+        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (extReplyDedupe.TryGetValue(body.DedupeKey, out long prevMs) && nowMs - prevMs < 600_000)
+        {
+            return Results.Json(new ExtReplyResponse(true, "deduped"), SumikaJson.Options);
+        }
+        extReplyDedupe[body.DedupeKey] = nowMs;
+    }
+
+    long? quoteMsgId = TryParseQuoteMessageId(body.QuoteEventId);
+    bool sent = await wsClient.SendGroupTextAsync(groupId, quoteMsgId, body.Text.Trim(), ct);
+    return sent
+        ? Results.Json(new ExtReplyResponse(true), SumikaJson.Options)
+        : Results.Json(new ExtReplyResponse(false, "onebot send failed"), SumikaJson.Options, statusCode: StatusCodes.Status502BadGateway);
+});
 
 app.MapPost("/api/history/backfill", async (HttpRequest req, CancellationToken ct) =>
 {
@@ -418,6 +493,35 @@ static bool TryGetArg(string[] cliArgs, string name, out string? value)
     }
     value = null;
     return false;
+}
+
+static bool TryParseGroupId(string conversation, out long groupId)
+{
+    groupId = 0;
+    string s = conversation.Trim();
+    if (s.StartsWith("qq:group:", StringComparison.OrdinalIgnoreCase))
+    {
+        return long.TryParse(s["qq:group:".Length..], out groupId) && groupId > 0;
+    }
+    if (s.StartsWith("group:", StringComparison.OrdinalIgnoreCase))
+    {
+        return long.TryParse(s["group:".Length..], out groupId) && groupId > 0;
+    }
+    return false;
+}
+
+static long? TryParseQuoteMessageId(string? quoteEventId)
+{
+    if (string.IsNullOrWhiteSpace(quoteEventId)) return null;
+    string s = quoteEventId.Trim();
+    if (s.StartsWith("ob:", StringComparison.OrdinalIgnoreCase))
+    {
+        string rest = s[3..];
+        int colon = rest.IndexOf(':');
+        if (colon > 0) rest = rest[..colon];
+        if (long.TryParse(rest, out long id) && id != 0) return id;
+    }
+    return long.TryParse(s, out long raw) && raw != 0 ? raw : null;
 }
 
 static bool IsLoopbackHost(string host)
