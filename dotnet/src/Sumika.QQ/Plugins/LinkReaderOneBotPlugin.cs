@@ -137,7 +137,21 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     bool cardRecovered = false;
                     if (!sentCard)
                     {
-                        // Step 2: keep upright orientation, retry via forward channel first.
+                        // Step 2a: strip metadata & re-encode clean image, retry upright inline first.
+                        byte[]? cleanCard = MediaCacheService.ReencodeCleanForQq(cardPng!);
+                        if (cleanCard is { Length: > 0 })
+                        {
+                            await Task.Delay(350, ct);
+                            if (await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, [cleanCard], ct))
+                            {
+                                sentCard = true;
+                                cardRecovered = true;
+                            }
+                        }
+                    }
+                    if (!sentCard)
+                    {
+                        // Step 2b: keep upright orientation, retry via forward channel.
                         await Task.Delay(350, ct);
                         if (await ctx.Sender.SendGroupForwardImagesAsync(groupId, fwdTitle, [cardPng!], ct))
                         {
@@ -171,6 +185,16 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     await Task.Delay(350, ct);
                     bool sentFwd = await ctx.Sender.SendGroupForwardImagesAsync(groupId, fwdTitle, originalImages, ct);
                     bool fwdRotated = false;
+                    if (!sentFwd)
+                    {
+                        var cleanOrig = ReencodeImagesClean(originalImages);
+                        if (cleanOrig.Count > 0)
+                        {
+                            await Task.Delay(350, ct);
+                            sentFwd = await ctx.Sender.SendGroupForwardImagesAsync(groupId, fwdTitle, cleanOrig, ct);
+                            if (sentFwd) fwdRotated = true;
+                        }
+                    }
                     if (!sentFwd && ctx.Config.LinkRotateOnReject)
                     {
                         var rotOrig = RotateImages180(originalImages);
@@ -204,16 +228,30 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     }
                     else if (inlineImages.Count > 0)
                     {
-                        // Step 2: keep upright orientation, retry via forward channel first.
-                        await Task.Delay(350, ct);
-                        if (await ctx.Sender.SendGroupForwardImagesAsync(groupId, fwdTitle, inlineImages, ct))
+                        // Step 2a: strip metadata & re-encode clean standard JPEG/PNG, retry upright inline first.
+                        var cleanInline = ReencodeImagesClean(inlineImages);
+                        if (cleanInline.Count > 0)
                         {
-                            await Task.Delay(300, ct);
-                            await ctx.Sender.SendGroupTextAsync(groupId, ev.MessageId, replyText, ct);
-                            replied = true;
-                            decision = "replied_upright_forward";
+                            await Task.Delay(350, ct);
+                            if (await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, cleanInline, ct))
+                            {
+                                replied = true;
+                                decision = "replied_clean_reencode";
+                            }
                         }
-                        else if (ctx.Config.LinkRotateOnReject)
+                        if (!replied)
+                        {
+                            // Step 2b: keep upright orientation, retry via forward channel.
+                            await Task.Delay(350, ct);
+                            if (await ctx.Sender.SendGroupForwardImagesAsync(groupId, fwdTitle, cleanInline.Count > 0 ? cleanInline : inlineImages, ct))
+                            {
+                                await Task.Delay(300, ct);
+                                await ctx.Sender.SendGroupTextAsync(groupId, ev.MessageId, replyText, ct);
+                                replied = true;
+                                decision = "replied_upright_forward";
+                            }
+                        }
+                        if (!replied && ctx.Config.LinkRotateOnReject)
                         {
                             var rotated = RotateImages180(inlineImages);
                             if (rotated.Count > 0)
@@ -302,6 +340,17 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 }
             }
         }
+    }
+
+    private static List<byte[]> ReencodeImagesClean(IReadOnlyList<byte[]> images)
+    {
+        var result = new List<byte[]>(images.Count);
+        foreach (byte[] img in images)
+        {
+            byte[]? clean = MediaCacheService.ReencodeCleanForQq(img);
+            result.Add(clean is { Length: > 0 } ? clean : img);
+        }
+        return result;
     }
 
     private static List<byte[]> RotateImages180(IReadOnlyList<byte[]> images)

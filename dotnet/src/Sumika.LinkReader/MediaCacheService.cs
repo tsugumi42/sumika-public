@@ -561,6 +561,39 @@ public sealed class MediaCacheService : IDisposable
         return "binary";
     }
 
+    public static byte[]? ReencodeCleanForQq(byte[] rawBytes)
+    {
+        if (rawBytes is not { Length: > 16 }) return null;
+        // Skip animated GIFs to avoid freezing animation frames.
+        if (rawBytes[0] == 0x47 && rawBytes[1] == 0x49 && rawBytes[2] == 0x46 && rawBytes[3] == 0x38) return null;
+        try
+        {
+            using var src = SKBitmap.Decode(rawBytes);
+            if (src is null || src.Width <= 0 || src.Height <= 0) return null;
+
+            bool isPng = rawBytes[0] == 0x89 && rawBytes[1] == 0x50 && rawBytes[2] == 0x4E && rawBytes[3] == 0x47;
+            bool preserveAlpha = isPng && src.AlphaType != SKAlphaType.Opaque;
+            var info = new SKImageInfo(src.Width, src.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+            using var surface = SKSurface.Create(info);
+            if (surface is null) return null;
+
+            var canvas = surface.Canvas;
+            canvas.Clear(preserveAlpha ? SKColors.Transparent : SKColors.White);
+            using var srcImg = SKImage.FromBitmap(src);
+            canvas.DrawImage(srcImg, 0, 0, new SKSamplingOptions(SKFilterMode.Linear));
+
+            using var img = surface.Snapshot();
+            using var encoded = preserveAlpha
+                ? img.Encode(SKEncodedImageFormat.Png, 90)
+                : img.Encode(SKEncodedImageFormat.Jpeg, 92);
+            return encoded?.ToArray();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static byte[]? Rotate180(byte[] rawBytes)
     {
         if (rawBytes is not { Length: > 16 }) return null;
