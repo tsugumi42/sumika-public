@@ -10,6 +10,15 @@ public sealed record LinkReaderOptions
     public bool AllowLoopbackForTesting { get; init; }
 }
 
+public sealed record QuotedLinkPost
+{
+    public string Author { get; init; } = "";
+    public string AuthorHandle { get; init; } = "";
+    public string AuthorAvatarUrl { get; init; } = "";
+    public string Text { get; init; } = "";
+    public string ThumbnailUrl { get; init; } = "";
+}
+
 public sealed record LinkParseResult
 {
     public bool Ok { get; init; }
@@ -22,9 +31,11 @@ public sealed record LinkParseResult
     public string AuthorAvatarUrl { get; init; } = "";
     public string Summary { get; init; } = "";
     public string PublishedAt { get; init; } = "";
+    public long PublishedAtMs { get; init; }
     public string DurationText { get; init; } = "";
     public bool IsVideo { get; init; }
     public int MediaCount { get; init; }
+    public QuotedLinkPost? QuotedPost { get; init; }
     public Dictionary<string, string> Stats { get; init; } = [];
     public List<string> ImageUrls { get; init; } = [];
     public List<string> VideoUrls { get; init; } = [];

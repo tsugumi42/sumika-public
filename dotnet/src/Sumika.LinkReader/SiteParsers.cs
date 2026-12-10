@@ -70,13 +70,68 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
 
         string text = tweet.TryGetProperty("text", out var t) ? (t.GetString() ?? "") : "";
         string publishedAt = "";
+        long publishedAtMs = 0;
         if (tweet.TryGetProperty("created_timestamp", out var ts) && ts.TryGetInt64(out long unixSec) && unixSec > 0)
         {
+            publishedAtMs = unixSec * 1000L;
             publishedAt = DateTimeOffset.FromUnixTimeSeconds(unixSec).ToLocalTime().ToString("yyyy-MM-dd HH:mm");
         }
         else if (tweet.TryGetProperty("created_at", out var ca) && DateTimeOffset.TryParse(ca.GetString(), out var dto))
         {
+            publishedAtMs = dto.ToUnixTimeMilliseconds();
             publishedAt = dto.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+        }
+
+        QuotedLinkPost? quotedPost = null;
+        if (tweet.TryGetProperty("quote", out var qEl) && qEl.ValueKind == JsonValueKind.Object)
+        {
+            string qAuthor = "";
+            string qHandle = "";
+            string qAvatar = "";
+            if (qEl.TryGetProperty("author", out var qa) && qa.ValueKind == JsonValueKind.Object)
+            {
+                if (qa.TryGetProperty("name", out var qn)) qAuthor = qn.GetString() ?? "";
+                if (qa.TryGetProperty("screen_name", out var qsn)) qHandle = qsn.GetString() ?? "";
+                if (qa.TryGetProperty("avatar_url", out var qav)) qAvatar = qav.GetString() ?? "";
+            }
+            string qText = qEl.TryGetProperty("text", out var qt) ? (qt.GetString() ?? "") : "";
+            string qThumb = "";
+            if (qEl.TryGetProperty("media", out var qm) && qm.ValueKind == JsonValueKind.Object)
+            {
+                if (qm.TryGetProperty("photos", out var qp) && qp.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var p in qp.EnumerateArray())
+                    {
+                        if (p.TryGetProperty("url", out var qu) && !string.IsNullOrWhiteSpace(qu.GetString()))
+                        {
+                            qThumb = qu.GetString()!;
+                            break;
+                        }
+                    }
+                }
+                if (string.IsNullOrWhiteSpace(qThumb) && qm.TryGetProperty("videos", out var qv) && qv.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var v in qv.EnumerateArray())
+                    {
+                        if (v.TryGetProperty("thumbnail_url", out var qth) && !string.IsNullOrWhiteSpace(qth.GetString()))
+                        {
+                            qThumb = qth.GetString()!;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(qText) || !string.IsNullOrWhiteSpace(qAuthor))
+            {
+                quotedPost = new QuotedLinkPost
+                {
+                    Author = string.IsNullOrWhiteSpace(qAuthor) ? $"@{qHandle}" : qAuthor.Trim(),
+                    AuthorHandle = string.IsNullOrWhiteSpace(qHandle) ? "" : $"@{qHandle}",
+                    AuthorAvatarUrl = qAvatar,
+                    Text = LinkHttpHelper.TruncatePreservingNewlines(qText, 180),
+                    ThumbnailUrl = qThumb,
+                };
+            }
         }
 
         var stats = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -127,8 +182,10 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             AuthorHandle = $"@{screenName}",
             AuthorAvatarUrl = avatarUrl,
             PublishedAt = publishedAt,
+            PublishedAtMs = publishedAtMs,
             IsVideo = videos.Count > 0,
             MediaCount = Math.Max(images.Count, videos.Count),
+            QuotedPost = quotedPost,
             Stats = stats,
             Summary = LinkHttpHelper.TruncatePreservingNewlines(text, options.MaxSummaryChars),
             ImageUrls = images,

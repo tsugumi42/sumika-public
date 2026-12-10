@@ -62,12 +62,15 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 List<byte[]> originalImages = [];
                 if (ctx.Config.LinkSendCardImage)
                 {
-                    var (avatarBytes, mediaImages) = await FetchCardAssetsAsync(parsed, ct);
+                    var (avatarBytes, mediaImages, quoteAvatarBytes, quoteThumbBytes) = await FetchCardAssetsAsync(parsed, ct);
                     cardPng = _cardRenderer.RenderPng(parsed, new CardRenderOptions
                     {
                         Theme = "auto",
+                        XBrandStyle = ctx.Config.LinkXBrandStyle,
                         AvatarBytes = avatarBytes,
                         MediaImages = mediaImages,
+                        QuoteAvatarBytes = quoteAvatarBytes,
+                        QuoteThumbBytes = quoteThumbBytes,
                     });
                     if (ctx.Config.LinkAttachOriginalImages && mediaImages.Count > 0 && ShouldAttachOriginalImages(parsed))
                     {
@@ -140,19 +143,21 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
         return s is "x" or "twitter" or "pixiv";
     }
 
-    private async Task<(byte[]? Avatar, List<byte[]> Images)> FetchCardAssetsAsync(LinkParseResult parsed, CancellationToken ct)
+    private async Task<(byte[]? Avatar, List<byte[]> Images, byte[]? QuoteAvatar, byte[]? QuoteThumb)> FetchCardAssetsAsync(LinkParseResult parsed, CancellationToken ct)
     {
         Task<byte[]?> avatarTask = TryFetchBytesAsync(parsed.AuthorAvatarUrl, ct);
+        Task<byte[]?> qAvatarTask = TryFetchBytesAsync(parsed.QuotedPost?.AuthorAvatarUrl, ct);
+        Task<byte[]?> qThumbTask = TryFetchBytesAsync(parsed.QuotedPost?.ThumbnailUrl, ct);
         var imageTasks = parsed.ImageUrls.Take(9).Select(u => TryFetchBytesAsync(u, ct)).ToArray();
 
-        await Task.WhenAll(imageTasks.Prepend(avatarTask));
+        await Task.WhenAll(imageTasks.Concat([avatarTask, qAvatarTask, qThumbTask]));
 
         var images = new List<byte[]>();
         foreach (var t in imageTasks)
         {
             if (t.Result is { Length: > 0 } bytes) images.Add(bytes);
         }
-        return (avatarTask.Result, images);
+        return (avatarTask.Result, images, qAvatarTask.Result, qThumbTask.Result);
     }
 
     private async Task<byte[]?> TryFetchBytesAsync(string? url, CancellationToken ct)

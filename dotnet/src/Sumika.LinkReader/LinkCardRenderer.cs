@@ -7,9 +7,13 @@ public sealed record CardRenderOptions
 {
     /// <summary>"auto" (light 07:00-19:00, dark 19:00-07:00) | "light" | "dark"</summary>
     public string Theme { get; init; } = "auto";
+    /// <summary>"twitter" (classic blue bird + Dim dark) | "x" (X mark + pure black dark)</summary>
+    public string XBrandStyle { get; init; } = "twitter";
     public int Width { get; init; } = 600;
     public byte[]? AvatarBytes { get; init; }
     public IReadOnlyList<byte[]>? MediaImages { get; init; }
+    public byte[]? QuoteAvatarBytes { get; init; }
+    public byte[]? QuoteThumbBytes { get; init; }
     public DateTimeOffset? LocalNowOverride { get; init; }
 }
 
@@ -26,6 +30,12 @@ public sealed class LinkCardRenderer
 
     private const string SvgXLogo =
         "M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z";
+
+    private const string SvgTwitterBirdLogo =
+        "M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-7.496 13.998-13.985 0-.21 0-.42-.015-.63A9.935 9.935 0 0024 4.59z";
+
+    private const string SvgBookmark =
+        "M6 3h12a2 2 0 0 1 2 2v16l-8-4-8 4V5a2 2 0 0 1 2-2zm0 2v12.8l6-3 6 3V5H6z";
 
     private const string SvgPixivLogo =
         "M4.94 0A4.953 4.953 0 0 0 0 4.94v14.12A4.953 4.953 0 0 0 4.94 24h14.12A4.953 4.953 0 0 0 24 19.06c-.014 1.355 0-14.12 0-14.12A4.953 4.953 0 0 0 19.06 0Zm1.783 5.465h.904a.37.37 0 0 1 .31.17l.752 1.17a6.172 6.172 0 0 1 10.01 4.834 6.172 6.172 0 0 1-9.394 5.265v2.016a.37.37 0 0 1-.37.367H6.724a.37.37 0 0 1-.37-.367V5.834a.37.37 0 0 1 .37-.37m5.804 2.951a3.222 3.222 0 1 0-.002 6.443 3.222 3.222 0 0 0 .002-6.443";
@@ -105,6 +115,8 @@ public sealed class LinkCardRenderer
         using var regular = ResolveTypeface(bold: false);
         using var bold = ResolveTypeface(bold: true);
         using SKBitmap? avatar = TryDecodeBitmap(opt.AvatarBytes);
+        using SKBitmap? quoteAvatar = TryDecodeBitmap(opt.QuoteAvatarBytes);
+        using SKBitmap? quoteThumb = TryDecodeBitmap(opt.QuoteThumbBytes);
 
         var bitmaps = new List<SKBitmap>();
         try
@@ -119,9 +131,10 @@ public sealed class LinkCardRenderer
             }
 
             string siteKey = (result.Site ?? "").Trim().ToLowerInvariant();
+            bool useClassicTwitter = !string.Equals(opt.XBrandStyle, "x", StringComparison.OrdinalIgnoreCase);
             return siteKey switch
             {
-                "x" or "twitter" => RenderXCard(result, avatar, bitmaps, width, isDark, regular, bold),
+                "x" or "twitter" => RenderXCard(result, avatar, bitmaps, quoteAvatar, quoteThumb, width, isDark, useClassicTwitter, regular, bold),
                 "bilibili" => RenderBilibiliCard(result, avatar, bitmaps, width, isDark, regular, bold),
                 "pixiv" => RenderPixivCard(result, bitmaps, width, isDark, regular, bold),
                 _ => RenderGenericCard(result, bitmaps, width, isDark, regular, bold),
@@ -143,46 +156,74 @@ public sealed class LinkCardRenderer
     }
 
     // -------------------------------------------------------------------------
-    // 1. X / Twitter Native Card
+    // 1. Twitter (Classic Blue Bird) / X Native Detail Card
     // -------------------------------------------------------------------------
     private byte[] RenderXCard(
         LinkParseResult result,
         SKBitmap? avatar,
         List<SKBitmap> images,
+        SKBitmap? quoteAvatar,
+        SKBitmap? quoteThumb,
         int width,
         bool isDark,
+        bool useClassicTwitter,
         SKTypeface regular,
         SKTypeface bold)
     {
-        var p = GetPalette("x", isDark);
+        var p = GetPalette(useClassicTwitter ? "twitter" : "x", isDark);
+        SKColor mediaBorderColor = isDark
+            ? (useClassicTwitter ? new SKColor(56, 68, 77) : new SKColor(47, 51, 54))
+            : new SKColor(207, 217, 222);
+
         float pad = EqualPad;
-        const float avatarSize = 44;
+        const float avatarSize = 48;
         float contentW = width - pad * 2;
 
-        using var nameFont = new SKFont(bold, 19);
-        using var handleFont = new SKFont(regular, 14.5f);
-        using var bodyFont = new SKFont(regular, 19.5f);
-        using var metaFont = new SKFont(regular, 13.5f);
-        using var statFont = new SKFont(bold, 14.5f);
+        using var nameFont = new SKFont(bold, 18.5f);
+        using var handleFont = new SKFont(regular, 15f);
+        using var bodyFont = new SKFont(regular, 20f);
+        using var metaFont = new SKFont(regular, 14.5f);
+        using var metaBoldFont = new SKFont(bold, 14.5f);
+        using var statFont = new SKFont(regular, 14.5f);
+        using var quoteNameFont = new SKFont(bold, 14.5f);
+        using var quoteBodyFont = new SKFont(regular, 15f);
 
         string bodyText = CleanPlaceholderSummary(!string.IsNullOrWhiteSpace(result.Summary) ? result.Summary : result.Title);
-        var bodyLines = WrapTextSmart(bodyText, bodyFont, contentW, maxLines: 7);
-        const float bodyLineH = 29;
-        float mediaH = ComputeMediaGridHeight(images, contentW, maxSingleHeight: 390);
-        var stats = BuildXStats(result);
+        var bodyLines = WrapTextSmart(bodyText, bodyFont, contentW, maxLines: 8);
+        const float bodyLineH = 30;
+        float mediaH = ComputeMediaGridHeight(images, contentW, maxSingleHeight: 400);
+
+        // Optional Quote Tweet box height calculation
+        List<string> quoteLines = [];
+        float quoteBoxH = 0;
+        if (result.QuotedPost is not null)
+        {
+            const float qPad = 14f;
+            float qTextW = contentW - qPad * 2 - (quoteThumb is not null ? 86 : 0);
+            quoteLines = WrapTextSmart(result.QuotedPost.Text, quoteBodyFont, qTextW, maxLines: 3);
+            float qInnerH = 22 + (quoteLines.Count > 0 ? 8 + quoteLines.Count * 21 : 0);
+            quoteBoxH = qPad * 2 + Math.Max(qInnerH, quoteThumb is not null ? 74 : 0);
+        }
+
+        string detailTime = FormatTweetDetailTimestamp(result);
+        bool hasViews = result.Stats.TryGetValue("views", out string? viewsVal) && !string.IsNullOrWhiteSpace(viewsVal);
+        bool hasTimeRow = !string.IsNullOrWhiteSpace(detailTime) || hasViews;
+
+        var actionMetrics = BuildTwitterActionMetrics(result);
 
         float bodySectionH = pad
             + avatarSize
             + (bodyLines.Count > 0 ? 14 + bodyLines.Count * bodyLineH : 0)
             + (mediaH > 0 ? 14 + mediaH : 0)
-            + (!string.IsNullOrWhiteSpace(result.PublishedAt) ? 24 : 0)
+            + (quoteBoxH > 0 ? 12 + quoteBoxH : 0)
+            + (hasTimeRow ? 16 + 22 : 0)
             + 14;
 
         int h = (int)Math.Ceiling(bodySectionH + FooterHeight);
         using var surface = CreateBaseSurface(width, h, p.CardBg, out var canvas);
         float y = pad;
 
-        string authorDisplay = !string.IsNullOrWhiteSpace(result.Author) ? result.Author : "X User";
+        string authorDisplay = !string.IsNullOrWhiteSpace(result.Author) ? result.Author : "Twitter User";
         DrawCircleAvatar(canvas, avatar, pad, y, avatarSize, p.Accent, p.AvatarRing, authorDisplay, bold);
 
         float nameX = pad + avatarSize + 12;
@@ -191,14 +232,22 @@ public sealed class LinkCardRenderer
         using var mutedPaint = MakePaint(p.TextMuted);
         using var accentPaint = MakePaint(p.Accent);
 
-        float nameMaxW = Math.Max(80, contentW - avatarSize - 12 - 22 - 14);
-        DrawTextWithEmoji(canvas, TruncateToWidth(authorDisplay, nameFont, nameMaxW), nameX, y + 19, nameFont, primaryPaint);
+        float nameMaxW = Math.Max(80, contentW - avatarSize - 12 - 26 - 12);
+        DrawTextWithEmoji(canvas, TruncateToWidth(authorDisplay, nameFont, nameMaxW), nameX, y + 20, nameFont, primaryPaint);
         if (!string.IsNullOrWhiteSpace(result.AuthorHandle))
         {
-            canvas.DrawText(TruncateToWidth(result.AuthorHandle, handleFont, nameMaxW), nameX, y + 39, SKTextAlign.Left, handleFont, secondaryPaint);
+            canvas.DrawText(TruncateToWidth(result.AuthorHandle, handleFont, nameMaxW), nameX, y + 41, SKTextAlign.Left, handleFont, secondaryPaint);
         }
 
-        DrawSvgIcon(canvas, SvgXLogo, width - pad - 22, y + 10, 22, p.TextPrimary);
+        // Top-right platform mark: classic Twitter blue bird OR X logo
+        if (useClassicTwitter)
+        {
+            DrawSvgIcon(canvas, SvgTwitterBirdLogo, width - pad - 25, y + 10, 24, p.Accent);
+        }
+        else
+        {
+            DrawSvgIcon(canvas, SvgXLogo, width - pad - 22, y + 11, 22, p.TextPrimary);
+        }
 
         y += avatarSize;
 
@@ -207,7 +256,7 @@ public sealed class LinkCardRenderer
             y += 14;
             foreach (string line in bodyLines)
             {
-                DrawHighlightedLineWithEmoji(canvas, line, pad, y + 20, bodyFont, primaryPaint, accentPaint);
+                DrawHighlightedLineWithEmoji(canvas, line, pad, y + 21, bodyFont, primaryPaint, accentPaint);
                 y += bodyLineH;
             }
         }
@@ -215,24 +264,85 @@ public sealed class LinkCardRenderer
         if (mediaH > 0)
         {
             y += 14;
-            DrawMediaGrid(canvas, images, new SKRect(pad, y, pad + contentW, y + mediaH), 14, p.MediaSlotBg, result.IsVideo, p.Accent);
+            var mediaRect = new SKRect(pad, y, pad + contentW, y + mediaH);
+            DrawMediaGrid(canvas, images, mediaRect, 16, p.MediaSlotBg, result.IsVideo, p.Accent, gap: 2f, borderColor: mediaBorderColor);
             y += mediaH;
         }
 
-        if (!string.IsNullOrWhiteSpace(result.PublishedAt))
+        // Nested Quote Tweet card
+        if (quoteBoxH > 0 && result.QuotedPost is not null)
         {
-            y += 20;
-            canvas.DrawText(result.PublishedAt, pad, y, SKTextAlign.Left, metaFont, mutedPaint);
+            y += 12;
+            const float qPad = 14f;
+            var qRect = new SKRect(pad, y, pad + contentW, y + quoteBoxH);
+            using var qBorder = new SKPaint { Color = mediaBorderColor, IsAntialias = true, IsStroke = true, StrokeWidth = 1f };
+            canvas.DrawRoundRect(new SKRoundRect(qRect, 14, 14), qBorder);
+
+            float qx = pad + qPad;
+            float qy = y + qPad;
+            DrawCircleAvatar(canvas, quoteAvatar, qx, qy, 20, p.Accent, p.AvatarRing, result.QuotedPost.Author, bold);
+            float qHeaderMaxW = contentW - qPad * 2 - 28 - (quoteThumb is not null ? 86 : 0);
+            string qAuthor = TruncateToWidth(result.QuotedPost.Author, quoteNameFont, qHeaderMaxW * 0.6f);
+            float qBaseY = GetCenteredBaseline(qy + 10, quoteNameFont);
+            DrawTextWithEmoji(canvas, qAuthor, qx + 26, qBaseY, quoteNameFont, primaryPaint);
+            float handleStartX = qx + 26 + MeasureTextWithEmoji(qAuthor, quoteNameFont) + 6;
+            float remainHandleW = (qx + 26 + qHeaderMaxW) - handleStartX;
+            if (!string.IsNullOrWhiteSpace(result.QuotedPost.AuthorHandle) && remainHandleW > 30)
+            {
+                canvas.DrawText(TruncateToWidth(result.QuotedPost.AuthorHandle, handleFont, remainHandleW), handleStartX, qBaseY, SKTextAlign.Left, handleFont, secondaryPaint);
+            }
+
+            float qLineY = qy + 28;
+            foreach (string ql in quoteLines)
+            {
+                DrawHighlightedLineWithEmoji(canvas, ql, qx, qLineY + 14, quoteBodyFont, primaryPaint, accentPaint);
+                qLineY += 21;
+            }
+
+            if (quoteThumb is not null)
+            {
+                var qtRect = new SKRect(qRect.Right - qPad - 74, qy, qRect.Right - qPad, qy + 74);
+                canvas.Save();
+                canvas.ClipRoundRect(new SKRoundRect(qtRect, 10, 10), antialias: true);
+                DrawCenterCropped(canvas, quoteThumb, qtRect);
+                canvas.Restore();
+            }
+
+            y += quoteBoxH;
         }
 
-        // Perfectly vertically centered footer bar
+        // Signature Twitter/X detail timestamp + views row: "下午 2:20 · 2026年12月10日 · 12.3万 查看"
+        if (hasTimeRow)
+        {
+            y += 16;
+            float tx = pad;
+            float tBaseY = GetCenteredBaseline(y + 10, metaFont);
+            if (!string.IsNullOrWhiteSpace(detailTime))
+            {
+                canvas.DrawText(detailTime, tx, tBaseY, SKTextAlign.Left, metaFont, secondaryPaint);
+                tx += metaFont.MeasureText(detailTime);
+            }
+            if (hasViews)
+            {
+                if (!string.IsNullOrWhiteSpace(detailTime))
+                {
+                    canvas.DrawText(" · ", tx, tBaseY, SKTextAlign.Left, metaFont, secondaryPaint);
+                    tx += metaFont.MeasureText(" · ");
+                }
+                canvas.DrawText(viewsVal!, tx, tBaseY, SKTextAlign.Left, metaBoldFont, primaryPaint);
+                tx += metaBoldFont.MeasureText(viewsVal!);
+                canvas.DrawText(" 查看", tx, tBaseY, SKTextAlign.Left, metaFont, secondaryPaint);
+            }
+        }
+
+        // Native evenly-spaced action bar
         float divY = h - FooterHeight;
         DrawFooterDivider(canvas, pad, divY, contentW, p.Divider);
         float centerY = divY + FooterHeight / 2f;
 
-        if (stats.Count > 0)
+        if (actionMetrics.Count > 0)
         {
-            DrawMetricRow(canvas, stats, pad, centerY, statFont, p.TextSecondary, iconSize: MetricIconSize, gap: 20f);
+            DrawEvenlySpacedMetricRow(canvas, actionMetrics, pad, centerY, contentW, statFont, p.TextSecondary, iconSize: MetricIconSize);
         }
         else
         {
@@ -420,11 +530,17 @@ public sealed class LinkCardRenderer
         float contentW = width - pad * 2;
 
         float artH = 0;
+        float stripH = 0;
+        const float stripGap = 4f;
         if (images.Count > 0)
         {
             var bmp = images[0];
             float ratio = (float)bmp.Height / Math.Max(1, bmp.Width);
-            artH = Math.Clamp(MathF.Round(width * ratio), 260, 520);
+            artH = Math.Clamp(MathF.Round(width * ratio), 260, images.Count > 1 ? 420 : 520);
+            if (images.Count > 1)
+            {
+                stripH = 114f;
+            }
         }
 
         using var titleFont = new SKFont(bold, 21);
@@ -448,7 +564,7 @@ public sealed class LinkCardRenderer
             + (hasTags ? 12 + 24 : 0)
             + 16;
 
-        int h = (int)Math.Ceiling(artH + infoAboveFooter + FooterHeight);
+        int h = (int)Math.Ceiling(artH + (stripH > 0 ? stripGap + stripH : 0) + infoAboveFooter + FooterHeight);
         using var surface = CreateBaseSurface(width, h, p.CardBg, out var canvas);
         float y = 0;
 
@@ -478,6 +594,31 @@ public sealed class LinkCardRenderer
             }
 
             y = artH;
+
+            // Multi-page Pixiv thumbnail strip (P2..P4, with +N overflow mask when pageCount > 4)
+            if (stripH > 0)
+            {
+                y += stripGap;
+                int stripCount = Math.Min(3, images.Count - 1);
+                float tileW = (width - stripGap * (stripCount - 1)) / stripCount;
+                for (int i = 0; i < stripCount; i++)
+                {
+                    float tx = i * (tileW + stripGap);
+                    var tileRect = new SKRect(tx, y, tx + tileW, y + stripH);
+                    DrawCenterCropped(canvas, images[i + 1], tileRect);
+
+                    if (i == stripCount - 1 && result.MediaCount > stripCount + 1)
+                    {
+                        using var dim = MakePaint(new SKColor(0, 0, 0, 145));
+                        canvas.DrawRect(tileRect, dim);
+                        string more = $"+{result.MediaCount - (stripCount + 1)}";
+                        using var moreFont = new SKFont(bold, 22);
+                        using var white = MakePaint(SKColors.White);
+                        canvas.DrawText(more, tileRect.MidX, GetCenteredBaseline(tileRect.MidY, moreFont), SKTextAlign.Center, moreFont, white);
+                    }
+                }
+                y += stripH;
+            }
         }
 
         y += pad;
@@ -884,9 +1025,17 @@ public sealed class LinkCardRenderer
         return images.Count == 2 ? MathF.Round(width * 0.54f) : MathF.Round(width * 0.64f);
     }
 
-    private static void DrawMediaGrid(SKCanvas canvas, List<SKBitmap> images, SKRect area, float radius, SKColor slotBg, bool isVideo, SKColor accent)
+    private static void DrawMediaGrid(
+        SKCanvas canvas,
+        List<SKBitmap> images,
+        SKRect area,
+        float radius,
+        SKColor slotBg,
+        bool isVideo,
+        SKColor accent,
+        float gap = 4f,
+        SKColor? borderColor = null)
     {
-        const float gap = 4;
         canvas.Save();
         canvas.ClipRoundRect(new SKRoundRect(area, radius, radius), antialias: true);
         using var bg = MakePaint(slotBg);
@@ -939,16 +1088,64 @@ public sealed class LinkCardRenderer
         }
 
         canvas.Restore();
+
+        if (borderColor.HasValue)
+        {
+            using var borderPaint = new SKPaint { Color = borderColor.Value, IsAntialias = true, IsStroke = true, StrokeWidth = 1f };
+            canvas.DrawRoundRect(new SKRoundRect(new SKRect(area.Left + 0.5f, area.Top + 0.5f, area.Right - 0.5f, area.Bottom - 0.5f), radius, radius), borderPaint);
+        }
     }
 
-    private static List<MetricItem> BuildXStats(LinkParseResult r)
+    private static string FormatTweetDetailTimestamp(LinkParseResult r)
+    {
+        if (r.PublishedAtMs > 0)
+        {
+            var local = DateTimeOffset.FromUnixTimeMilliseconds(r.PublishedAtMs).ToLocalTime();
+            string period = local.Hour < 12 ? "上午" : "下午";
+            int h12 = local.Hour % 12;
+            if (h12 == 0) h12 = 12;
+            return $"{period} {h12}:{local.Minute:D2} · {local.Year}年{local.Month}月{local.Day}日";
+        }
+        return r.PublishedAt;
+    }
+
+    private static List<MetricItem> BuildTwitterActionMetrics(LinkParseResult r)
     {
         var list = new List<MetricItem>();
         if (r.Stats.TryGetValue("replies", out string? rep)) list.Add(new MetricItem(SvgReply, rep));
         if (r.Stats.TryGetValue("retweets", out string? rt)) list.Add(new MetricItem(SvgRetweet, rt));
         if (r.Stats.TryGetValue("likes", out string? lk)) list.Add(new MetricItem(SvgHeart, lk));
-        if (r.Stats.TryGetValue("views", out string? vw)) list.Add(new MetricItem(SvgEye, vw));
+        if (list.Count > 0) list.Add(new MetricItem(SvgBookmark, ""));
         return list;
+    }
+
+    private static void DrawEvenlySpacedMetricRow(
+        SKCanvas canvas,
+        IReadOnlyList<MetricItem> items,
+        float startX,
+        float centerY,
+        float totalWidth,
+        SKFont font,
+        SKColor color,
+        float iconSize)
+    {
+        if (items.Count == 0) return;
+        float baselineY = GetCenteredBaseline(centerY, font);
+        using var paint = MakePaint(color);
+        float colW = totalWidth / items.Count;
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            float textW = string.IsNullOrEmpty(item.Value) ? 0 : (6f + font.MeasureText(item.Value));
+            float itemW = iconSize + textW;
+            float x = startX + i * colW + Math.Max(0, (colW - itemW) / 2f);
+            DrawSvgIcon(canvas, item.SvgPath, x, centerY - iconSize / 2f, iconSize, color);
+            if (!string.IsNullOrEmpty(item.Value))
+            {
+                canvas.DrawText(item.Value, x + iconSize + 6f, baselineY, SKTextAlign.Left, font, paint);
+            }
+        }
     }
 
     private static List<MetricItem> BuildBilibiliStats(LinkParseResult r)
@@ -976,21 +1173,33 @@ public sealed class LinkCardRenderer
         {
             "bilibili" => new SKColor(251, 114, 153),
             "pixiv" => new SKColor(0, 150, 250),
-            "x" or "twitter" => new SKColor(29, 155, 240),
+            "twitter" => new SKColor(29, 161, 242),
+            "x" => new SKColor(29, 155, 240),
             "booth" => new SKColor(252, 77, 80),
             _ => new SKColor(45, 136, 255),
         };
 
         if (isDark)
         {
-            SKColor cardBg = s is "x" or "twitter" ? new SKColor(21, 32, 43) : new SKColor(26, 29, 36);
+            SKColor cardBg = s switch
+            {
+                "twitter" => new SKColor(21, 32, 43), // Classic Twitter Dim
+                "x" => new SKColor(0, 0, 0),          // Native X Lights Out
+                _ => new SKColor(26, 29, 36),
+            };
+            SKColor divider = s switch
+            {
+                "twitter" => new SKColor(56, 68, 77),
+                "x" => new SKColor(47, 51, 54),
+                _ => new SKColor(44, 51, 63),
+            };
             return new CardPalette(
                 CardBg: cardBg,
-                Divider: new SKColor(44, 51, 63),
+                Divider: divider,
                 AvatarRing: new SKColor(255, 255, 255, 62),
                 MediaSlotBg: new SKColor(15, 18, 24),
                 TextPrimary: new SKColor(238, 241, 246),
-                TextSecondary: new SKColor(154, 165, 181),
+                TextSecondary: s is "twitter" or "x" ? new SKColor(139, 152, 165) : new SKColor(154, 165, 181),
                 TextMuted: new SKColor(122, 134, 150),
                 Accent: accent,
                 TagBg: accent.WithAlpha(36),

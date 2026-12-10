@@ -8,9 +8,12 @@ namespace Sumika.QQ.OneBot;
 
 public sealed class OneBotWsClient : BackgroundService, IOneBotSender
 {
+    private const int FileUriThresholdBytes = 4 * 1024 * 1024;
+
     private readonly Func<QqHostConfig> _configProvider;
     private readonly Func<OneBotMessageEvent, CancellationToken, Task> _onMessage;
     private readonly Func<CancellationToken, Task>? _onConnected;
+    private readonly string? _outboundTmpDir;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _pendingActions = new();
 
@@ -28,11 +31,13 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
     public OneBotWsClient(
         Func<QqHostConfig> configProvider,
         Func<OneBotMessageEvent, CancellationToken, Task> onMessage,
-        Func<CancellationToken, Task>? onConnected = null)
+        Func<CancellationToken, Task>? onConnected = null,
+        string? outboundTmpDir = null)
     {
         _configProvider = configProvider;
         _onMessage = onMessage;
         _onConnected = onConnected;
+        _outboundTmpDir = string.IsNullOrWhiteSpace(outboundTmpDir) ? null : Path.GetFullPath(outboundTmpDir);
     }
 
     public Task<bool> SendGroupTextAsync(long groupId, long? replyMessageId, string text, CancellationToken ct) =>
@@ -57,7 +62,7 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
             {
                 if (img is { Length: > 0 })
                 {
-                    segments.Add(new { type = "image", data = new { file = $"base64://{Convert.ToBase64String(img)}" } });
+                    segments.Add(new { type = "image", data = new { file = EncodeMediaRef(img, isVideo: false) } });
                 }
             }
         }
@@ -103,7 +108,7 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
                     name = nick,
                     content = new object[]
                     {
-                        new { type = "image", data = new { file = $"base64://{Convert.ToBase64String(img)}" } },
+                        new { type = "image", data = new { file = EncodeMediaRef(img, isVideo: false) } },
                     },
                 },
             });
@@ -142,7 +147,7 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
                 group_id = groupId,
                 message = new object[]
                 {
-                    new { type = "video", data = new { file = $"base64://{Convert.ToBase64String(videoBytes)}" } },
+                    new { type = "video", data = new { file = EncodeMediaRef(videoBytes, isVideo: true) } },
                 },
             },
             echo = $"sumika-vid-{Guid.NewGuid():N}",
@@ -283,6 +288,55 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
             }
         }
         return (list, null);
+    }
+
+    private string EncodeMediaRef(byte[] bytes, bool isVideo)
+    {
+        // Hybrid transport: <= 4 MB stays pure in-memory base64:// (zero disk I/O);
+        // > 4 MB uses local file:/// temp staging so huge photos/videos never bloat WS JSON frames.
+        if (bytes.Length <= FileUriThresholdBytes || string.IsNullOrWhiteSpace(_outboundTmpDir))
+        {
+            return $"base64://{Convert.ToBase64String(bytes)}";
+        }
+
+        try
+        {
+            Directory.CreateDirectory(_outboundTmpDir);
+            PruneOldTempFiles(_outboundTmpDir);
+            string ext = isVideo ? ".mp4" : DetectImageExtension(bytes);
+            string filePath = Path.Combine(_outboundTmpDir, $"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}-{Guid.NewGuid().ToString("N")[..8]}{ext}");
+            File.WriteAllBytes(filePath, bytes);
+            return new Uri(filePath).AbsoluteUri;
+        }
+        catch
+        {
+            return $"base64://{Convert.ToBase64String(bytes)}";
+        }
+    }
+
+    private static string DetectImageExtension(byte[] b)
+    {
+        if (b.Length >= 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47) return ".png";
+        if (b.Length >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return ".jpg";
+        if (b.Length >= 6 && b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46) return ".gif";
+        return ".bin";
+    }
+
+    private static void PruneOldTempFiles(string dir)
+    {
+        try
+        {
+            var cutoff = DateTime.UtcNow.AddMinutes(-10);
+            foreach (string file in Directory.EnumerateFiles(dir))
+            {
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(file) < cutoff) File.Delete(file);
+                }
+                catch { }
+            }
+        }
+        catch { }
     }
 
     private async Task<bool> SendRawAsync(ClientWebSocket ws, object payload, CancellationToken ct)

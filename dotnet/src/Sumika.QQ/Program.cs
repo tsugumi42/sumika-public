@@ -120,7 +120,8 @@ wsClient = new OneBotWsClient(
         {
             await RunBackfillAsync(null, null, ct);
         }
-    });
+    },
+    outboundTmpDir: Path.Combine(store.DataDir, "outbound-tmp"));
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls(baseUrl);
@@ -429,6 +430,9 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
         using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: ct);
         string url = doc.RootElement.TryGetProperty("url", out var u) ? (u.GetString() ?? "") : "";
         string theme = doc.RootElement.TryGetProperty("theme", out var th) ? (th.GetString() ?? "auto") : "auto";
+        string brand = doc.RootElement.TryGetProperty("brand", out var br) && !string.IsNullOrWhiteSpace(br.GetString())
+            ? br.GetString()!
+            : store.GetConfig().LinkXBrandStyle;
         if (string.IsNullOrWhiteSpace(url))
         {
             return Results.BadRequest(new { ok = false, error = "missing url" });
@@ -446,15 +450,20 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
         }
 
         var avTask = TryFetchAsync(parsed.AuthorAvatarUrl);
+        var qAvTask = TryFetchAsync(parsed.QuotedPost?.AuthorAvatarUrl);
+        var qThTask = TryFetchAsync(parsed.QuotedPost?.ThumbnailUrl);
         var imgTasks = parsed.ImageUrls.Take(4).Select(TryFetchAsync).ToArray();
-        await Task.WhenAll(imgTasks.Prepend(avTask));
+        await Task.WhenAll(imgTasks.Concat([avTask, qAvTask, qThTask]));
 
         var imgs = imgTasks.Select(t => t.Result).Where(b => b is { Length: > 0 }).Select(b => b!).ToList();
         byte[] png = cardRenderer.RenderPng(parsed, new CardRenderOptions
         {
             Theme = theme,
+            XBrandStyle = brand,
             AvatarBytes = avTask.Result,
             MediaImages = imgs,
+            QuoteAvatarBytes = qAvTask.Result,
+            QuoteThumbBytes = qThTask.Result,
         });
         return Results.File(png, "image/png");
     }
