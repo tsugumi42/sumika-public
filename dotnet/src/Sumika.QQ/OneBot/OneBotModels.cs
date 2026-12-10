@@ -1,0 +1,300 @@
+using System.Text.Json;
+using Sumika.LinkReader;
+
+namespace Sumika.QQ.OneBot;
+
+public sealed record QqHostConfig
+{
+    public string OneBotWsUrl { get; init; } = "ws://127.0.0.1:3001";
+    public string AccessToken { get; init; } = "";
+    public string OwnerUin { get; init; } = "";
+    public bool SendEnabled { get; init; } = false;
+    public List<long> AllowedGroups { get; init; } = [];
+    public bool LinkParseEnabled { get; init; } = true;
+    public bool LinkSendCardImage { get; init; } = true;
+    public int LinkCacheTtlSec { get; init; } = 60;
+    public int MediaCacheTtlSec { get; init; } = 120;
+    public int LinkCooldownSec { get; init; } = 30;
+    public bool BackfillOnConnect { get; init; } = true;
+    public List<long> BackfillGroups { get; init; } = [];
+    public string ProxyUrl { get; init; } = "";
+    public KeywordReplyConfig KeywordReply { get; init; } = KeywordReplyConfig.CreateDefault();
+    public RepeaterConfig Repeater { get; init; } = new();
+}
+
+public sealed record KeywordReplyRule
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public bool Enabled { get; init; } = true;
+    public string MatchType { get; init; } = "contains"; // contains | exact | prefix | suffix | regex
+    public List<string> Keywords { get; init; } = [];
+    public bool CaseSensitive { get; init; }
+    public string ReplyType { get; init; } = "text"; // text | random
+    public string Reply { get; init; } = "";
+    public List<string> Replies { get; init; } = [];
+    public int DelayMinMs { get; init; } = 1000;
+    public int DelayMaxMs { get; init; } = 3000;
+    public int CooldownSec { get; init; } = 15;
+    public List<long> Groups { get; init; } = [];
+}
+
+public sealed record KeywordReplyConfig
+{
+    public bool Enabled { get; init; } = false;
+    public List<long> AllowedGroups { get; init; } = [];
+    public List<KeywordReplyRule> Rules { get; init; } = [];
+
+    public static KeywordReplyConfig CreateDefault() => new()
+    {
+        Enabled = false,
+        AllowedGroups = [],
+        Rules =
+        [
+            new KeywordReplyRule
+            {
+                Id = "eat-what",
+                Name = "吃什么附和",
+                Enabled = true,
+                MatchType = "contains",
+                Keywords = ["吃什么"],
+                ReplyType = "text",
+                Reply = "是啊 吃什么",
+                DelayMinMs = 1000,
+                DelayMaxMs = 3000,
+                CooldownSec = 15,
+            },
+        ],
+    };
+}
+
+public sealed record RepeaterConfig
+{
+    public bool Enabled { get; init; } = false;
+    public List<long> AllowedGroups { get; init; } = [];
+    public double Chance { get; init; } = 1.0;
+    public int CooldownSec { get; init; } = 180;
+    public List<List<string>> Homophones { get; init; } = [];
+}
+
+public sealed record OneBotMessageEvent
+{
+    public long Seq { get; init; }
+    public string EventId { get; init; } = "";
+    public long MessageId { get; init; }
+    public long SelfId { get; init; }
+    public long UserId { get; init; }
+    public long? GroupId { get; init; }
+    public string MessageType { get; init; } = "group"; // "group" | "private"
+    public string SenderName { get; init; } = "";
+    public string PlainText { get; init; } = "";
+    public List<string> ImageUrls { get; init; } = [];
+    public List<string> Urls { get; init; } = [];
+    public long OccurredAtMs { get; init; }
+    public long ReceivedAtMs { get; init; }
+    public bool IsBackfill { get; init; }
+
+    public string ConversationKey => MessageType == "group" && GroupId.HasValue
+        ? $"group:{GroupId.Value}"
+        : $"private:{UserId}";
+}
+
+public sealed record ConversationSummary
+{
+    public string ConversationKey { get; init; } = "";
+    public string MessageType { get; init; } = "group";
+    public long? GroupId { get; init; }
+    public long LastMessageId { get; init; }
+    public long LastOccurredAtMs { get; init; }
+    public string LastPreview { get; init; } = "";
+    public int MessageCount { get; init; }
+}
+
+public sealed record BackfillReport
+{
+    public string ConversationKey { get; init; } = "";
+    public long? AnchorMessageId { get; init; }
+    public int FetchedCount { get; init; }
+    public int InsertedCount { get; init; }
+    public bool ReachedLatest { get; init; }
+    public string? Error { get; init; }
+    public long FinishedAtMs { get; init; }
+}
+
+public sealed record LinkParseRecord
+{
+    public string Id { get; init; } = "";
+    public string ConversationKey { get; init; } = "";
+    public long SourceMessageId { get; init; }
+    public long SourceUserId { get; init; }
+    public LinkParseResult Result { get; init; } = new();
+    public bool Replied { get; init; }
+    public string ReplyDecision { get; init; } = "";
+    public long RecordedAtMs { get; init; }
+}
+
+public static class OneBotEventParser
+{
+    public static OneBotMessageEvent? TryParseMessage(string rawJson)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            return null;
+        }
+
+        using var doc = JsonDocument.Parse(rawJson);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        if (!root.TryGetProperty("post_type", out var pt) || !string.Equals(pt.GetString(), "message", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return ParseMessageElement(root, fallbackSelfId: 0, fallbackGroupId: null, fallbackMsgType: null, isBackfill: false);
+    }
+
+    public static OneBotMessageEvent? TryParseHistoryItem(JsonElement root, long selfId, long? groupId, string messageType)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+        return ParseMessageElement(root, fallbackSelfId: selfId, fallbackGroupId: groupId, fallbackMsgType: messageType, isBackfill: true);
+    }
+
+    private static OneBotMessageEvent? ParseMessageElement(
+        JsonElement root,
+        long fallbackSelfId,
+        long? fallbackGroupId,
+        string? fallbackMsgType,
+        bool isBackfill)
+    {
+        string msgType = root.TryGetProperty("message_type", out var mt) && !string.IsNullOrWhiteSpace(mt.GetString())
+            ? mt.GetString()!
+            : (fallbackMsgType ?? (fallbackGroupId.HasValue ? "group" : "private"));
+        long selfId = ReadInt64(root, "self_id");
+        if (selfId <= 0) selfId = fallbackSelfId;
+        long userId = ReadInt64(root, "user_id");
+        long messageId = ReadInt64(root, "message_id");
+        if (userId <= 0 || messageId == 0)
+        {
+            return null;
+        }
+        long? groupId = msgType == "group" ? (ReadNullableInt64(root, "group_id") ?? fallbackGroupId) : null;
+        long timeSec = ReadInt64(root, "time");
+        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long occurredMs = timeSec > 0 ? (timeSec > 10_000_000_000L ? timeSec : timeSec * 1000L) : nowMs;
+
+        string senderName = "";
+        if (root.TryGetProperty("sender", out var sender) && sender.ValueKind == JsonValueKind.Object)
+        {
+            string card = sender.TryGetProperty("card", out var c) ? (c.GetString() ?? "") : "";
+            string nick = sender.TryGetProperty("nickname", out var n) ? (n.GetString() ?? "") : "";
+            senderName = !string.IsNullOrWhiteSpace(card) ? card.Trim() : nick.Trim();
+        }
+
+        var textParts = new List<string>();
+        var images = new List<string>();
+        var extraUrlSources = new List<string>();
+
+        if (root.TryGetProperty("message", out var msgEl))
+        {
+            if (msgEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var seg in msgEl.EnumerateArray())
+                {
+                    if (seg.ValueKind != JsonValueKind.Object) continue;
+                    string segType = seg.TryGetProperty("type", out var st) ? (st.GetString() ?? "") : "";
+                    if (!seg.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object) continue;
+
+                    switch (segType)
+                    {
+                        case "text":
+                            if (data.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String)
+                            {
+                                textParts.Add(t.GetString() ?? "");
+                            }
+                            break;
+                        case "image":
+                            string img = ReadString(data, "url");
+                            if (string.IsNullOrWhiteSpace(img)) img = ReadString(data, "file");
+                            if (!string.IsNullOrWhiteSpace(img)) images.Add(img);
+                            break;
+                        case "json":
+                            string cardJson = ReadString(data, "data");
+                            if (!string.IsNullOrWhiteSpace(cardJson))
+                            {
+                                extraUrlSources.Add(cardJson.Replace("\\/", "/"));
+                            }
+                            break;
+                    }
+                }
+            }
+            else if (msgEl.ValueKind == JsonValueKind.String)
+            {
+                textParts.Add(msgEl.GetString() ?? "");
+            }
+        }
+
+        string plain = string.Join("", textParts).Trim();
+        if (string.IsNullOrWhiteSpace(plain) && root.TryGetProperty("raw_message", out var rawEl) && rawEl.ValueKind == JsonValueKind.String)
+        {
+            plain = rawEl.GetString() ?? "";
+        }
+
+        var urlBag = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string u in UrlExtractor.ExtractUrls(plain))
+        {
+            if (seen.Add(u)) urlBag.Add(u);
+        }
+        foreach (string extra in extraUrlSources)
+        {
+            foreach (string u in UrlExtractor.ExtractUrls(extra))
+            {
+                if (seen.Add(u)) urlBag.Add(u);
+            }
+        }
+
+        return new OneBotMessageEvent
+        {
+            EventId = $"ob:{messageId}:{Guid.NewGuid().ToString("N")[..8]}",
+            MessageId = messageId,
+            SelfId = selfId,
+            UserId = userId,
+            GroupId = groupId,
+            MessageType = msgType,
+            SenderName = senderName,
+            PlainText = plain,
+            ImageUrls = images,
+            Urls = urlBag,
+            OccurredAtMs = occurredMs,
+            ReceivedAtMs = nowMs,
+            IsBackfill = isBackfill,
+        };
+    }
+
+    private static string ReadString(JsonElement obj, string prop)
+    {
+        return obj.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.String
+            ? (el.GetString() ?? "")
+            : "";
+    }
+
+    private static long ReadInt64(JsonElement obj, string prop)
+    {
+        return ReadNullableInt64(obj, prop) ?? 0;
+    }
+
+    private static long? ReadNullableInt64(JsonElement obj, string prop)
+    {
+        if (!obj.TryGetProperty(prop, out var el)) return null;
+        if (el.ValueKind == JsonValueKind.Number && el.TryGetInt64(out long n)) return n;
+        if (el.ValueKind == JsonValueKind.String && long.TryParse(el.GetString(), out long s)) return s;
+        return null;
+    }
+}

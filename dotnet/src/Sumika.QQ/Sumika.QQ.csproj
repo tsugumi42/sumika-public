@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>Sumika.QQ</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Sumika.Contracts\Sumika.Contracts.csproj" />
+    <ProjectReference Include="..\Sumika.LinkReader\Sumika.LinkReader.csproj" />
+  </ItemGroup>
+</Project>

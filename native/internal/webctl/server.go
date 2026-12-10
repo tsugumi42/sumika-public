@@ -21,6 +21,7 @@ import (
 	"sumika-native/internal/applog"
 	"sumika-native/internal/config"
 	"sumika-native/internal/ctlproto"
+	"sumika-native/internal/extbridge"
 	"sumika-native/internal/filelog"
 	"sumika-native/internal/kwreply"
 	"sumika-native/internal/linkexpand"
@@ -51,6 +52,9 @@ type Backend interface {
 	ClearLinkMediaCache(ctx context.Context) (int, error)
 	KeywordReplyConfig(ctx context.Context) (kwreply.Config, error)
 	SaveKeywordReplyConfig(ctx context.Context, cfg kwreply.Config) (kwreply.Config, error)
+	ExtBridgeConfig(ctx context.Context) (extbridge.Config, error)
+	SaveExtBridgeConfig(ctx context.Context, cfg extbridge.Config) (extbridge.Config, error)
+	SendExtReply(ctx context.Context, req extbridge.ReplyRequest) (extbridge.ReplyResult, error)
 	Reader() api.Reader
 	Protocol() *protocolctl.Manager
 	SaveProtocolPassword(ctx context.Context, password string) error
@@ -194,6 +198,9 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("GET /api/kwreply", s.handleKWReplyGet)
 	mux.HandleFunc("POST /api/kwreply", s.handleKWReplySave)
 	mux.HandleFunc("POST /api/kwreply/test", s.handleKWReplyTest)
+	mux.HandleFunc("GET /api/ext/config", s.handleExtConfigGet)
+	mux.HandleFunc("POST /api/ext/config", s.handleExtConfigSave)
+	mux.HandleFunc("POST /api/ext/reply", s.handleExtReply)
 	mux.HandleFunc("GET /api/history/conversations", s.handleHistoryConversations)
 	mux.HandleFunc("GET /api/history/messages", s.handleHistoryMessages)
 	mux.HandleFunc("GET /api/history/images/recent", s.handleHistoryRecentImages)
@@ -245,7 +252,9 @@ func (s *Server) guardMiddleware(next http.Handler) http.Handler {
 				writeJSONError(w, http.StatusForbidden, "forbidden origin")
 				return
 			}
-			if r.Header.Get(clientHdr) != "pwa" {
+			hdr := r.Header.Get(clientHdr)
+			allowed := hdr == "pwa" || (strings.HasPrefix(r.URL.Path, "/api/ext/") && hdr == "ext")
+			if !allowed {
 				writeJSONError(w, http.StatusForbidden, "missing client header")
 				return
 			}
@@ -865,6 +874,59 @@ func (s *Server) handleKWReplyTest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	res := kwreply.TestMatch(cfg, body.Text, strings.TrimSpace(body.Conversation), nil)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"result": res,
+	})
+}
+
+func (s *Server) handleExtConfigGet(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.b.ExtBridgeConfig(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var known []api.KnownLinkConversation
+	if lv, err := s.b.LinkSettings(r.Context()); err == nil {
+		known = lv.KnownConversations
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                 true,
+		"config":             cfg,
+		"knownConversations": known,
+	})
+}
+
+func (s *Server) handleExtConfigSave(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Config extbridge.Config `json:"config"`
+	}
+	if err := readJSONBody(r, &body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	saved, err := s.b.SaveExtBridgeConfig(r.Context(), body.Config)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"config": saved,
+	})
+}
+
+func (s *Server) handleExtReply(w http.ResponseWriter, r *http.Request) {
+	var req extbridge.ReplyRequest
+	if err := readJSONBody(r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	res, err := s.b.SendExtReply(r.Context(), req)
+	if err != nil {
+		writeJSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,
 		"result": res,

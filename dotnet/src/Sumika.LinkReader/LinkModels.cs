@@ -1,0 +1,64 @@
+namespace Sumika.LinkReader;
+
+public sealed record LinkReaderOptions
+{
+    public TimeSpan CacheTtl { get; init; } = TimeSpan.FromSeconds(60);
+    public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(12);
+    public int MaxResponseBytes { get; init; } = 2 * 1024 * 1024;
+    public int MaxSummaryChars { get; init; } = 240;
+    public string? ProxyUrl { get; init; }
+    public bool AllowLoopbackForTesting { get; init; }
+}
+
+public sealed record LinkParseResult
+{
+    public bool Ok { get; init; }
+    public string InputUrl { get; init; } = "";
+    public string CanonicalUrl { get; init; } = "";
+    public string Site { get; init; } = "web";
+    public string Title { get; init; } = "";
+    public string Author { get; init; } = "";
+    public string Summary { get; init; } = "";
+    public List<string> ImageUrls { get; init; } = [];
+    public List<string> VideoUrls { get; init; } = [];
+    public List<string> Tags { get; init; } = [];
+    public bool FromCache { get; init; }
+    public long FetchedAtMs { get; init; }
+    public string? Error { get; init; }
+
+    public string FormatPlainText()
+    {
+        if (!Ok)
+        {
+            return $"[解析失败] {CanonicalUrl}: {Error}";
+        }
+
+        var lines = new List<string>();
+        string head = string.IsNullOrWhiteSpace(Site) ? "" : $"[{Site}] ";
+        if (!string.IsNullOrWhiteSpace(Title))
+        {
+            lines.Add($"{head}{Title}");
+        }
+        else if (!string.IsNullOrWhiteSpace(Author))
+        {
+            lines.Add($"{head}{Author}");
+        }
+        else
+        {
+            lines.Add($"{head}{CanonicalUrl}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(Author) && !string.IsNullOrWhiteSpace(Title))
+        {
+            lines.Add($"作者: {Author}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(Summary))
+        {
+            lines.Add(Summary);
+        }
+
+        lines.Add(CanonicalUrl);
+        return string.Join("\n", lines);
+    }
+}

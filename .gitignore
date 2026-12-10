@@ -48,3 +48,10 @@ __pycache__/
 
 # sumika-dev 编出来的程序（每个 worktree 各一份，启动时自己按源码摘要重编；规格-脚本迁Go）
 /native/bin/
+
+# .NET 控台与独立节点构建产物
+/dotnet/artifacts/
+/dotnet/publish/
+dotnet/**/bin/
+dotnet/**/obj/
+*.user

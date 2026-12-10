@@ -1,0 +1,364 @@
+using System.Collections.Concurrent;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using Sumika.Contracts;
+
+namespace Sumika.QQ.OneBot;
+
+public sealed class OneBotWsClient : BackgroundService, IOneBotSender
+{
+    private readonly Func<QqHostConfig> _configProvider;
+    private readonly Func<OneBotMessageEvent, CancellationToken, Task> _onMessage;
+    private readonly Func<CancellationToken, Task>? _onConnected;
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _pendingActions = new();
+
+    private ClientWebSocket? _ws;
+    private volatile bool _connected;
+    private long _selfId;
+    private string _lastError = "";
+    private long _lastEventAtMs;
+
+    public bool IsConnected => _connected;
+    public long SelfId => Interlocked.Read(ref _selfId);
+    public string LastError => _lastError;
+    public long LastEventAtMs => Interlocked.Read(ref _lastEventAtMs);
+
+    public OneBotWsClient(
+        Func<QqHostConfig> configProvider,
+        Func<OneBotMessageEvent, CancellationToken, Task> onMessage,
+        Func<CancellationToken, Task>? onConnected = null)
+    {
+        _configProvider = configProvider;
+        _onMessage = onMessage;
+        _onConnected = onConnected;
+    }
+
+    public Task<bool> SendGroupTextAsync(long groupId, long? replyMessageId, string text, CancellationToken ct) =>
+        SendGroupRichAsync(groupId, replyMessageId, text, cardPng: null, ct);
+
+    public async Task<bool> SendGroupRichAsync(long groupId, long? replyMessageId, string text, byte[]? cardPng, CancellationToken ct)
+    {
+        var ws = _ws;
+        if (ws is null || ws.State != WebSocketState.Open)
+        {
+            return false;
+        }
+
+        var segments = new List<object>();
+        if (replyMessageId.HasValue && replyMessageId.Value > 0)
+        {
+            segments.Add(new { type = "reply", data = new { id = replyMessageId.Value.ToString() } });
+        }
+        if (cardPng is { Length: > 0 })
+        {
+            segments.Add(new { type = "image", data = new { file = $"base64://{Convert.ToBase64String(cardPng)}" } });
+        }
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            segments.Add(new { type = "text", data = new { text } });
+        }
+
+        var payload = new
+        {
+            action = "send_group_msg",
+            @params = new
+            {
+                group_id = groupId,
+                message = segments,
+            },
+            echo = $"sumika-{Guid.NewGuid():N}",
+        };
+
+        return await SendRawAsync(ws, payload, ct);
+    }
+
+    public async Task<JsonElement?> CallActionAsync(string action, object parameters, CancellationToken ct, int timeoutMs = 10000)
+    {
+        var ws = _ws;
+        if (ws is null || ws.State != WebSocketState.Open)
+        {
+            return null;
+        }
+
+        string echo = $"sumika-q-{Guid.NewGuid():N}";
+        var tcs = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingActions[echo] = tcs;
+
+        try
+        {
+            bool sent = await SendRawAsync(ws, new { action, @params = parameters, echo }, ct);
+            if (!sent)
+            {
+                return null;
+            }
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(timeoutMs);
+            using var reg = timeoutCts.Token.Register(() => tcs.TrySetCanceled());
+            return await tcs.Task;
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        finally
+        {
+            _pendingActions.TryRemove(echo, out _);
+        }
+    }
+
+    public async Task<(List<OneBotMessageEvent> Messages, bool ReachedLatest, string? Error)> FetchGroupHistoryAfterAsync(
+        long groupId,
+        long? anchorMessageId,
+        int pageSize = 50,
+        int maxPages = 4,
+        CancellationToken ct = default)
+    {
+        var all = new List<OneBotMessageEvent>();
+        var seenIds = new HashSet<long>();
+        long? cursor = anchorMessageId;
+        bool reachedLatest = false;
+
+        int pages = anchorMessageId.HasValue ? Math.Clamp(maxPages, 1, 10) : 1;
+        for (int page = 0; page < pages; page++)
+        {
+            object reqParams = cursor.HasValue
+                ? new { group_id = groupId, message_id = cursor.Value, count = pageSize, reverse_order = false }
+                : new { group_id = groupId, count = pageSize, reverse_order = true };
+
+            var reply = await CallActionAsync("get_group_msg_history", reqParams, ct);
+            if (!reply.HasValue)
+            {
+                return (all, false, "timeout or disconnected");
+            }
+
+            if (reply.Value.TryGetProperty("retcode", out var rc) && rc.TryGetInt32(out int code) && code != 0)
+            {
+                return (all, false, $"retcode={code}");
+            }
+
+            if (!reply.Value.TryGetProperty("data", out var data)
+                || data.ValueKind != JsonValueKind.Object
+                || !data.TryGetProperty("messages", out var msgs)
+                || msgs.ValueKind != JsonValueKind.Array)
+            {
+                return (all, false, "invalid history payload");
+            }
+
+            int pageCount = 0;
+            long? lastId = null;
+            foreach (var item in msgs.EnumerateArray())
+            {
+                pageCount++;
+                var parsed = OneBotEventParser.TryParseHistoryItem(item, SelfId, groupId, "group");
+                if (parsed is null) continue;
+                lastId = parsed.MessageId;
+                if (seenIds.Add(parsed.MessageId))
+                {
+                    all.Add(parsed);
+                }
+            }
+
+            if (pageCount < pageSize || !lastId.HasValue || lastId == cursor)
+            {
+                reachedLatest = true;
+                break;
+            }
+            cursor = lastId;
+        }
+
+        return (all, reachedLatest, null);
+    }
+
+    public async Task<(List<OneBotMessageEvent> Messages, string? Error)> FetchFriendHistoryLatestAsync(
+        long userId,
+        int count = 50,
+        CancellationToken ct = default)
+    {
+        var reply = await CallActionAsync("get_friend_msg_history", new { user_id = userId, count, reverse_order = true }, ct);
+        if (!reply.HasValue)
+        {
+            return ([], "timeout or disconnected");
+        }
+
+        if (reply.Value.TryGetProperty("retcode", out var rc) && rc.TryGetInt32(out int code) && code != 0)
+        {
+            return ([], $"retcode={code}");
+        }
+
+        if (!reply.Value.TryGetProperty("data", out var data)
+            || data.ValueKind != JsonValueKind.Object
+            || !data.TryGetProperty("messages", out var msgs)
+            || msgs.ValueKind != JsonValueKind.Array)
+        {
+            return ([], "invalid friend history payload");
+        }
+
+        var list = new List<OneBotMessageEvent>();
+        foreach (var item in msgs.EnumerateArray())
+        {
+            var parsed = OneBotEventParser.TryParseHistoryItem(item, SelfId, null, "private");
+            if (parsed is not null)
+            {
+                list.Add(parsed);
+            }
+        }
+        return (list, null);
+    }
+
+    private async Task<bool> SendRawAsync(ClientWebSocket ws, object payload, CancellationToken ct)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload, SumikaJson.Options));
+        await _sendLock.WaitAsync(ct);
+        try
+        {
+            if (ws.State != WebSocketState.Open)
+            {
+                return false;
+            }
+            await ws.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, ct);
+            return true;
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        int backoffSec = 1;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            var cfg = _configProvider();
+            if (!Uri.TryCreate(cfg.OneBotWsUrl, UriKind.Absolute, out var wsUri)
+                || wsUri.Scheme is not ("ws" or "wss")
+                || !string.IsNullOrEmpty(wsUri.Query))
+            {
+                _lastError = "invalid OneBotWsUrl (must be ws:// or wss:// without query token)";
+                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                continue;
+            }
+
+            using var ws = new ClientWebSocket();
+            if (!string.IsNullOrWhiteSpace(cfg.AccessToken))
+            {
+                ws.Options.SetRequestHeader("Authorization", $"Bearer {cfg.AccessToken.Trim()}");
+            }
+
+            try
+            {
+                await ws.ConnectAsync(wsUri, stoppingToken);
+                _ws = ws;
+                _connected = true;
+                _lastError = "";
+                backoffSec = 1;
+
+                if (_onConnected is not null)
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        try { await _onConnected(stoppingToken); }
+                        catch (Exception ex) when (ex is not OperationCanceledException) { _lastError = ex.Message; }
+                    }, stoppingToken);
+                }
+
+                await ReceiveLoopAsync(ws, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _lastError = ex.Message;
+            }
+            finally
+            {
+                _connected = false;
+                if (ReferenceEquals(_ws, ws))
+                {
+                    _ws = null;
+                }
+                foreach (var kv in _pendingActions)
+                {
+                    if (_pendingActions.TryRemove(kv.Key, out var tcs))
+                    {
+                        tcs.TrySetCanceled();
+                    }
+                }
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(backoffSec), stoppingToken);
+                backoffSec = Math.Min(30, backoffSec * 2);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+    }
+
+    private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken ct)
+    {
+        var buffer = new byte[16 * 1024];
+        using var ms = new MemoryStream();
+
+        while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+        {
+            ms.SetLength(0);
+            WebSocketReceiveResult result;
+            do
+            {
+                result = await ws.ReceiveAsync(buffer, ct);
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    return;
+                }
+                ms.Write(buffer, 0, result.Count);
+            }
+            while (!result.EndOfMessage);
+
+            if (result.MessageType != WebSocketMessageType.Text || ms.Length == 0)
+            {
+                continue;
+            }
+
+            string raw = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+            Interlocked.Exchange(ref _lastEventAtMs, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+
+            try
+            {
+                using var doc = JsonDocument.Parse(raw);
+                var root = doc.RootElement;
+                if (root.ValueKind == JsonValueKind.Object
+                    && root.TryGetProperty("echo", out var echoEl)
+                    && echoEl.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(echoEl.GetString())
+                    && _pendingActions.TryRemove(echoEl.GetString()!, out var waiter))
+                {
+                    waiter.TrySetResult(root.Clone());
+                    continue;
+                }
+
+                var ev = OneBotEventParser.TryParseMessage(raw);
+                if (ev is not null)
+                {
+                    if (ev.SelfId > 0)
+                    {
+                        Interlocked.Exchange(ref _selfId, ev.SelfId);
+                    }
+                    await _onMessage(ev, ct);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _lastError = ex.Message;
+            }
+        }
+    }
+}

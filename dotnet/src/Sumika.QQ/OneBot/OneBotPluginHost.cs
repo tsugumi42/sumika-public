@@ -1,0 +1,49 @@
+namespace Sumika.QQ.OneBot;
+
+public interface IOneBotSender
+{
+    Task<bool> SendGroupTextAsync(long groupId, long? replyMessageId, string text, CancellationToken ct);
+    Task<bool> SendGroupRichAsync(long groupId, long? replyMessageId, string text, byte[]? cardPng, CancellationToken ct);
+}
+
+public sealed record OneBotPluginContext(
+    QqHostConfig Config,
+    OneBotGuard Guard,
+    IOneBotSender Sender);
+
+public interface IOneBotPlugin
+{
+    string Name { get; }
+    Task OnMessageAsync(OneBotMessageEvent ev, OneBotPluginContext ctx, CancellationToken ct);
+}
+
+public sealed class OneBotPluginHost
+{
+    private readonly List<IOneBotPlugin> _plugins = [];
+
+    public IReadOnlyList<string> PluginNames => _plugins.Select(p => p.Name).ToList();
+
+    public void Register(IOneBotPlugin plugin)
+    {
+        _plugins.Add(plugin);
+    }
+
+    public async Task DispatchMessageAsync(OneBotMessageEvent ev, OneBotPluginContext ctx, CancellationToken ct)
+    {
+        foreach (var plugin in _plugins)
+        {
+            try
+            {
+                await plugin.OnMessageAsync(ev, ctx, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[Sumika.QQ] plugin '{plugin.Name}' error: {ex.Message}");
+            }
+        }
+    }
+}

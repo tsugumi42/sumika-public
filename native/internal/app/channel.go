@@ -23,6 +23,7 @@ import (
 	"sumika-native/internal/channel/snowluma"
 	"sumika-native/internal/channel/types"
 	"sumika-native/internal/config"
+	"sumika-native/internal/extbridge"
 	"sumika-native/internal/kwreply"
 	"sumika-native/internal/linkcard"
 	"sumika-native/internal/linkexpand"
@@ -177,7 +178,7 @@ func (a *App) openChannel(responder **channel.Responder) error {
 	// 名册的合法性由闸门、出口、入库一站的构造各查一次（Roster 的 validate 在 channel 包里不对外）
 	a.roster = roster
 
-	outCfg := channel.OutletConfig{Check: a.checkQQSend, GuardFor: a.guardFor, UnguardedOrigins: map[string]bool{linkOrigin: true, kwreply.Origin: true}, Pace: a.opt.OutletPace, Degrade: a.degrade, Selfcheck: a.selfcheck.counters}
+	outCfg := channel.OutletConfig{Check: a.checkQQSend, GuardFor: a.guardFor, UnguardedOrigins: map[string]bool{linkOrigin: true, kwreply.Origin: true, extbridge.Origin: true}, Pace: a.opt.OutletPace, Degrade: a.degrade, Selfcheck: a.selfcheck.counters}
 	repCfg := repeat.Config{GuardFor: func(id string) repeat.Guard { return a.guardFor(id) }, Audience: repeatAudience, CanTrigger: roster.CanTrigger}
 	raw := channel.GateModes(a.set, storedMode(cfg.Group.Mode), a.logfFor(applog.Channel))
 	a.rawQQMode = raw
@@ -352,6 +353,9 @@ func (a *App) openChannel(responder **channel.Responder) error {
 		return err
 	}
 	if err := a.openKeywordReply(); err != nil {
+		return err
+	}
+	if err := a.openExtBridge(); err != nil {
 		return err
 	}
 	pipeline, err := channel.NewPipeline(channel.PipelineConfig{
