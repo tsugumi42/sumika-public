@@ -52,7 +52,7 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
         }
 
         var segments = new List<object>();
-        if (replyMessageId.HasValue && replyMessageId.Value > 0)
+        if (replyMessageId.HasValue && replyMessageId.Value != 0)
         {
             segments.Add(new { type = "reply", data = new { id = replyMessageId.Value.ToString() } });
         }
