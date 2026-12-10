@@ -159,6 +159,11 @@ app.MapGet("/api/status", () =>
             ownerProtected = !string.IsNullOrWhiteSpace(cfg.OwnerUin),
         },
         plugins = pluginHost.PluginNames,
+        storage = new
+        {
+            db = store.GetStorageStats(),
+            mediaDisk = mediaCache.GetDiskCacheStats(),
+        },
     }, SumikaJson.Options);
 });
 
@@ -231,6 +236,58 @@ app.MapPost("/api/history/backfill", async (HttpRequest req, CancellationToken c
 
     var reports = await RunBackfillAsync(gid, uid, ct);
     return Results.Json(new { ok = true, reports }, SumikaJson.Options);
+});
+
+app.MapPost("/api/storage/compact", async (HttpRequest req, CancellationToken ct) =>
+{
+    bool fullVacuum = false;
+    try
+    {
+        if (req.ContentLength is > 0)
+        {
+            using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: ct);
+            if (doc.RootElement.TryGetProperty("fullVacuum", out var fv) && fv.ValueKind == JsonValueKind.True)
+            {
+                fullVacuum = true;
+            }
+        }
+    }
+    catch { }
+
+    int prunedMedia = mediaCache.PruneDiskCache();
+    var dbStats = store.Compact(fullVacuum);
+    return Results.Json(new
+    {
+        ok = true,
+        prunedMedia,
+        db = dbStats,
+        mediaDisk = mediaCache.GetDiskCacheStats(),
+    }, SumikaJson.Options);
+});
+
+app.MapPost("/api/storage/archive", async (HttpRequest req, CancellationToken ct) =>
+{
+    int keepDays = 90;
+    try
+    {
+        if (req.ContentLength is > 0)
+        {
+            using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: ct);
+            if (doc.RootElement.TryGetProperty("keepDays", out var kd) && kd.TryGetInt32(out int v))
+            {
+                keepDays = v;
+            }
+        }
+    }
+    catch { }
+
+    var report = store.ArchiveOldMessages(keepDays);
+    return Results.Json(new
+    {
+        ok = true,
+        archive = report,
+        db = store.GetStorageStats(),
+    }, SumikaJson.Options);
 });
 
 app.MapGet("/api/links/recent", (int? limit) => Results.Json(new

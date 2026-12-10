@@ -1,8 +1,11 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
+using SkiaSharp;
 
 namespace Sumika.LinkReader;
+
+public sealed record DiskCacheStats(int FileCount, long TotalBytes);
 
 public sealed record CachedMedia
 {
@@ -21,6 +24,13 @@ public sealed record MediaCacheOptions
     public TimeSpan Ttl { get; init; } = TimeSpan.FromSeconds(120);
     public int MaxItemBytes { get; init; } = 25 * 1024 * 1024;
     public long MaxMemoryBytes { get; init; } = 128 * 1024 * 1024;
+    public long MaxDiskBytes { get; init; } = 256L * 1024 * 1024;
+    public TimeSpan DiskTtl { get; init; } = TimeSpan.FromHours(24);
+    public bool PersistVideosToDisk { get; init; } = false;
+    public bool TranscodeImagesToWebpOnDisk { get; init; } = true;
+    public int WebpQuality { get; init; } = 82;
+    public int MaxDiskImageDimension { get; init; } = 1600;
+    public int MaxLongImageShortEdge { get; init; } = 1280;
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(25);
     public string? DiskCacheDir { get; init; }
     public string? ProxyUrl { get; init; }
@@ -36,6 +46,7 @@ public sealed class MediaCacheService : IDisposable
     private readonly bool _ownsHttp;
     private readonly ConcurrentDictionary<string, CacheEntry> _byUrl = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, CacheEntry> _byHash = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _diskLock = new();
     private long _currentMemoryBytes;
 
     public MediaCacheService(MediaCacheOptions? options = null, HttpMessageHandler? handler = null)
@@ -95,6 +106,7 @@ public sealed class MediaCacheService : IDisposable
 
         if (_byUrl.TryGetValue(canonical, out var existing) && existing.ExpiresAt > DateTimeOffset.UtcNow)
         {
+            TouchDiskFile(existing.Media.DiskPath);
             return existing.Media with { FromCache = true };
         }
 
@@ -113,7 +125,7 @@ public sealed class MediaCacheService : IDisposable
         string sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
         string contentType = resp.Content.Headers.ContentType?.MediaType ?? InferContentType(uri.AbsolutePath);
         string kind = InferKind(contentType, uri.AbsolutePath);
-        string? diskPath = PersistToDiskIfConfigured(sha256, contentType, bytes);
+        string? diskPath = PersistToDiskIfConfigured(sha256, kind, contentType, bytes);
 
         var media = new CachedMedia
         {
@@ -138,14 +150,57 @@ public sealed class MediaCacheService : IDisposable
         return media;
     }
 
-    private string? PersistToDiskIfConfigured(string sha256, string contentType, byte[] bytes)
+    public DiskCacheStats GetDiskCacheStats()
+    {
+        if (string.IsNullOrWhiteSpace(_options.DiskCacheDir) || !Directory.Exists(_options.DiskCacheDir))
+        {
+            return new DiskCacheStats(0, 0);
+        }
+        lock (_diskLock)
+        {
+            int count = 0;
+            long total = 0;
+            foreach (string file in Directory.EnumerateFiles(_options.DiskCacheDir))
+            {
+                if (file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    var fi = new FileInfo(file);
+                    count++;
+                    total += fi.Length;
+                }
+                catch { }
+            }
+            return new DiskCacheStats(count, total);
+        }
+    }
+
+    public int PruneDiskCache()
+    {
+        if (string.IsNullOrWhiteSpace(_options.DiskCacheDir) || !Directory.Exists(_options.DiskCacheDir))
+        {
+            return 0;
+        }
+
+        lock (_diskLock)
+        {
+            return PruneDiskCacheLocked();
+        }
+    }
+
+    private string? PersistToDiskIfConfigured(string sha256, string kind, string contentType, byte[] bytes)
     {
         if (string.IsNullOrWhiteSpace(_options.DiskCacheDir))
         {
             return null;
         }
+        if (kind == "video" && !_options.PersistVideosToDisk)
+        {
+            return null;
+        }
         try
         {
+            byte[] payload = bytes;
             string ext = contentType switch
             {
                 "image/png" => ".png",
@@ -156,18 +211,187 @@ public sealed class MediaCacheService : IDisposable
                 "video/webm" => ".webm",
                 _ => ".bin",
             };
-            string path = Path.Combine(_options.DiskCacheDir, $"{sha256}{ext}");
-            if (!File.Exists(path))
+
+            if (kind == "image"
+                && _options.TranscodeImagesToWebpOnDisk
+                && !string.Equals(contentType, "image/gif", StringComparison.OrdinalIgnoreCase)
+                && TryTranscodeToWebp(bytes, _options.MaxDiskImageDimension, _options.MaxLongImageShortEdge, _options.WebpQuality, out byte[] webpBytes)
+                && webpBytes.Length < bytes.Length)
             {
-                string tmp = $"{path}.{Guid.NewGuid():N}.tmp";
-                File.WriteAllBytes(tmp, bytes);
-                File.Move(tmp, path, overwrite: true);
+                payload = webpBytes;
+                ext = ".webp";
+            }
+
+            if (_options.MaxDiskBytes > 0 && payload.Length > _options.MaxDiskBytes)
+            {
+                return null;
+            }
+
+            string path = Path.Combine(_options.DiskCacheDir, $"{sha256}{ext}");
+            lock (_diskLock)
+            {
+                if (!File.Exists(path))
+                {
+                    string tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+                    File.WriteAllBytes(tmp, payload);
+                    File.Move(tmp, path, overwrite: true);
+                }
+                else
+                {
+                    try { File.SetLastWriteTimeUtc(path, DateTime.UtcNow); } catch { }
+                }
+
+                PruneDiskCacheLocked(keepPath: path);
             }
             return path;
         }
         catch
         {
             return null;
+        }
+    }
+
+    private int PruneDiskCacheLocked(string? keepPath = null)
+    {
+        if (string.IsNullOrWhiteSpace(_options.DiskCacheDir) || !Directory.Exists(_options.DiskCacheDir))
+        {
+            return 0;
+        }
+
+        int removed = 0;
+        DateTime cutoffUtc = _options.DiskTtl > TimeSpan.Zero
+            ? DateTime.UtcNow - _options.DiskTtl
+            : DateTime.MinValue;
+
+        var entries = new List<FileInfo>();
+        long totalBytes = 0;
+
+        foreach (string file in Directory.EnumerateFiles(_options.DiskCacheDir))
+        {
+            if (file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) continue;
+            try
+            {
+                var fi = new FileInfo(file);
+                bool isKeep = !string.IsNullOrWhiteSpace(keepPath)
+                    && string.Equals(fi.FullName, Path.GetFullPath(keepPath), StringComparison.OrdinalIgnoreCase);
+                if (!isKeep && cutoffUtc > DateTime.MinValue && fi.LastWriteTimeUtc < cutoffUtc)
+                {
+                    fi.Delete();
+                    removed++;
+                    continue;
+                }
+                entries.Add(fi);
+                totalBytes += fi.Length;
+            }
+            catch { }
+        }
+
+        if (_options.MaxDiskBytes > 0 && totalBytes > _options.MaxDiskBytes)
+        {
+            entries.Sort((a, b) => a.LastWriteTimeUtc.CompareTo(b.LastWriteTimeUtc));
+            foreach (var fi in entries)
+            {
+                if (totalBytes <= _options.MaxDiskBytes) break;
+                if (!string.IsNullOrWhiteSpace(keepPath)
+                    && string.Equals(fi.FullName, Path.GetFullPath(keepPath), StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                try
+                {
+                    long len = fi.Length;
+                    fi.Delete();
+                    totalBytes -= len;
+                    removed++;
+                }
+                catch { }
+            }
+        }
+
+        return removed;
+    }
+
+    private static void TouchDiskFile(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+            }
+        }
+        catch { }
+    }
+
+    private static bool TryTranscodeToWebp(byte[] sourceBytes, int maxDimension, int maxLongImageShortEdge, int quality, out byte[] webpBytes)
+    {
+        const int WebpHardMaxEdge = 16383;
+        webpBytes = [];
+        try
+        {
+            using var bitmap = SKBitmap.Decode(sourceBytes);
+            if (bitmap is null || bitmap.Width <= 0 || bitmap.Height <= 0)
+            {
+                return false;
+            }
+
+            SKBitmap target = bitmap;
+            SKBitmap? resized = null;
+            try
+            {
+                int longest = Math.Max(bitmap.Width, bitmap.Height);
+                int shortest = Math.Min(bitmap.Width, bitmap.Height);
+                double aspect = shortest > 0 ? (double)longest / shortest : 1.0;
+
+                double scale = 1.0;
+                if (aspect > 2.5)
+                {
+                    // Long screenshot / strip image: preserve short-edge readability instead of crushing width.
+                    if (maxLongImageShortEdge > 0 && shortest > maxLongImageShortEdge)
+                    {
+                        scale = Math.Min(scale, (double)maxLongImageShortEdge / shortest);
+                    }
+                }
+                else if (maxDimension > 0 && longest > maxDimension)
+                {
+                    scale = Math.Min(scale, (double)maxDimension / longest);
+                }
+
+                // WebP format hard limit is 16383x16383.
+                if (longest * scale > WebpHardMaxEdge)
+                {
+                    scale = Math.Min(scale, (double)WebpHardMaxEdge / longest);
+                }
+
+                if (scale < 0.999)
+                {
+                    int w = Math.Max(1, (int)Math.Round(bitmap.Width * scale));
+                    int h = Math.Max(1, (int)Math.Round(bitmap.Height * scale));
+                    resized = bitmap.Resize(new SKImageInfo(w, h, bitmap.ColorType, bitmap.AlphaType), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+                    if (resized is not null)
+                    {
+                        target = resized;
+                    }
+                }
+
+                using var image = SKImage.FromBitmap(target);
+                using var encoded = image.Encode(SKEncodedImageFormat.Webp, Math.Clamp(quality, 40, 100));
+                if (encoded is null)
+                {
+                    return false;
+                }
+                webpBytes = encoded.ToArray();
+                return webpBytes.Length > 0;
+            }
+            finally
+            {
+                resized?.Dispose();
+            }
+        }
+        catch
+        {
+            return false;
         }
     }
 

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
@@ -7,8 +8,10 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using SkiaSharp;
+using Sumika.Contracts;
 using Sumika.LinkReader;
 using Sumika.QQ.OneBot;
 using Sumika.QQ.Plugins;
@@ -497,6 +500,274 @@ public sealed class QqLinkPipelineTests
             store.Dispose();
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
+    }
+
+    [Fact]
+    public async Task MediaCache_TranscodesDiskImagesToWebp_SkipsVideos_AndEnforcesDiskQuota()
+    {
+        string tempCacheDir = Path.Combine(Path.GetTempPath(), $"sumika-media-opt-{Guid.NewGuid():N}");
+        byte[] noisyPng1 = CreateNoisyPng(420, 320, seed: 11);
+        byte[] noisyPng2 = CreateNoisyPng(420, 320, seed: 29);
+        byte[] fakeMp4 = new byte[4096];
+        new Random(7).NextBytes(fakeMp4);
+
+        using var handler = new StubHttpHandler(req =>
+        {
+            string p = req.RequestUri!.AbsolutePath;
+            if (p.EndsWith("clip.mp4", StringComparison.Ordinal))
+            {
+                var rv = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(fakeMp4), RequestMessage = req };
+                rv.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("video/mp4");
+                return rv;
+            }
+            byte[] payload = p.EndsWith("img2.png", StringComparison.Ordinal) ? noisyPng2 : noisyPng1;
+            var ri = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload), RequestMessage = req };
+            ri.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+            return ri;
+        });
+
+        using var mediaCache = new MediaCacheService(new MediaCacheOptions
+        {
+            Ttl = TimeSpan.FromSeconds(120),
+            DiskCacheDir = tempCacheDir,
+            PersistVideosToDisk = false,
+            TranscodeImagesToWebpOnDisk = true,
+            WebpQuality = 80,
+            MaxDiskBytes = 35_000, // fits one 420x320 WebP (~20KB) but forces LRU eviction on the second
+        }, handler);
+
+        try
+        {
+            // 1. Video stays in memory cache only (never persisted to disk by default).
+            var vid = await mediaCache.FetchOrGetAsync("https://cdn.example.org/clip.mp4");
+            Assert.Equal("video", vid.Kind);
+            Assert.Null(vid.DiskPath);
+            Assert.Equal(0, mediaCache.GetDiskCacheStats().FileCount);
+
+            // 2. Large noisy PNG is persisted as smaller WebP on disk.
+            var m1 = await mediaCache.FetchOrGetAsync("https://cdn.example.org/img1.png");
+            Assert.NotNull(m1.DiskPath);
+            Assert.EndsWith(".webp", m1.DiskPath!, StringComparison.OrdinalIgnoreCase);
+            long diskLen1 = new FileInfo(m1.DiskPath!).Length;
+            Assert.True(diskLen1 < noisyPng1.Length, $"Expected WebP ({diskLen1}) < PNG ({noisyPng1.Length})");
+
+            // Ensure distinct mtime for deterministic LRU eviction.
+            File.SetLastWriteTimeUtc(m1.DiskPath!, DateTime.UtcNow.AddMinutes(-5));
+
+            // 3. Second image pushes total over MaxDiskBytes -> oldest file evicted.
+            var m2 = await mediaCache.FetchOrGetAsync("https://cdn.example.org/img2.png");
+            Assert.NotNull(m2.DiskPath);
+            Assert.True(File.Exists(m2.DiskPath!));
+            var stats = mediaCache.GetDiskCacheStats();
+            Assert.True(stats.TotalBytes <= 35_000 || stats.FileCount == 1);
+            if (diskLen1 + new FileInfo(m2.DiskPath!).Length > 35_000)
+            {
+                Assert.False(File.Exists(m1.DiskPath!));
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(tempCacheDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task MediaCache_PreservesLongScreenshotWidth_WhenTranscodingToWebp()
+    {
+        string tempCacheDir = Path.Combine(Path.GetTempPath(), $"sumika-longshot-{Guid.NewGuid():N}");
+        byte[] longShotPng = CreateNoisyPng(480, 2400, seed: 73); // 1:5 aspect ratio (> 2.5), short edge 480 <= 1280
+
+        using var handler = new StubHttpHandler(req =>
+        {
+            var r = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(longShotPng), RequestMessage = req };
+            r.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+            return r;
+        });
+
+        using var mediaCache = new MediaCacheService(new MediaCacheOptions
+        {
+            DiskCacheDir = tempCacheDir,
+            TranscodeImagesToWebpOnDisk = true,
+            MaxDiskImageDimension = 1600,
+            MaxLongImageShortEdge = 1280,
+        }, handler);
+
+        try
+        {
+            var m = await mediaCache.FetchOrGetAsync("https://cdn.example.org/long-screenshot.png");
+            Assert.NotNull(m.DiskPath);
+            Assert.EndsWith(".webp", m.DiskPath!, StringComparison.OrdinalIgnoreCase);
+
+            byte[] diskBytes = await File.ReadAllBytesAsync(m.DiskPath!);
+            Assert.True(diskBytes.Length < longShotPng.Length);
+            using var decoded = SKBitmap.Decode(diskBytes);
+            Assert.NotNull(decoded);
+            // Long screenshot must keep its full 480x2400 dimensions instead of being crushed to 320x1600.
+            Assert.Equal(480, decoded!.Width);
+            Assert.Equal(2400, decoded.Height);
+        }
+        finally
+        {
+            try { Directory.Delete(tempCacheDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void QqStore_MigratesV1ToV2_CompressesLinks_AndArchivesToBrotli()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-store-v2-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string dbPath = Path.Combine(tempDir, "chat.db");
+
+        long oldMs = DateTimeOffset.UtcNow.AddDays(-120).ToUnixTimeMilliseconds();
+        long recentMs = DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeMilliseconds();
+
+        // 1. Seed a legacy v1 schema database manually.
+        using (var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False"))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE messages (
+                    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_id TEXT NOT NULL,
+                    conversation_key TEXT NOT NULL,
+                    message_type TEXT NOT NULL,
+                    group_id INTEGER NULL,
+                    user_id INTEGER NOT NULL,
+                    self_id INTEGER NOT NULL,
+                    message_id INTEGER NOT NULL,
+                    sender_name TEXT NOT NULL,
+                    plain_text TEXT NOT NULL,
+                    image_urls_json TEXT NOT NULL,
+                    urls_json TEXT NOT NULL,
+                    occurred_at_ms INTEGER NOT NULL,
+                    received_at_ms INTEGER NOT NULL,
+                    is_backfill INTEGER NOT NULL DEFAULT 0,
+                    UNIQUE(conversation_key, message_id)
+                );
+                CREATE TABLE link_results (
+                    id TEXT PRIMARY KEY,
+                    conversation_key TEXT NOT NULL,
+                    source_message_id INTEGER NOT NULL,
+                    source_user_id INTEGER NOT NULL,
+                    result_json TEXT NOT NULL,
+                    replied INTEGER NOT NULL,
+                    reply_decision TEXT NOT NULL,
+                    recorded_at_ms INTEGER NOT NULL
+                );
+                CREATE TABLE backfill_runs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    conversation_key TEXT NOT NULL,
+                    anchor_message_id INTEGER NULL,
+                    fetched_count INTEGER NOT NULL,
+                    inserted_count INTEGER NOT NULL,
+                    reached_latest INTEGER NOT NULL,
+                    error TEXT NOT NULL,
+                    finished_at_ms INTEGER NOT NULL
+                );
+                """;
+            cmd.ExecuteNonQuery();
+
+            using var ins = conn.CreateCommand();
+            ins.CommandText = """
+                INSERT INTO messages (event_id, conversation_key, message_type, group_id, user_id, self_id, message_id, sender_name, plain_text, image_urls_json, urls_json, occurred_at_ms, received_at_ms, is_backfill)
+                VALUES
+                  ('ob:101', 'group:20002', 'group', 20002, 30001, 90001, 101, 'alice', 'old message from 120d ago', '[]', '[]', $oldMs, $oldMs, 0),
+                  ('ob:102', 'group:20002', 'group', 20002, 30002, 90001, 102, 'bob', 'fresh message today', '[]', '["https://example.org/p"]', $recentMs, $recentMs, 0);
+                """;
+            ins.Parameters.AddWithValue("$oldMs", oldMs);
+            ins.Parameters.AddWithValue("$recentMs", recentMs);
+            ins.ExecuteNonQuery();
+
+            string longSummary = string.Join(" ", Enumerable.Repeat("Structured link metadata summary text for Brotli compression check.", 8));
+            string linkJson = JsonSerializer.Serialize(new LinkParseResult
+            {
+                Ok = true,
+                Site = "Generic",
+                Title = "Legacy Migrated Link",
+                Summary = longSummary,
+                CanonicalUrl = "https://example.org/p",
+            }, SumikaJson.Options);
+
+            using var insLink = conn.CreateCommand();
+            insLink.CommandText = """
+                INSERT INTO link_results (id, conversation_key, source_message_id, source_user_id, result_json, replied, reply_decision, recorded_at_ms)
+                VALUES ('lnk-1', 'group:20002', 102, 30002, $json, 0, 'send_disabled', $recentMs);
+                """;
+            insLink.Parameters.AddWithValue("$json", linkJson);
+            insLink.Parameters.AddWithValue("$recentMs", recentMs);
+            insLink.ExecuteNonQuery();
+        }
+
+        // 2. Open with QqStore -> triggers automatic lossless v1 -> v2 migration.
+        using var store = new QqStore(tempDir);
+        try
+        {
+            var stats = store.GetStorageStats();
+            Assert.Equal(2, stats.SchemaVersion);
+            Assert.Equal(2, stats.MessageCount);
+            Assert.Equal(1, stats.ConversationCount);
+            Assert.Equal(1, stats.LinkResultCount);
+
+            var msgs = store.QueryMessages("group:20002", null, null, 10);
+            Assert.Equal(2, msgs.Count);
+            Assert.Equal("fresh message today", msgs[0].PlainText);
+            Assert.Single(msgs[0].Urls);
+            Assert.Empty(msgs[1].ImageUrls);
+
+            var links = store.GetRecentLinks(10);
+            Assert.Single(links);
+            Assert.Equal("Legacy Migrated Link", links[0].Result.Title);
+
+            // 3. Archive messages older than 90 days to .jsonl.br.
+            var archive = store.ArchiveOldMessages(keepDays: 90);
+            Assert.Equal(1, archive.ArchivedCount);
+            Assert.NotNull(archive.ArchivePath);
+            Assert.True(File.Exists(archive.ArchivePath!));
+            Assert.EndsWith(".jsonl.br", archive.ArchivePath!, StringComparison.OrdinalIgnoreCase);
+
+            // Verify Brotli archive decompresses cleanly to the archived message.
+            using (var fs = File.OpenRead(archive.ArchivePath!))
+            using (var br = new BrotliStream(fs, CompressionMode.Decompress))
+            using (var sr = new StreamReader(br, Encoding.UTF8))
+            {
+                string? line = sr.ReadLine();
+                Assert.NotNull(line);
+                var archived = JsonSerializer.Deserialize<OneBotMessageEvent>(line!, SumikaJson.Options);
+                Assert.NotNull(archived);
+                Assert.Equal(101, archived!.MessageId);
+                Assert.Equal("old message from 120d ago", archived.PlainText);
+            }
+
+            // Hot DB now contains only the recent message.
+            var afterStats = store.Compact();
+            Assert.Equal(1, afterStats.MessageCount);
+        }
+        finally
+        {
+            store.Dispose();
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    private static byte[] CreateNoisyPng(int w, int h, int seed)
+    {
+        var rng = new Random(seed);
+        using var bitmap = new SKBitmap(w, h, SKColorType.Rgba8888, SKAlphaType.Premul);
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                byte r = (byte)((x * 255 / w + rng.Next(-12, 13)) & 0xFF);
+                byte g = (byte)((y * 255 / h + rng.Next(-12, 13)) & 0xFF);
+                byte b = (byte)(((x + y) * 127 / (w + h) + rng.Next(-12, 13)) & 0xFF);
+                bitmap.SetPixel(x, y, new SKColor(r, g, b));
+            }
+        }
+        using var img = SKImage.FromBitmap(bitmap);
+        using var data = img.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
     }
 
     private sealed class FakeSender(List<string> sent) : IOneBotSender
