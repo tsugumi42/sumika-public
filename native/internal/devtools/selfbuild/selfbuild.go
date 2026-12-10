@@ -33,8 +33,8 @@ const (
 )
 
 // AllowedModulePackages 是开发工具许可 import 的本模块纯工具包（相对模块根，含子目录）。
-// archcheck 的白名单直接引用这一份：开发工具依赖的本模块代码，和参与摘要的目录是同一份常量，不会一边加了另一边漏掉。
-var AllowedModulePackages = []string{"internal/jsjson", "internal/netsafe"}
+// 当前开发工具已全部收敛在 internal/devtools 内，不依赖其他业务或工具包。
+var AllowedModulePackages []string
 
 // SourceDirs 是参与源码摘要的目录，相对模块根；另加 go.mod、go.sum 和 Go 版本。
 // 用 go list -deps 现算要 1 秒左右（2026-11-18 量：963～1042 毫秒），钩子每次启动都付不起，所以用固定列表，

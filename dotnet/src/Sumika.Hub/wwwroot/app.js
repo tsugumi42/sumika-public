@@ -554,7 +554,7 @@ function renderAutoSourceTab() {
     autoReply: false,
     scopeMode: "whitelist",
     conversations: [],
-    qqNodeBaseUrl: "http://127.0.0.1:7720",
+    qqNodeBaseUrl: "http://127.0.0.1:7725",
     pixivMatcherBaseUrl: "http://127.0.0.1:8785",
     nonPaintingThreshold: 0.75,
     enableOnlineLookup: true,

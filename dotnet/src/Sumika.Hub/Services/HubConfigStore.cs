@@ -230,7 +230,7 @@ public sealed class HubConfigStore
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        string qqUrl = string.IsNullOrWhiteSpace(cfg.QqNodeBaseUrl) ? "http://127.0.0.1:7720" : cfg.QqNodeBaseUrl.Trim().TrimEnd('/');
+        string qqUrl = string.IsNullOrWhiteSpace(cfg.QqNodeBaseUrl) ? "http://127.0.0.1:7725" : cfg.QqNodeBaseUrl.Trim().TrimEnd('/');
         string pmUrl = string.IsNullOrWhiteSpace(cfg.PixivMatcherBaseUrl) ? "http://127.0.0.1:8785" : cfg.PixivMatcherBaseUrl.Trim().TrimEnd('/');
         if (!IsLoopbackUrl(qqUrl))
         {

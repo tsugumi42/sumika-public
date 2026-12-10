@@ -63,7 +63,7 @@ func TestDigestChangesWithSourceButNotOutside(t *testing.T) {
 	if d, _ := Digest(root); d != base {
 		t.Fatal("范围外的文件变了，摘要不该变")
 	}
-	for _, rel := range []string{"internal/devtools/a/a.go", "cmd/sumika-dev/main.go", "internal/jsjson/j.go", "internal/netsafe/n.go", "go.mod"} {
+	for _, rel := range []string{"internal/devtools/a/a.go", "cmd/sumika-dev/main.go", "go.mod"} {
 		p := filepath.Join(root, filepath.FromSlash(rel))
 		old, _ := os.ReadFile(p)
 		os.WriteFile(p, append(old, []byte("// 改\n")...), 0o644)

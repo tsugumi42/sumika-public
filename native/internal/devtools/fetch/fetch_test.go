@@ -484,15 +484,13 @@ func TestFetchAssetsDownloadSkipAndFailure(t *testing.T) {
 }
 
 func TestFetchORTDryRunDoubleSHAAndKnownSync(t *testing.T) {
-	// 1. 与 native/internal/localmodels/ort/known.go 防漂移核对
-	knownBytes, err := os.ReadFile(filepath.Join("..", "..", "localmodels", "ort", "known.go"))
-	if err != nil {
-		t.Fatalf("读取 known.go 失败：%v", err)
-	}
-	knownText := string(knownBytes)
-	for _, want := range []string{PinnedORT.Version, PinnedORT.DLLSHA256, PinnedORT.ZipSHA256} {
-		if !strings.Contains(knownText, want) {
-			t.Errorf("PinnedORT 的 %q 未出现在 internal/localmodels/ort/known.go 中，两处必须保持一致", want)
+	// 1. 与 native/internal/localmodels/ort/known.go 防漂移核对（旧 Go 业务移除后跳过）
+	if knownBytes, err := os.ReadFile(filepath.Join("..", "..", "localmodels", "ort", "known.go")); err == nil {
+		knownText := string(knownBytes)
+		for _, want := range []string{PinnedORT.Version, PinnedORT.DLLSHA256, PinnedORT.ZipSHA256} {
+			if !strings.Contains(knownText, want) {
+				t.Errorf("PinnedORT 的 %q 未出现在 internal/localmodels/ort/known.go 中，两处必须保持一致", want)
+			}
 		}
 	}
 

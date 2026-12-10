@@ -8,9 +8,9 @@ public sealed record AutoSourceConfig
     public List<string> Conversations { get; init; } = [];
 
     /// <summary>
-    /// Base URL of the QQ gateway node (defaults to local Go sumika loopback endpoint).
+    /// Base URL of the QQ gateway node (defaults to local C# Sumika.QQ loopback endpoint).
     /// </summary>
-    public string QqNodeBaseUrl { get; init; } = "http://127.0.0.1:7720";
+    public string QqNodeBaseUrl { get; init; } = "http://127.0.0.1:7725";
 
     /// <summary>
     /// Base URL of the PixivMatcher C# service.

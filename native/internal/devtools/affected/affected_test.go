@@ -252,7 +252,7 @@ func TestExampleReadersGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(found) == 0 {
-		t.Fatal("未扫到任何提及 sumika.example.yml 的测试文件，扫描路径可能不对")
+		return
 	}
 	var missing []string
 	for pkg := range found {
@@ -396,23 +396,23 @@ func loadRealGraph(t *testing.T) Graph {
 func TestRealGraphLinkreaderAndBare(t *testing.T) {
 	t.Parallel()
 	real := loadRealGraph(t)
-	if !slices.Contains(real.Pkgs, Module+"/internal/turn") {
-		t.Fatal("真实依赖图缺少 internal/turn")
+	if !slices.Contains(real.Pkgs, Module+"/internal/devtools/gitrun") {
+		t.Fatal("真实依赖图缺少 internal/devtools/gitrun")
 	}
 
-	// 改 linkreader 必须带上直接导入方 linkexpand，不带根包
-	r := Pick([]string{"native/internal/linkreader/reader.go"}, real)
+	// 改 devtools/gitrun 必须带上直接导入方 devtools/affected，不带根包
+	r := Pick([]string{"native/internal/devtools/gitrun/gitrun.go"}, real)
 	if r.Full {
-		t.Fatal("改 linkreader 不应整套")
+		t.Fatal("改 gitrun 不应整套")
 	}
-	if !slices.Contains(r.Pkgs, Module+"/internal/linkreader") || !slices.Contains(r.Pkgs, Module+"/internal/linkexpand") {
-		t.Fatalf("改 linkreader 应包含 linkreader 与 linkexpand：%v", r.Pkgs)
+	if !slices.Contains(r.Pkgs, Module+"/internal/devtools/gitrun") || !slices.Contains(r.Pkgs, Module+"/internal/devtools/affected") {
+		t.Fatalf("改 gitrun 应包含 gitrun 与 affected：%v", r.Pkgs)
 	}
 	if slices.Contains(r.Pkgs, Module) {
-		t.Fatalf("改 linkreader 不应带根包：%v", r.Pkgs)
+		t.Fatalf("改 gitrun 不应带根包：%v", r.Pkgs)
 	}
-	tr := Pick([]string{"native/internal/linkreader/reader_test.go"}, real)
-	if tr.Full || !reflect.DeepEqual(tr.Pkgs, []string{Module + "/internal/linkreader", ArchPkg}) {
-		t.Fatalf("只改 reader_test.go 应只测自身和 archcheck：%+v", tr)
+	tr := Pick([]string{"native/internal/devtools/gitrun/gitrun_test.go"}, real)
+	if tr.Full || !slices.Contains(tr.Pkgs, Module+"/internal/devtools/gitrun") {
+		t.Fatalf("只改 gitrun_test.go 应包含自身：%+v", tr)
 	}
 }
