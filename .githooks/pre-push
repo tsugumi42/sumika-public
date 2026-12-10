@@ -1,14 +1,11 @@
 #!/bin/sh
 set -eu
+unset MSBuildSDKsPath
 case "$(uname -s 2>/dev/null || echo "")" in
-  MINGW*|MSYS*|CYGWIN*|Windows_NT) name="sumika-dev.exe" ;;
-  *) name="sumika-dev" ;;
+  MINGW*|MSYS*|CYGWIN*|Windows_NT) exe="dotnet/artifacts/bin/Sumika.DevTool/release/Sumika.DevTool.exe" ;;
+  *) exe="dotnet/artifacts/bin/Sumika.DevTool/release/Sumika.DevTool" ;;
 esac
-exe="native/bin/$name"
-if [ ! -s "$exe" ]; then
-  mkdir -p native/bin
-  tmp="bin/$name.new.$$"
-  (cd native && go build -o "$tmp" ./cmd/sumika-dev) || { rm -f "native/$tmp"; exit 1; }
-  mv "native/$tmp" "$exe" 2>/dev/null || { rm -f "native/$tmp"; [ -s "$exe" ]; }
+if [ ! -x "$exe" ]; then
+  (cd dotnet && dotnet build src/Sumika.DevTool/Sumika.DevTool.csproj -c Release -v:q)
 fi
-exec env -u SUMIKA_DEV_ROOT -u SUMIKA_DEV_NO_REBUILD -u SUMIKA_DEV_REEXEC_DONE -u SUMIKA_SCAN_DATA -u SUMIKA_SCAN_MAIBOT "$exe" hook pre-push "$@"
+exec "$exe" hook pre-push "$@"

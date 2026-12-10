@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Sumika.Contracts/Sumika.Contracts.csproj" />
+    <Project Path="src/Sumika.DevTool/Sumika.DevTool.csproj" />
     <Project Path="src/Sumika.Hub/Sumika.Hub.csproj" />
     <Project Path="src/Sumika.LinkReader/Sumika.LinkReader.csproj" />
     <Project Path="src/Sumika.QQ/Sumika.QQ.csproj" />
