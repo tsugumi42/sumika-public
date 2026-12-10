@@ -24,11 +24,72 @@ var linkReader = new LinkReaderService(new LinkReaderOptions
     CacheTtl = TimeSpan.FromSeconds(Math.Max(5, initialCfg.LinkCacheTtlSec)),
     ProxyUrl = string.IsNullOrWhiteSpace(initialCfg.ProxyUrl) ? null : initialCfg.ProxyUrl,
 });
+var mediaCache = new MediaCacheService(new MediaCacheOptions
+{
+    Ttl = TimeSpan.FromSeconds(Math.Max(15, initialCfg.MediaCacheTtlSec)),
+    DiskCacheDir = Path.Combine(store.DataDir, "media-cache"),
+    ProxyUrl = string.IsNullOrWhiteSpace(initialCfg.ProxyUrl) ? null : initialCfg.ProxyUrl,
+});
+var cardRenderer = new LinkCardRenderer();
 
 var pluginHost = new OneBotPluginHost();
-pluginHost.Register(new LinkReaderOneBotPlugin(linkReader, store));
+pluginHost.Register(new LinkReaderOneBotPlugin(linkReader, mediaCache, cardRenderer, store));
 
 OneBotWsClient? wsClient = null;
+async Task<List<BackfillReport>> RunBackfillAsync(long? targetGroupId, long? targetUserId, CancellationToken ct)
+{
+    var reports = new List<BackfillReport>();
+    if (wsClient is null || !wsClient.IsConnected)
+    {
+        return reports;
+    }
+
+    if (targetUserId.HasValue && targetUserId.Value > 0)
+    {
+        var (msgs, err) = await wsClient.FetchFriendHistoryLatestAsync(targetUserId.Value, 50, ct);
+        int inserted = msgs.Count > 0 ? store.AppendMessagesBatch(msgs) : 0;
+        var rep = new BackfillReport
+        {
+            ConversationKey = $"private:{targetUserId.Value}",
+            FetchedCount = msgs.Count,
+            InsertedCount = inserted,
+            ReachedLatest = err is null,
+            Error = err,
+            FinishedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        };
+        store.RecordBackfill(rep);
+        reports.Add(rep);
+        return reports;
+    }
+
+    var cfg = store.GetConfig();
+    var groups = targetGroupId.HasValue && targetGroupId.Value > 0
+        ? [targetGroupId.Value]
+        : cfg.BackfillGroups.Concat(cfg.AllowedGroups).Concat(store.GetKnownGroupIds()).Where(g => g > 0).Distinct().ToList();
+
+    foreach (long gid in groups)
+    {
+        string convKey = $"group:{gid}";
+        long? anchor = store.GetLastMessageId(convKey);
+        var (msgs, reachedLatest, err) = await wsClient.FetchGroupHistoryAfterAsync(gid, anchor, pageSize: 50, maxPages: 4, ct: ct);
+        int inserted = msgs.Count > 0 ? store.AppendMessagesBatch(msgs) : 0;
+        var rep = new BackfillReport
+        {
+            ConversationKey = convKey,
+            AnchorMessageId = anchor,
+            FetchedCount = msgs.Count,
+            InsertedCount = inserted,
+            ReachedLatest = reachedLatest,
+            Error = err,
+            FinishedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        };
+        store.RecordBackfill(rep);
+        reports.Add(rep);
+    }
+
+    return reports;
+}
+
 wsClient = new OneBotWsClient(
     configProvider: () => store.GetConfig(),
     onMessage: async (ev, ct) =>
@@ -38,6 +99,13 @@ wsClient = new OneBotWsClient(
         {
             var ctx = new OneBotPluginContext(store.GetConfig(), guard, wsClient!);
             await pluginHost.DispatchMessageAsync(ev, ctx, ct);
+        }
+    },
+    onConnected: async ct =>
+    {
+        if (store.GetConfig().BackfillOnConnect)
+        {
+            await RunBackfillAsync(null, null, ct);
         }
     });
 
@@ -72,6 +140,7 @@ app.MapGet("/api/status", () =>
         name = "Sumika.QQ",
         url = baseUrl,
         dataDir = store.DataDir,
+        dbPath = store.DbPath,
         oneBot = new
         {
             wsUrl = cfg.OneBotWsUrl,
@@ -125,11 +194,42 @@ app.MapPost("/api/config", async (HttpRequest req, CancellationToken ct) =>
     }
 });
 
+app.MapGet("/api/history/conversations", () => Results.Json(new
+{
+    ok = true,
+    items = store.ListConversations(),
+}, SumikaJson.Options));
+
 app.MapGet("/api/history/recent", (int? limit) => Results.Json(new
 {
     ok = true,
     items = store.GetRecentMessages(limit ?? 50),
 }, SumikaJson.Options));
+
+app.MapGet("/api/history/messages", (string? conversation, string? q, long? beforeSeq, int? limit) => Results.Json(new
+{
+    ok = true,
+    items = store.QueryMessages(conversation, q, beforeSeq, limit ?? 50),
+}, SumikaJson.Options));
+
+app.MapPost("/api/history/backfill", async (HttpRequest req, CancellationToken ct) =>
+{
+    long? gid = null;
+    long? uid = null;
+    try
+    {
+        if (req.ContentLength is > 0)
+        {
+            using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: ct);
+            if (doc.RootElement.TryGetProperty("groupId", out var g) && g.TryGetInt64(out long gv)) gid = gv;
+            if (doc.RootElement.TryGetProperty("userId", out var u) && u.TryGetInt64(out long uv)) uid = uv;
+        }
+    }
+    catch { }
+
+    var reports = await RunBackfillAsync(gid, uid, ct);
+    return Results.Json(new { ok = true, reports }, SumikaJson.Options);
+});
 
 app.MapGet("/api/links/recent", (int? limit) => Results.Json(new
 {
@@ -161,7 +261,42 @@ app.MapPost("/api/links/preview", async (HttpRequest req, CancellationToken ct) 
     }
 });
 
-Console.WriteLine($"Sumika.QQ listening on {baseUrl} (data: {store.DataDir}, plugins: {string.Join(", ", pluginHost.PluginNames)})");
+app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
+{
+    try
+    {
+        using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: ct);
+        string url = doc.RootElement.TryGetProperty("url", out var u) ? (u.GetString() ?? "") : "";
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return Results.BadRequest(new { ok = false, error = "missing url" });
+        }
+        var parsed = await linkReader.ParseAsync(url, ct);
+        if (!parsed.Ok)
+        {
+            return Results.BadRequest(new { ok = false, error = parsed.Error ?? "parse failed" });
+        }
+
+        byte[]? thumb = null;
+        if (parsed.ImageUrls.Count > 0)
+        {
+            try
+            {
+                var media = await mediaCache.FetchOrGetAsync(parsed.ImageUrls[0], ct);
+                thumb = media.Bytes;
+            }
+            catch { }
+        }
+        byte[] png = cardRenderer.RenderPng(parsed, thumb);
+        return Results.File(png, "image/png");
+    }
+    catch (Exception ex)
+    {
+        return Results.BadRequest(new { ok = false, error = ex.Message });
+    }
+});
+
+Console.WriteLine($"Sumika.QQ listening on {baseUrl} (db: {store.DbPath}, plugins: {string.Join(", ", pluginHost.PluginNames)})");
 try
 {
     await app.RunAsync();
@@ -169,6 +304,8 @@ try
 finally
 {
     linkReader.Dispose();
+    mediaCache.Dispose();
+    store.Dispose();
 }
 
 static int ResolvePort(string[] cliArgs)

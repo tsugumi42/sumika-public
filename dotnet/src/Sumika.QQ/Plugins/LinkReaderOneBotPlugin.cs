@@ -7,19 +7,28 @@ namespace Sumika.QQ.Plugins;
 public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
 {
     private readonly LinkReaderService _reader;
+    private readonly MediaCacheService _mediaCache;
+    private readonly LinkCardRenderer _cardRenderer;
     private readonly QqStore _store;
 
     public string Name => "link-reader";
 
-    public LinkReaderOneBotPlugin(LinkReaderService reader, QqStore store)
+    public LinkReaderOneBotPlugin(
+        LinkReaderService reader,
+        MediaCacheService mediaCache,
+        LinkCardRenderer cardRenderer,
+        QqStore store)
     {
         _reader = reader;
+        _mediaCache = mediaCache;
+        _cardRenderer = cardRenderer;
         _store = store;
     }
 
     public async Task OnMessageAsync(OneBotMessageEvent ev, OneBotPluginContext ctx, CancellationToken ct)
     {
-        if (!ctx.Config.LinkParseEnabled || ev.Urls.Count == 0)
+        // Never auto-reply to backfilled offline history messages.
+        if (ev.IsBackfill || !ctx.Config.LinkParseEnabled || ev.Urls.Count == 0)
         {
             return;
         }
@@ -49,8 +58,27 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
             }
             else
             {
+                byte[]? cardPng = null;
+                if (ctx.Config.LinkSendCardImage)
+                {
+                    byte[]? thumb = null;
+                    if (parsed.ImageUrls.Count > 0)
+                    {
+                        try
+                        {
+                            var cached = await _mediaCache.FetchOrGetAsync(parsed.ImageUrls[0], ct);
+                            thumb = cached.Bytes;
+                        }
+                        catch
+                        {
+                            // Render card without thumbnail on media fetch failure.
+                        }
+                    }
+                    cardPng = _cardRenderer.RenderPng(parsed, thumb);
+                }
+
                 string replyText = parsed.FormatPlainText();
-                replied = await ctx.Sender.SendGroupTextAsync(ev.GroupId!.Value, ev.MessageId, replyText, ct);
+                replied = await ctx.Sender.SendGroupRichAsync(ev.GroupId!.Value, ev.MessageId, replyText, cardPng, ct);
                 decision = replied ? "replied" : "send_failed";
             }
 

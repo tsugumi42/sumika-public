@@ -44,7 +44,10 @@ public sealed class LinkReaderService : IDisposable
         _parsers = customParsers?.ToList() ??
         [
             new XTwitterSiteParser(),
+            new B23ShortLinkParser(),
             new BilibiliSiteParser(),
+            new PixivSiteParser(),
+            new BoothSiteParser(),
             new GenericHtmlSiteParser(),
         ];
     }

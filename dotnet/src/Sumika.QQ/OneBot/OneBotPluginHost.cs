@@ -3,6 +3,7 @@ namespace Sumika.QQ.OneBot;
 public interface IOneBotSender
 {
     Task<bool> SendGroupTextAsync(long groupId, long? replyMessageId, string text, CancellationToken ct);
+    Task<bool> SendGroupRichAsync(long groupId, long? replyMessageId, string text, byte[]? cardPng, CancellationToken ct);
 }
 
 public sealed record OneBotPluginContext(

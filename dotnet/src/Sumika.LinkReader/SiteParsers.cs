@@ -65,16 +65,32 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
 
         string text = tweet.TryGetProperty("text", out var t) ? (t.GetString() ?? "") : "";
         var images = new List<string>();
+        var videos = new List<string>();
         if (tweet.TryGetProperty("media", out var media)
-            && media.ValueKind == JsonValueKind.Object
-            && media.TryGetProperty("photos", out var photos)
-            && photos.ValueKind == JsonValueKind.Array)
+            && media.ValueKind == JsonValueKind.Object)
         {
-            foreach (var p in photos.EnumerateArray())
+            if (media.TryGetProperty("photos", out var photos) && photos.ValueKind == JsonValueKind.Array)
             {
-                if (p.TryGetProperty("url", out var u) && !string.IsNullOrWhiteSpace(u.GetString()))
+                foreach (var p in photos.EnumerateArray())
                 {
-                    images.Add(u.GetString()!);
+                    if (p.TryGetProperty("url", out var u) && !string.IsNullOrWhiteSpace(u.GetString()))
+                    {
+                        images.Add(u.GetString()!);
+                    }
+                }
+            }
+            if (media.TryGetProperty("videos", out var vids) && vids.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var v in vids.EnumerateArray())
+                {
+                    if (v.TryGetProperty("url", out var u) && !string.IsNullOrWhiteSpace(u.GetString()))
+                    {
+                        videos.Add(u.GetString()!);
+                    }
+                    if (v.TryGetProperty("thumbnail_url", out var th) && !string.IsNullOrWhiteSpace(th.GetString()))
+                    {
+                        images.Add(th.GetString()!);
+                    }
                 }
             }
         }
@@ -89,6 +105,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             Author = displayAuthor,
             Summary = LinkHttpHelper.Truncate(text, options.MaxSummaryChars),
             ImageUrls = images,
+            VideoUrls = videos,
             FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
         };
     }
@@ -154,6 +171,202 @@ public sealed partial class BilibiliSiteParser : ILinkSiteParser
             Title = title.Trim(),
             Author = owner.Trim(),
             Summary = LinkHttpHelper.Truncate(desc, options.MaxSummaryChars),
+            ImageUrls = images,
+            FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        };
+    }
+}
+
+public sealed class B23ShortLinkParser : ILinkSiteParser
+{
+    private readonly BilibiliSiteParser _bili = new();
+
+    public string SiteName => "Bilibili";
+
+    public bool CanHandle(Uri uri)
+    {
+        string h = uri.Host.ToLowerInvariant();
+        return h is "b23.tv" or "bili2233.cn";
+    }
+
+    public async Task<LinkParseResult?> ParseAsync(Uri uri, HttpClient http, LinkReaderOptions options, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, uri);
+        using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        Uri? finalUri = resp.RequestMessage?.RequestUri;
+        if (finalUri is null || string.Equals(finalUri.Host, uri.Host, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        if (!UrlExtractor.IsSafePublicTarget(finalUri, options.AllowLoopbackForTesting, out _))
+        {
+            return null;
+        }
+        if (_bili.CanHandle(finalUri))
+        {
+            return await _bili.ParseAsync(finalUri, http, options, ct);
+        }
+        return null;
+    }
+}
+
+public sealed partial class PixivSiteParser : ILinkSiteParser
+{
+    public string SiteName => "Pixiv";
+
+    [GeneratedRegex(@"/(?:en/)?artworks/(?<id>\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex ArtworkRegex();
+
+    public bool CanHandle(Uri uri)
+    {
+        string h = uri.Host.ToLowerInvariant();
+        return h is "www.pixiv.net" or "pixiv.net";
+    }
+
+    public async Task<LinkParseResult?> ParseAsync(Uri uri, HttpClient http, LinkReaderOptions options, CancellationToken ct)
+    {
+        var m = ArtworkRegex().Match(uri.AbsolutePath);
+        if (!m.Success)
+        {
+            return null;
+        }
+
+        string id = m.Groups["id"].Value;
+        string apiUrl = $"https://www.pixiv.net/ajax/illust/{id}";
+        using var req = new HttpRequestMessage(HttpMethod.Get, apiUrl);
+        req.Headers.Referrer = new Uri($"https://www.pixiv.net/artworks/{id}");
+        req.Headers.TryAddWithoutValidation("Accept", "application/json");
+
+        using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        string json = await LinkHttpHelper.ReadBoundedStringAsync(resp.Content, options.MaxResponseBytes, ct);
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("body", out var body) || body.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        string title = body.TryGetProperty("illustTitle", out var t) ? (t.GetString() ?? "") : "";
+        string author = body.TryGetProperty("userName", out var u) ? (u.GetString() ?? "") : "";
+        string desc = body.TryGetProperty("description", out var d) ? (d.GetString() ?? "") : "";
+        desc = Regex.Replace(WebUtility.HtmlDecode(desc), @"<[^>]+>", " ").Trim();
+
+        var images = new List<string>();
+        if (body.TryGetProperty("urls", out var urls) && urls.ValueKind == JsonValueKind.Object)
+        {
+            foreach (string key in new[] { "regular", "original", "small" })
+            {
+                if (urls.TryGetProperty(key, out var img) && !string.IsNullOrWhiteSpace(img.GetString()))
+                {
+                    images.Add(img.GetString()!);
+                    break;
+                }
+            }
+        }
+
+        var tags = new List<string>();
+        if (body.TryGetProperty("tags", out var tagsObj)
+            && tagsObj.ValueKind == JsonValueKind.Object
+            && tagsObj.TryGetProperty("tags", out var tagArr)
+            && tagArr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in tagArr.EnumerateArray().Take(8))
+            {
+                if (item.TryGetProperty("tag", out var tg) && !string.IsNullOrWhiteSpace(tg.GetString()))
+                {
+                    tags.Add(tg.GetString()!);
+                }
+            }
+        }
+
+        return new LinkParseResult
+        {
+            Ok = true,
+            InputUrl = uri.AbsoluteUri,
+            CanonicalUrl = $"https://www.pixiv.net/artworks/{id}",
+            Site = SiteName,
+            Title = title.Trim(),
+            Author = author.Trim(),
+            Summary = LinkHttpHelper.Truncate(desc, options.MaxSummaryChars),
+            ImageUrls = images,
+            Tags = tags,
+            FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        };
+    }
+}
+
+public sealed partial class BoothSiteParser : ILinkSiteParser
+{
+    public string SiteName => "BOOTH";
+
+    [GeneratedRegex(@"/(?:[a-z]{2}/)?items/(?<id>\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex ItemRegex();
+
+    public bool CanHandle(Uri uri)
+    {
+        string h = uri.Host.ToLowerInvariant();
+        return h == "booth.pm" || h.EndsWith(".booth.pm", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public async Task<LinkParseResult?> ParseAsync(Uri uri, HttpClient http, LinkReaderOptions options, CancellationToken ct)
+    {
+        var m = ItemRegex().Match(uri.AbsolutePath);
+        if (!m.Success)
+        {
+            return null;
+        }
+
+        string id = m.Groups["id"].Value;
+        string jsonUrl = $"https://booth.pm/ja/items/{id}.json";
+        using var resp = await http.GetAsync(jsonUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        string json = await LinkHttpHelper.ReadBoundedStringAsync(resp.Content, options.MaxResponseBytes, ct);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        string title = root.TryGetProperty("name", out var n) ? (n.GetString() ?? "") : "";
+        string desc = root.TryGetProperty("description", out var d) ? (d.GetString() ?? "") : "";
+        string price = root.TryGetProperty("price", out var pr) ? (pr.GetString() ?? "") : "";
+        string shop = "";
+        if (root.TryGetProperty("shop", out var s) && s.ValueKind == JsonValueKind.Object && s.TryGetProperty("name", out var sn))
+        {
+            shop = sn.GetString() ?? "";
+        }
+
+        var images = new List<string>();
+        if (root.TryGetProperty("images", out var imgs) && imgs.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var img in imgs.EnumerateArray().Take(4))
+            {
+                if (img.TryGetProperty("original", out var orig) && !string.IsNullOrWhiteSpace(orig.GetString()))
+                {
+                    images.Add(orig.GetString()!);
+                }
+            }
+        }
+
+        string summaryText = string.IsNullOrWhiteSpace(price) ? desc : $"{price} · {desc}";
+        return new LinkParseResult
+        {
+            Ok = true,
+            InputUrl = uri.AbsoluteUri,
+            CanonicalUrl = $"https://booth.pm/ja/items/{id}",
+            Site = SiteName,
+            Title = title.Trim(),
+            Author = shop.Trim(),
+            Summary = LinkHttpHelper.Truncate(summaryText, options.MaxSummaryChars),
             ImageUrls = images,
             FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
         };

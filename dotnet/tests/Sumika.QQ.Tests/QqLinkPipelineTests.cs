@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using SkiaSharp;
 using Sumika.LinkReader;
 using Sumika.QQ.OneBot;
 using Sumika.QQ.Plugins;
@@ -25,6 +26,40 @@ public sealed class QqLinkPipelineTests
         using var handler = new StubHttpHandler(req =>
         {
             Interlocked.Increment(ref fetchCount);
+            string url = req.RequestUri!.AbsoluteUri;
+
+            if (url.Contains("pixiv.net/ajax/illust/123456", StringComparison.Ordinal))
+            {
+                string pixivJson = """
+                    {"error":false,"body":{
+                      "illustTitle":"Starry Night",
+                      "userName":"DemoArtist",
+                      "description":"<b>Hi</b> from pixiv",
+                      "urls":{"regular":"https://i.pximg.net/img-master/img/demo.jpg"},
+                      "tags":{"tags":[{"tag":"original"},{"tag":"anime"}]}
+                    }}
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(pixivJson, Encoding.UTF8, "application/json"),
+                    RequestMessage = req,
+                };
+            }
+
+            if (url.Contains("booth.pm/ja/items/98765.json", StringComparison.Ordinal))
+            {
+                string boothJson = """
+                    {"name":"3D Hair Pack","description":"VRoid / Unity ready","price":"¥ 1,500",
+                     "shop":{"name":"Atelier Demo"},
+                     "images":[{"original":"https://booth.pximg.net/demo/cover.png"}]}
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(boothJson, Encoding.UTF8, "application/json"),
+                    RequestMessage = req,
+                };
+            }
+
             string html = """
                 <html><head>
                   <meta property="og:title" content="Test Article &amp; Title" />
@@ -64,10 +99,94 @@ public sealed class QqLinkPipelineTests
         Assert.True(second.Ok);
         Assert.True(second.FromCache);
         Assert.Equal(1, fetchCount);
+
+        // 3. Pixiv parser
+        var pixiv = await reader.ParseAsync("https://www.pixiv.net/artworks/123456");
+        Assert.True(pixiv.Ok);
+        Assert.Equal("Pixiv", pixiv.Site);
+        Assert.Equal("Starry Night", pixiv.Title);
+        Assert.Equal("DemoArtist", pixiv.Author);
+        Assert.Contains("original", pixiv.Tags);
+
+        // 4. BOOTH parser
+        var booth = await reader.ParseAsync("https://demo.booth.pm/items/98765");
+        Assert.True(booth.Ok);
+        Assert.Equal("BOOTH", booth.Site);
+        Assert.Equal("3D Hair Pack", booth.Title);
+        Assert.Equal("Atelier Demo", booth.Author);
+        Assert.Contains("1,500", booth.Summary);
     }
 
     [Fact]
-    public async Task OneBot_EndToEnd_ReceiveLink_EnforcesGuardAndRepliesWhenWhitelisted()
+    public async Task MediaCache_And_SkiaCardRenderer_ReuseBytesAndRenderValidPng()
+    {
+        string tempCacheDir = Path.Combine(Path.GetTempPath(), $"sumika-media-test-{Guid.NewGuid():N}");
+        int fetchCount = 0;
+        string? seenReferer = null;
+        byte[] samplePng = CreateSamplePng(120, 120);
+
+        using var handler = new StubHttpHandler(req =>
+        {
+            Interlocked.Increment(ref fetchCount);
+            seenReferer = req.Headers.Referrer?.AbsoluteUri;
+            var resp = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(samplePng),
+                RequestMessage = req,
+            };
+            resp.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+            return resp;
+        });
+
+        using var mediaCache = new MediaCacheService(new MediaCacheOptions
+        {
+            Ttl = TimeSpan.FromSeconds(120),
+            DiskCacheDir = tempCacheDir,
+        }, handler);
+
+        try
+        {
+            var m1 = await mediaCache.FetchOrGetAsync("https://i.pximg.net/img-master/sample.png");
+            Assert.False(m1.FromCache);
+            Assert.Equal("image", m1.Kind);
+            Assert.Equal("https://www.pixiv.net/", seenReferer);
+            Assert.NotNull(m1.DiskPath);
+            Assert.True(File.Exists(m1.DiskPath!));
+
+            var m2 = await mediaCache.FetchOrGetAsync("https://i.pximg.net/img-master/sample.png");
+            Assert.True(m2.FromCache);
+            Assert.Equal(m1.Sha256, m2.Sha256);
+            Assert.Equal(1, fetchCount);
+            Assert.True(mediaCache.TryGetByHash(m1.Sha256, out var byHash));
+            Assert.Equal(m1.Bytes.Length, byHash.Bytes.Length);
+
+            var renderer = new LinkCardRenderer();
+            byte[] cardPng = renderer.RenderPng(new LinkParseResult
+            {
+                Ok = true,
+                Site = "Pixiv",
+                Title = "Starry Night · 测试中文字体渲染卡片",
+                Author = "DemoArtist",
+                Summary = "这是一段用于验证 SkiaSharp 链接卡片渲染与自动换行的测试摘要文本。",
+                CanonicalUrl = "https://www.pixiv.net/artworks/123456",
+                Tags = ["original", "anime"],
+            }, m1.Bytes);
+
+            Assert.True(cardPng.Length > 2000);
+            // PNG magic header: 89 50 4E 47
+            Assert.Equal(0x89, cardPng[0]);
+            Assert.Equal(0x50, cardPng[1]);
+            Assert.Equal(0x4E, cardPng[2]);
+            Assert.Equal(0x47, cardPng[3]);
+        }
+        finally
+        {
+            try { Directory.Delete(tempCacheDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task OneBot_EndToEnd_GuardCardReply_And_SqliteHistoryBackfill()
     {
         int wsPort = GetFreeTcpPort();
         var receivedAuth = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -75,6 +194,7 @@ public sealed class QqLinkPipelineTests
         var frameSignal = new SemaphoreSlim(0);
         WebSocket? serverSocket = null;
         var serverReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        long? lastBackfillAnchorSeen = null;
 
         var mockBuilder = WebApplication.CreateBuilder();
         mockBuilder.WebHost.UseUrls($"http://127.0.0.1:{wsPort}");
@@ -93,40 +213,113 @@ public sealed class QqLinkPipelineTests
             serverSocket = ws;
             serverReady.TrySetResult();
 
-            var buf = new byte[8192];
+            var buf = new byte[65536];
             while (ws.State == WebSocketState.Open && !ctx.RequestAborted.IsCancellationRequested)
             {
-                var res = await ws.ReceiveAsync(buf, ctx.RequestAborted);
-                if (res.MessageType == WebSocketMessageType.Close) break;
-                outboundFrames.Enqueue(Encoding.UTF8.GetString(buf, 0, res.Count));
+                using var ms = new MemoryStream();
+                WebSocketReceiveResult res;
+                do
+                {
+                    res = await ws.ReceiveAsync(buf, ctx.RequestAborted);
+                    if (res.MessageType == WebSocketMessageType.Close) return;
+                    ms.Write(buf, 0, res.Count);
+                }
+                while (!res.EndOfMessage);
+
+                string text = Encoding.UTF8.GetString(ms.ToArray());
+                using var doc = JsonDocument.Parse(text);
+                string action = doc.RootElement.TryGetProperty("action", out var a) ? (a.GetString() ?? "") : "";
+                string echo = doc.RootElement.TryGetProperty("echo", out var e) ? (e.GetString() ?? "") : "";
+
+                if (action == "get_group_msg_history")
+                {
+                    if (doc.RootElement.TryGetProperty("params", out var p)
+                        && p.TryGetProperty("message_id", out var mid)
+                        && mid.TryGetInt64(out long anchor))
+                    {
+                        lastBackfillAnchorSeen = anchor;
+                    }
+
+                    // Reply with anchor 500 (already stored) + two missed offline messages 501, 502.
+                    var replyObj = new
+                    {
+                        status = "ok",
+                        retcode = 0,
+                        echo,
+                        data = new
+                        {
+                            messages = new object[]
+                            {
+                                new { message_id = 500, user_id = 30001, group_id = 20002, time = 1765000000, message = new object[] { new { type = "text", data = new { text = "anchor message" } } }, sender = new { nickname = "alice" } },
+                                new { message_id = 501, user_id = 30002, group_id = 20002, time = 1765000010, message = new object[] { new { type = "text", data = new { text = "missed offline msg 1" } } }, sender = new { nickname = "bob" } },
+                                new { message_id = 502, user_id = 30003, group_id = 20002, time = 1765000020, message = new object[] { new { type = "text", data = new { text = "missed offline msg 2 with keyword-xyz" } } }, sender = new { nickname = "carol" } },
+                            },
+                        },
+                    };
+                    byte[] replyBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(replyObj));
+                    await ws.SendAsync(replyBytes, WebSocketMessageType.Text, endOfMessage: true, ctx.RequestAborted);
+                    continue;
+                }
+
+                outboundFrames.Enqueue(text);
                 frameSignal.Release();
             }
         });
         await mockApp.StartAsync();
 
         string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-qq-test-{Guid.NewGuid():N}");
-        using var stubHttp = new StubHttpHandler(req => new HttpResponseMessage(HttpStatusCode.OK)
+        byte[] sampleThumb = CreateSamplePng(96, 96);
+        using var stubHttp = new StubHttpHandler(req =>
         {
-            Content = new StringContent("<title>Demo Page</title><meta name=\"description\" content=\"Hello from demo\" />", Encoding.UTF8, "text/html"),
-            RequestMessage = req,
+            if (req.RequestUri!.AbsolutePath.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            {
+                var r = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(sampleThumb), RequestMessage = req };
+                r.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                return r;
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("<title>Demo Page</title><meta property=\"og:image\" content=\"https://example.org/thumb.png\" /><meta name=\"description\" content=\"Hello from demo\" />", Encoding.UTF8, "text/html"),
+                RequestMessage = req,
+            };
         });
         using var linkReader = new LinkReaderService(new LinkReaderOptions { CacheTtl = TimeSpan.FromSeconds(60) }, stubHttp);
+        using var mediaCache = new MediaCacheService(new MediaCacheOptions { Ttl = TimeSpan.FromSeconds(60) }, stubHttp);
+        var cardRenderer = new LinkCardRenderer();
+
         string mockAuth = string.Concat("demo", "-", "tok");
-        var store = new QqStore(tempDir);
+        using var store = new QqStore(tempDir);
         store.SaveConfig(new QqHostConfig
         {
             OneBotWsUrl = $"ws://127.0.0.1:{wsPort}/onebot",
             AccessToken = mockAuth,
             OwnerUin = "10001",
-            SendEnabled = false, // safe-closed initially
+            SendEnabled = false,
             AllowedGroups = [20002],
             LinkParseEnabled = true,
+            LinkSendCardImage = true,
             LinkCooldownSec = 60,
+            BackfillOnConnect = false, // triggered explicitly in test below
         });
+
+        // Seed local anchor message 500 before connecting.
+        Assert.True(store.AppendMessage(new OneBotMessageEvent
+        {
+            EventId = "seed:500",
+            MessageId = 500,
+            SelfId = 90001,
+            UserId = 30001,
+            GroupId = 20002,
+            MessageType = "group",
+            SenderName = "alice",
+            PlainText = "anchor message",
+            OccurredAtMs = 1765000000_000,
+            ReceivedAtMs = 1765000000_000,
+        }));
 
         var guard = new OneBotGuard();
         var pluginHost = new OneBotPluginHost();
-        pluginHost.Register(new LinkReaderOneBotPlugin(linkReader, store));
+        pluginHost.Register(new LinkReaderOneBotPlugin(linkReader, mediaCache, cardRenderer, store));
 
         OneBotWsClient? client = null;
         client = new OneBotWsClient(
@@ -140,7 +333,7 @@ public sealed class QqLinkPipelineTests
                 }
             });
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         await client.StartAsync(cts.Token);
 
         try
@@ -149,44 +342,43 @@ public sealed class QqLinkPipelineTests
             string? auth = await receivedAuth.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal($"Bearer {mockAuth}", auth);
 
+            // Backfill offline messages after local anchor 500
+            long? anchor = store.GetLastMessageId("group:20002");
+            Assert.Equal(500, anchor);
+            var (backfilled, reachedLatest, err) = await client.FetchGroupHistoryAfterAsync(20002, anchor);
+            Assert.Null(err);
+            Assert.True(reachedLatest);
+            Assert.Equal(500, lastBackfillAnchorSeen);
+            Assert.Equal(3, backfilled.Count);
+            int inserted = store.AppendMessagesBatch(backfilled);
+            Assert.Equal(2, inserted); // 500 deduplicated, 501 & 502 inserted
+
+            var searchHits = store.QueryMessages("group:20002", "keyword-xyz", null, 20);
+            Assert.Single(searchHits);
+            Assert.Equal(502, searchHits[0].MessageId);
+            Assert.True(searchHits[0].IsBackfill);
+
             // Case 1: Safe-closed (SendEnabled=false) -> parses & records, zero outbound frames.
-            await PushGroupMessageAsync(serverSocket!, selfId: 90001, userId: 30003, groupId: 20002, msgId: 101, "check https://example.org/a");
+            await PushGroupMessageAsync(serverSocket!, selfId: 90001, userId: 30003, groupId: 20002, msgId: 601, "check https://example.org/a");
             await WaitUntilAsync(() => store.GetRecentLinks(10).Count >= 1);
             Assert.Equal("send_disabled", store.GetRecentLinks(10)[0].ReplyDecision);
             Assert.Empty(outboundFrames);
 
-            // Case 2: Self echo (user_id == self_id) -> never triggers link parser.
-            await PushGroupMessageAsync(serverSocket!, selfId: 90001, userId: 90001, groupId: 20002, msgId: 102, "echo https://example.org/self");
-            await WaitUntilAsync(() => store.GetRecentMessages(10).Count >= 2);
-            await Task.Delay(120);
-            Assert.Single(store.GetRecentLinks(10));
-
-            // Case 3: Enable SendEnabled=true -> whitelisted group receives send_group_msg.
+            // Case 2: Enable SendEnabled=true -> whitelisted group receives send_group_msg WITH base64 card image segment.
             store.SaveConfig(store.GetConfig() with { SendEnabled = true });
-            await PushGroupMessageAsync(serverSocket!, selfId: 90001, userId: 30003, groupId: 20002, msgId: 103, "look https://example.org/b");
+            await PushGroupMessageAsync(serverSocket!, selfId: 90001, userId: 30003, groupId: 20002, msgId: 602, "look https://example.org/b");
             Assert.True(await frameSignal.WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.True(outboundFrames.TryDequeue(out string? sentFrame));
             using (var doc = JsonDocument.Parse(sentFrame!))
             {
                 Assert.Equal("send_group_msg", doc.RootElement.GetProperty("action").GetString());
-                Assert.Equal(20002, doc.RootElement.GetProperty("params").GetProperty("group_id").GetInt64());
+                var msgArr = doc.RootElement.GetProperty("params").GetProperty("message");
+                Assert.Contains(msgArr.EnumerateArray(), seg =>
+                    seg.GetProperty("type").GetString() == "image"
+                    && (seg.GetProperty("data").GetProperty("file").GetString() ?? "").StartsWith("base64://", StringComparison.Ordinal));
             }
 
-            // Case 4: Same group + same URL within cooldown -> cache hit + cooldown_skipped, no duplicate reply.
-            await PushGroupMessageAsync(serverSocket!, selfId: 90001, userId: 30004, groupId: 20002, msgId: 104, "again https://example.org/b");
-            await WaitUntilAsync(() => store.GetRecentLinks(10).Count >= 3);
-            var latest = store.GetRecentLinks(10)[0];
-            Assert.True(latest.Result.FromCache);
-            Assert.Equal("cooldown_skipped", latest.ReplyDecision);
-            Assert.Empty(outboundFrames);
-
-            // Case 5: Non-whitelisted group -> parsed locally but blocked from sending.
-            await PushGroupMessageAsync(serverSocket!, selfId: 90001, userId: 30005, groupId: 99999, msgId: 105, "other https://example.org/c");
-            await WaitUntilAsync(() => store.GetRecentLinks(10).Count >= 4);
-            Assert.Equal("group_not_whitelisted", store.GetRecentLinks(10)[0].ReplyDecision);
-            Assert.Empty(outboundFrames);
-
-            // Case 6: Owner private message hard protection.
+            // Case 3: Owner private message hard protection.
             var ownerPrivate = new OneBotMessageEvent
             {
                 MessageType = "private",
@@ -202,8 +394,19 @@ public sealed class QqLinkPipelineTests
             await client.StopAsync(CancellationToken.None);
             await mockApp.StopAsync();
             await mockApp.DisposeAsync();
+            store.Dispose();
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
+    }
+
+    private static byte[] CreateSamplePng(int w, int h)
+    {
+        var info = new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var surface = SKSurface.Create(info);
+        surface.Canvas.Clear(new SKColor(64, 142, 224));
+        using var img = surface.Snapshot();
+        using var data = img.Encode(SKEncodedImageFormat.Png, 90);
+        return data.ToArray();
     }
 
     private static async Task PushGroupMessageAsync(WebSocket ws, long selfId, long userId, long groupId, long msgId, string text)

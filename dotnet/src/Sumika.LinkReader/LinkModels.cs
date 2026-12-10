@@ -20,6 +20,8 @@ public sealed record LinkParseResult
     public string Author { get; init; } = "";
     public string Summary { get; init; } = "";
     public List<string> ImageUrls { get; init; } = [];
+    public List<string> VideoUrls { get; init; } = [];
+    public List<string> Tags { get; init; } = [];
     public bool FromCache { get; init; }
     public long FetchedAtMs { get; init; }
     public string? Error { get; init; }

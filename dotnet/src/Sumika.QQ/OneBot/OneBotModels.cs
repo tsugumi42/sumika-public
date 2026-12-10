@@ -11,13 +11,18 @@ public sealed record QqHostConfig
     public bool SendEnabled { get; init; } = false;
     public List<long> AllowedGroups { get; init; } = [];
     public bool LinkParseEnabled { get; init; } = true;
+    public bool LinkSendCardImage { get; init; } = true;
     public int LinkCacheTtlSec { get; init; } = 60;
+    public int MediaCacheTtlSec { get; init; } = 120;
     public int LinkCooldownSec { get; init; } = 30;
+    public bool BackfillOnConnect { get; init; } = true;
+    public List<long> BackfillGroups { get; init; } = [];
     public string ProxyUrl { get; init; } = "";
 }
 
 public sealed record OneBotMessageEvent
 {
+    public long Seq { get; init; }
     public string EventId { get; init; } = "";
     public long MessageId { get; init; }
     public long SelfId { get; init; }
@@ -28,11 +33,35 @@ public sealed record OneBotMessageEvent
     public string PlainText { get; init; } = "";
     public List<string> ImageUrls { get; init; } = [];
     public List<string> Urls { get; init; } = [];
+    public long OccurredAtMs { get; init; }
     public long ReceivedAtMs { get; init; }
+    public bool IsBackfill { get; init; }
 
     public string ConversationKey => MessageType == "group" && GroupId.HasValue
         ? $"group:{GroupId.Value}"
         : $"private:{UserId}";
+}
+
+public sealed record ConversationSummary
+{
+    public string ConversationKey { get; init; } = "";
+    public string MessageType { get; init; } = "group";
+    public long? GroupId { get; init; }
+    public long LastMessageId { get; init; }
+    public long LastOccurredAtMs { get; init; }
+    public string LastPreview { get; init; } = "";
+    public int MessageCount { get; init; }
+}
+
+public sealed record BackfillReport
+{
+    public string ConversationKey { get; init; } = "";
+    public long? AnchorMessageId { get; init; }
+    public int FetchedCount { get; init; }
+    public int InsertedCount { get; init; }
+    public bool ReachedLatest { get; init; }
+    public string? Error { get; init; }
+    public long FinishedAtMs { get; init; }
 }
 
 public sealed record LinkParseRecord
@@ -68,11 +97,40 @@ public static class OneBotEventParser
             return null;
         }
 
-        string msgType = root.TryGetProperty("message_type", out var mt) ? (mt.GetString() ?? "group") : "group";
+        return ParseMessageElement(root, fallbackSelfId: 0, fallbackGroupId: null, fallbackMsgType: null, isBackfill: false);
+    }
+
+    public static OneBotMessageEvent? TryParseHistoryItem(JsonElement root, long selfId, long? groupId, string messageType)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+        return ParseMessageElement(root, fallbackSelfId: selfId, fallbackGroupId: groupId, fallbackMsgType: messageType, isBackfill: true);
+    }
+
+    private static OneBotMessageEvent? ParseMessageElement(
+        JsonElement root,
+        long fallbackSelfId,
+        long? fallbackGroupId,
+        string? fallbackMsgType,
+        bool isBackfill)
+    {
+        string msgType = root.TryGetProperty("message_type", out var mt) && !string.IsNullOrWhiteSpace(mt.GetString())
+            ? mt.GetString()!
+            : (fallbackMsgType ?? (fallbackGroupId.HasValue ? "group" : "private"));
         long selfId = ReadInt64(root, "self_id");
+        if (selfId <= 0) selfId = fallbackSelfId;
         long userId = ReadInt64(root, "user_id");
         long messageId = ReadInt64(root, "message_id");
-        long? groupId = msgType == "group" ? ReadNullableInt64(root, "group_id") : null;
+        if (userId <= 0 || messageId == 0)
+        {
+            return null;
+        }
+        long? groupId = msgType == "group" ? (ReadNullableInt64(root, "group_id") ?? fallbackGroupId) : null;
+        long timeSec = ReadInt64(root, "time");
+        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long occurredMs = timeSec > 0 ? (timeSec > 10_000_000_000L ? timeSec : timeSec * 1000L) : nowMs;
 
         string senderName = "";
         if (root.TryGetProperty("sender", out var sender) && sender.ValueKind == JsonValueKind.Object)
@@ -157,7 +215,9 @@ public static class OneBotEventParser
             PlainText = plain,
             ImageUrls = images,
             Urls = urlBag,
-            ReceivedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            OccurredAtMs = occurredMs,
+            ReceivedAtMs = nowMs,
+            IsBackfill = isBackfill,
         };
     }
 
