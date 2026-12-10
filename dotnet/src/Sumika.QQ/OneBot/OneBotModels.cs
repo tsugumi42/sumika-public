@@ -1,0 +1,183 @@
+using System.Text.Json;
+using Sumika.LinkReader;
+
+namespace Sumika.QQ.OneBot;
+
+public sealed record QqHostConfig
+{
+    public string OneBotWsUrl { get; init; } = "ws://127.0.0.1:3001";
+    public string AccessToken { get; init; } = "";
+    public string OwnerUin { get; init; } = "";
+    public bool SendEnabled { get; init; } = false;
+    public List<long> AllowedGroups { get; init; } = [];
+    public bool LinkParseEnabled { get; init; } = true;
+    public int LinkCacheTtlSec { get; init; } = 60;
+    public int LinkCooldownSec { get; init; } = 30;
+    public string ProxyUrl { get; init; } = "";
+}
+
+public sealed record OneBotMessageEvent
+{
+    public string EventId { get; init; } = "";
+    public long MessageId { get; init; }
+    public long SelfId { get; init; }
+    public long UserId { get; init; }
+    public long? GroupId { get; init; }
+    public string MessageType { get; init; } = "group"; // "group" | "private"
+    public string SenderName { get; init; } = "";
+    public string PlainText { get; init; } = "";
+    public List<string> ImageUrls { get; init; } = [];
+    public List<string> Urls { get; init; } = [];
+    public long ReceivedAtMs { get; init; }
+
+    public string ConversationKey => MessageType == "group" && GroupId.HasValue
+        ? $"group:{GroupId.Value}"
+        : $"private:{UserId}";
+}
+
+public sealed record LinkParseRecord
+{
+    public string Id { get; init; } = "";
+    public string ConversationKey { get; init; } = "";
+    public long SourceMessageId { get; init; }
+    public long SourceUserId { get; init; }
+    public LinkParseResult Result { get; init; } = new();
+    public bool Replied { get; init; }
+    public string ReplyDecision { get; init; } = "";
+    public long RecordedAtMs { get; init; }
+}
+
+public static class OneBotEventParser
+{
+    public static OneBotMessageEvent? TryParseMessage(string rawJson)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            return null;
+        }
+
+        using var doc = JsonDocument.Parse(rawJson);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        if (!root.TryGetProperty("post_type", out var pt) || !string.Equals(pt.GetString(), "message", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        string msgType = root.TryGetProperty("message_type", out var mt) ? (mt.GetString() ?? "group") : "group";
+        long selfId = ReadInt64(root, "self_id");
+        long userId = ReadInt64(root, "user_id");
+        long messageId = ReadInt64(root, "message_id");
+        long? groupId = msgType == "group" ? ReadNullableInt64(root, "group_id") : null;
+
+        string senderName = "";
+        if (root.TryGetProperty("sender", out var sender) && sender.ValueKind == JsonValueKind.Object)
+        {
+            string card = sender.TryGetProperty("card", out var c) ? (c.GetString() ?? "") : "";
+            string nick = sender.TryGetProperty("nickname", out var n) ? (n.GetString() ?? "") : "";
+            senderName = !string.IsNullOrWhiteSpace(card) ? card.Trim() : nick.Trim();
+        }
+
+        var textParts = new List<string>();
+        var images = new List<string>();
+        var extraUrlSources = new List<string>();
+
+        if (root.TryGetProperty("message", out var msgEl))
+        {
+            if (msgEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var seg in msgEl.EnumerateArray())
+                {
+                    if (seg.ValueKind != JsonValueKind.Object) continue;
+                    string segType = seg.TryGetProperty("type", out var st) ? (st.GetString() ?? "") : "";
+                    if (!seg.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object) continue;
+
+                    switch (segType)
+                    {
+                        case "text":
+                            if (data.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String)
+                            {
+                                textParts.Add(t.GetString() ?? "");
+                            }
+                            break;
+                        case "image":
+                            string img = ReadString(data, "url");
+                            if (string.IsNullOrWhiteSpace(img)) img = ReadString(data, "file");
+                            if (!string.IsNullOrWhiteSpace(img)) images.Add(img);
+                            break;
+                        case "json":
+                            string cardJson = ReadString(data, "data");
+                            if (!string.IsNullOrWhiteSpace(cardJson))
+                            {
+                                extraUrlSources.Add(cardJson.Replace("\\/", "/"));
+                            }
+                            break;
+                    }
+                }
+            }
+            else if (msgEl.ValueKind == JsonValueKind.String)
+            {
+                textParts.Add(msgEl.GetString() ?? "");
+            }
+        }
+
+        string plain = string.Join("", textParts).Trim();
+        if (string.IsNullOrWhiteSpace(plain) && root.TryGetProperty("raw_message", out var rawEl) && rawEl.ValueKind == JsonValueKind.String)
+        {
+            plain = rawEl.GetString() ?? "";
+        }
+
+        var urlBag = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string u in UrlExtractor.ExtractUrls(plain))
+        {
+            if (seen.Add(u)) urlBag.Add(u);
+        }
+        foreach (string extra in extraUrlSources)
+        {
+            foreach (string u in UrlExtractor.ExtractUrls(extra))
+            {
+                if (seen.Add(u)) urlBag.Add(u);
+            }
+        }
+
+        return new OneBotMessageEvent
+        {
+            EventId = $"ob:{messageId}:{Guid.NewGuid().ToString("N")[..8]}",
+            MessageId = messageId,
+            SelfId = selfId,
+            UserId = userId,
+            GroupId = groupId,
+            MessageType = msgType,
+            SenderName = senderName,
+            PlainText = plain,
+            ImageUrls = images,
+            Urls = urlBag,
+            ReceivedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        };
+    }
+
+    private static string ReadString(JsonElement obj, string prop)
+    {
+        return obj.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.String
+            ? (el.GetString() ?? "")
+            : "";
+    }
+
+    private static long ReadInt64(JsonElement obj, string prop)
+    {
+        return ReadNullableInt64(obj, prop) ?? 0;
+    }
+
+    private static long? ReadNullableInt64(JsonElement obj, string prop)
+    {
+        if (!obj.TryGetProperty(prop, out var el)) return null;
+        if (el.ValueKind == JsonValueKind.Number && el.TryGetInt64(out long n)) return n;
+        if (el.ValueKind == JsonValueKind.String && long.TryParse(el.GetString(), out long s)) return s;
+        return null;
+    }
+}
