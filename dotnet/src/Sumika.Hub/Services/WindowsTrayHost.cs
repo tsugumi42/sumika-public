@@ -9,7 +9,8 @@ public sealed class WindowsTrayHost : IDisposable
     private readonly string _dataDir;
     private readonly string _nodesFilePath;
     private readonly Action _onExitRequested;
-    private readonly bool _openBrowserOnStart;
+    private readonly bool _openOnStart;
+    private readonly bool _preferBrowser;
 
 #if WINDOWS
     private Thread? _uiThread;
@@ -24,13 +25,15 @@ public sealed class WindowsTrayHost : IDisposable
         string dataDir,
         string nodesFilePath,
         Action onExitRequested,
-        bool openBrowserOnStart)
+        bool openOnStart,
+        bool preferBrowser = false)
     {
         _hubUrl = hubUrl;
         _dataDir = dataDir;
         _nodesFilePath = nodesFilePath;
         _onExitRequested = onExitRequested;
-        _openBrowserOnStart = openBrowserOnStart;
+        _openOnStart = openOnStart;
+        _preferBrowser = preferBrowser;
     }
 
     public void Start()
@@ -50,12 +53,112 @@ public sealed class WindowsTrayHost : IDisposable
         _uiThread.Start();
         _ready.Wait(TimeSpan.FromSeconds(5));
 
-        if (_openBrowserOnStart)
+        if (_openOnStart)
         {
-            OpenUrl(_hubUrl);
+            OpenPrimary(_hubUrl, _preferBrowser);
         }
 #endif
     }
+
+    public static void OpenPrimary(string url, bool preferBrowser = false)
+    {
+        if (preferBrowser)
+        {
+            OpenUrl(url);
+            return;
+        }
+        OpenAppWindow(url);
+    }
+
+    public static void OpenAppWindow(string url)
+    {
+#if WINDOWS
+        if (OperatingSystem.IsWindows())
+        {
+            string? browserExe = FindChromiumAppExecutable();
+            if (!string.IsNullOrWhiteSpace(browserExe))
+            {
+                try
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = browserExe,
+                        UseShellExecute = false,
+                    };
+                    psi.ArgumentList.Add($"--app={url}");
+                    psi.ArgumentList.Add("--window-size=1440,920");
+                    Process.Start(psi);
+                    return;
+                }
+                catch
+                {
+                    // Fall back to default shell browser below.
+                }
+            }
+        }
+#endif
+        OpenUrl(url);
+    }
+
+#if WINDOWS
+    private static string? FindChromiumAppExecutable()
+    {
+        string[] names = ["msedge.exe", "chrome.exe", "brave.exe"];
+        foreach (string exe in names)
+        {
+            string? fromReg = ReadAppPathFromRegistry(exe);
+            if (!string.IsNullOrWhiteSpace(fromReg) && File.Exists(fromReg))
+            {
+                return fromReg;
+            }
+        }
+
+        string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+        string[] fallbacks =
+        [
+            Path.Combine(programFilesX86, "Microsoft", "Edge", "Application", "msedge.exe"),
+            Path.Combine(programFiles, "Microsoft", "Edge", "Application", "msedge.exe"),
+            Path.Combine(programFiles, "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(programFilesX86, "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(localAppData, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+            Path.Combine(programFiles, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+        ];
+
+        foreach (string candidate in fallbacks)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate) && File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ReadAppPathFromRegistry(string exeName)
+    {
+        string subKey = $@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exeName}";
+        foreach (var root in new[] { Microsoft.Win32.Registry.CurrentUser, Microsoft.Win32.Registry.LocalMachine })
+        {
+            try
+            {
+                using var key = root.OpenSubKey(subKey);
+                if (key?.GetValue(null) is string val && !string.IsNullOrWhiteSpace(val))
+                {
+                    return val.Trim().Trim('"');
+                }
+            }
+            catch
+            {
+                // Ignore registry access issues.
+            }
+        }
+        return null;
+    }
+#endif
 
     public static void OpenUrl(string url)
     {
@@ -103,10 +206,14 @@ public sealed class WindowsTrayHost : IDisposable
 
             var menu = new System.Windows.Forms.ContextMenuStrip();
 
-            var openItem = new System.Windows.Forms.ToolStripMenuItem("打开 Sumika Hub 控台");
+            var openItem = new System.Windows.Forms.ToolStripMenuItem("打开 Sumika Hub 窗口");
             openItem.Font = new System.Drawing.Font(openItem.Font, System.Drawing.FontStyle.Bold);
-            openItem.Click += (_, _) => OpenUrl(_hubUrl);
+            openItem.Click += (_, _) => OpenPrimary(_hubUrl, _preferBrowser);
             menu.Items.Add(openItem);
+
+            var openBrowserItem = new System.Windows.Forms.ToolStripMenuItem("在默认浏览器中打开");
+            openBrowserItem.Click += (_, _) => OpenUrl(_hubUrl);
+            menu.Items.Add(openBrowserItem);
 
             var copyItem = new System.Windows.Forms.ToolStripMenuItem($"复制控台地址 ({_hubUrl})");
             copyItem.Click += (_, _) =>
@@ -148,10 +255,10 @@ public sealed class WindowsTrayHost : IDisposable
             {
                 if (e.Button == System.Windows.Forms.MouseButtons.Left)
                 {
-                    OpenUrl(_hubUrl);
+                    OpenPrimary(_hubUrl, _preferBrowser);
                 }
             };
-            _notifyIcon.DoubleClick += (_, _) => OpenUrl(_hubUrl);
+            _notifyIcon.DoubleClick += (_, _) => OpenPrimary(_hubUrl, _preferBrowser);
 
             _appContext = new System.Windows.Forms.ApplicationContext();
             _ready.Set();

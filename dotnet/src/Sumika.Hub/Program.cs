@@ -9,6 +9,7 @@ string hubUrl = $"http://127.0.0.1:{port}";
 bool noTray = HasFlag(args, "--no-tray")
     || string.Equals(Environment.GetEnvironmentVariable("SUMIKA_HUB_NO_TRAY"), "1", StringComparison.OrdinalIgnoreCase);
 bool silent = HasFlag(args, "--silent") || HasFlag(args, "--minimized");
+bool preferBrowser = HasFlag(args, "--browser");
 
 Mutex? singleInstanceMutex = null;
 if (!noTray && OperatingSystem.IsWindows())
@@ -17,7 +18,7 @@ if (!noTray && OperatingSystem.IsWindows())
     if (!createdNew)
     {
         singleInstanceMutex.Dispose();
-        WindowsTrayHost.OpenUrl(hubUrl);
+        WindowsTrayHost.OpenPrimary(hubUrl, preferBrowser);
         return;
     }
 }
@@ -304,7 +305,8 @@ try
             dataDir: configStore.DataDir,
             nodesFilePath: configStore.NodesFilePath,
             onExitRequested: () => app.Lifetime.StopApplication(),
-            openBrowserOnStart: !silent);
+            openOnStart: !silent,
+            preferBrowser: preferBrowser);
         trayHost.Start();
     }
 
