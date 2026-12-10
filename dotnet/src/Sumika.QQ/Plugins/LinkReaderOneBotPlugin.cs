@@ -137,7 +137,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     bool cardRecovered = false;
                     if (!sentCard)
                     {
-                        // Step 2a: strip metadata & re-encode clean image, retry upright inline first.
+                        // Step 2: strip metadata & re-encode clean image, retry upright inline.
                         byte[]? cleanCard = MediaCacheService.ReencodeCleanForQq(cardPng!);
                         if (cleanCard is { Length: > 0 })
                         {
@@ -149,36 +149,17 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                             }
                         }
                     }
-                    if (!sentCard)
+                    if (!sentCard && ctx.Config.LinkRotateOnReject)
                     {
-                        // Step 2b: keep upright orientation, retry via forward channel.
-                        await Task.Delay(350, ct);
-                        if (await ctx.Sender.SendGroupForwardImagesAsync(groupId, fwdTitle, [cardPng!], ct))
+                        // Step 3: rotate 180° inline (no ugly forward wrapper).
+                        byte[]? rotCard = MediaCacheService.Rotate180(cardPng!);
+                        if (rotCard is { Length: > 0 })
                         {
-                            await Task.Delay(300, ct);
-                            await ctx.Sender.SendGroupTextAsync(groupId, ev.MessageId, replyText, ct);
-                            sentCard = true;
-                            cardRecovered = true;
-                        }
-                        else if (ctx.Config.LinkRotateOnReject)
-                        {
-                            // Step 3/4: rotate 180° inline first, then rotated forward.
-                            byte[]? rotCard = MediaCacheService.Rotate180(cardPng!);
-                            if (rotCard is { Length: > 0 })
+                            await Task.Delay(350, ct);
+                            if (await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, [rotCard], ct))
                             {
-                                await Task.Delay(350, ct);
-                                if (await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, [rotCard], ct))
-                                {
-                                    sentCard = true;
-                                    cardRecovered = true;
-                                }
-                                else if (await ctx.Sender.SendGroupForwardImagesAsync(groupId, $"{fwdTitle} (已旋转)", [rotCard], ct))
-                                {
-                                    await Task.Delay(300, ct);
-                                    await ctx.Sender.SendGroupTextAsync(groupId, ev.MessageId, replyText, ct);
-                                    sentCard = true;
-                                    cardRecovered = true;
-                                }
+                                sentCard = true;
+                                cardRecovered = true;
                             }
                         }
                     }
@@ -228,7 +209,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     }
                     else if (inlineImages.Count > 0)
                     {
-                        // Step 2a: strip metadata & re-encode clean standard JPEG/PNG, retry upright inline first.
+                        // Step 2: strip metadata & re-encode clean standard JPEG/PNG, retry upright inline.
                         var cleanInline = ReencodeImagesClean(inlineImages);
                         if (cleanInline.Count > 0)
                         {
@@ -239,47 +220,23 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                                 decision = "replied_clean_reencode";
                             }
                         }
-                        if (!replied)
-                        {
-                            // Step 2b: keep upright orientation, retry via forward channel.
-                            await Task.Delay(350, ct);
-                            if (await ctx.Sender.SendGroupForwardImagesAsync(groupId, fwdTitle, cleanInline.Count > 0 ? cleanInline : inlineImages, ct))
-                            {
-                                await Task.Delay(300, ct);
-                                await ctx.Sender.SendGroupTextAsync(groupId, ev.MessageId, replyText, ct);
-                                replied = true;
-                                decision = "replied_upright_forward";
-                            }
-                        }
                         if (!replied && ctx.Config.LinkRotateOnReject)
                         {
+                            // Step 3: rotate 180° inline (keeps single-message shape, no forced forward).
                             var rotated = RotateImages180(inlineImages);
                             if (rotated.Count > 0)
                             {
-                                // Step 3: rotate 180° inline (keeps single-message shape).
                                 await Task.Delay(350, ct);
                                 if (await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, rotated, ct))
                                 {
                                     replied = true;
                                     decision = "replied_rotated_inline";
                                 }
-                                else
-                                {
-                                    // Step 4: rotate 180° via forward channel.
-                                    await Task.Delay(350, ct);
-                                    if (await ctx.Sender.SendGroupForwardImagesAsync(groupId, $"{fwdTitle} (已旋转)", rotated, ct))
-                                    {
-                                        await Task.Delay(300, ct);
-                                        await ctx.Sender.SendGroupTextAsync(groupId, ev.MessageId, replyText, ct);
-                                        replied = true;
-                                        decision = "replied_rotated_forward";
-                                    }
-                                }
                             }
                         }
                         if (!replied)
                         {
-                            // Step 5: plain text fallback.
+                            // Step 4: plain text fallback.
                             replied = await ctx.Sender.SendGroupTextAsync(groupId, ev.MessageId, parsed.FormatPlainText(), ct);
                             decision = replied ? "replied_text_fallback" : "send_failed";
                         }
