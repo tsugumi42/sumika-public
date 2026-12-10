@@ -36,10 +36,12 @@ var extReplyDedupe = new System.Collections.Concurrent.ConcurrentDictionary<stri
 var twemojiCache = new TwemojiCache(
     cacheDir: Path.Combine(store.DataDir, "twemoji-cache"),
     proxyUrl: string.IsNullOrWhiteSpace(initialCfg.ProxyUrl) ? null : initialCfg.ProxyUrl);
+var translator = new LinkTranslationService(
+    proxyUrl: string.IsNullOrWhiteSpace(initialCfg.ProxyUrl) ? null : initialCfg.ProxyUrl);
 var cardRenderer = new LinkCardRenderer(twemojiCache);
 
 var pluginHost = new OneBotPluginHost();
-pluginHost.Register(new LinkReaderOneBotPlugin(linkReader, mediaCache, cardRenderer, store));
+pluginHost.Register(new LinkReaderOneBotPlugin(linkReader, mediaCache, cardRenderer, store, translator));
 pluginHost.Register(new KeywordReplyOneBotPlugin());
 pluginHost.Register(new RepeaterOneBotPlugin(store));
 
@@ -185,7 +187,7 @@ app.MapGet("/api/config", () =>
     return Results.Json(new
     {
         ok = true,
-        config = cfg with { AccessToken = string.IsNullOrWhiteSpace(cfg.AccessToken) ? "" : "***" },
+        config = RedactSecrets(cfg),
     }, SumikaJson.Options);
 });
 
@@ -200,11 +202,15 @@ app.MapPost("/api/config", async (HttpRequest req, CancellationToken ct) =>
         {
             incoming = incoming with { AccessToken = cur.AccessToken };
         }
+        if (incoming.LinkTranslationAiApiKey == "***")
+        {
+            incoming = incoming with { LinkTranslationAiApiKey = cur.LinkTranslationAiApiKey };
+        }
         var saved = store.SaveConfig(incoming);
         return Results.Json(new
         {
             ok = true,
-            config = saved with { AccessToken = string.IsNullOrWhiteSpace(saved.AccessToken) ? "" : "***" },
+            config = RedactSecrets(saved),
         }, SumikaJson.Options);
     }
     catch (Exception ex)
@@ -437,6 +443,7 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
             ? tm.GetString()!
             : store.GetConfig().LinkTranslationDisplayMode;
         string? transEngine = doc.RootElement.TryGetProperty("translationEngine", out var te) ? te.GetString() : null;
+        bool autoTranslate = doc.RootElement.TryGetProperty("autoTranslate", out var at) && at.ValueKind == JsonValueKind.True;
         string? translatedSummary = doc.RootElement.TryGetProperty("translatedSummary", out var ts) ? ts.GetString() : null;
         string? translatedQuote = doc.RootElement.TryGetProperty("translatedQuote", out var tq) ? tq.GetString() : null;
         if (string.IsNullOrWhiteSpace(url))
@@ -447,6 +454,11 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
         if (!parsed.Ok)
         {
             return Results.BadRequest(new { ok = false, error = parsed.Error ?? "parse failed" });
+        }
+        var cfg = store.GetConfig();
+        if ((autoTranslate || cfg.LinkTranslateEnabled) && string.IsNullOrWhiteSpace(translatedSummary))
+        {
+            parsed = await translator.TranslateLinkResultAsync(parsed, cfg.ToTranslationConfig(forceEnabled: true, engineOverride: transEngine), ct);
         }
         if (!string.IsNullOrWhiteSpace(translatedSummary))
         {
@@ -509,8 +521,15 @@ finally
     linkReader.Dispose();
     mediaCache.Dispose();
     twemojiCache.Dispose();
+    translator.Dispose();
     store.Dispose();
 }
+
+static QqHostConfig RedactSecrets(QqHostConfig cfg) => cfg with
+{
+    AccessToken = string.IsNullOrWhiteSpace(cfg.AccessToken) ? "" : "***",
+    LinkTranslationAiApiKey = string.IsNullOrWhiteSpace(cfg.LinkTranslationAiApiKey) ? "" : "***",
+};
 
 static int ResolvePort(string[] cliArgs)
 {

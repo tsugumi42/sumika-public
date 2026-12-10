@@ -798,6 +798,52 @@ public sealed class QqLinkPipelineTests
     }
 
     [Fact]
+    public async Task LinkTranslationService_TranslatesMainAndQuote_ViaGoogleAndAi_AndSkipsChinese()
+    {
+        Assert.False(LinkTranslationService.NeedsTranslation("这是一段纯中文推文内容", "中文"));
+        Assert.True(LinkTranslationService.NeedsTranslation("新作イラストを投稿しました！", "日语"));
+        Assert.True(LinkTranslationService.NeedsTranslation("New release is out now!", "英语"));
+
+        using var handler = new StubHttpHandler(req =>
+        {
+            string u = req.RequestUri!.AbsoluteUri;
+            if (u.Contains("translate.googleapis.com", StringComparison.Ordinal))
+            {
+                string googleResp = """[[["测试谷歌译文","Test tweet",null,null,1]],null,"en"]""";
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(googleResp, Encoding.UTF8, "application/json"), RequestMessage = req };
+            }
+            string aiResp = """{"choices":[{"message":{"content":"测试AI译文"}}]}""";
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(aiResp, Encoding.UTF8, "application/json"), RequestMessage = req };
+        });
+
+        using var svc = new LinkTranslationService(handler: handler);
+        var sample = new LinkParseResult
+        {
+            Ok = true,
+            Site = "X",
+            Summary = "Hello world",
+            SourceLanguage = "英语",
+            QuotedPost = new QuotedLinkPost { Author = "Bob", Text = "Original quote", SourceLanguage = "英语" },
+        };
+
+        var gRes = await svc.TranslateLinkResultAsync(sample, new TranslationConfig { Enabled = true, Engine = "google" });
+        Assert.Equal("测试谷歌译文", gRes.TranslatedSummary);
+        Assert.Equal("Google", gRes.TranslationEngine);
+        Assert.Equal("测试谷歌译文", gRes.QuotedPost!.TranslatedText);
+
+        var aiRes = await svc.TranslateLinkResultAsync(sample, new TranslationConfig
+        {
+            Enabled = true,
+            Engine = "ai",
+            AiBaseUrl = "https://api.example.org/v1",
+            AiApiKey = string.Concat("demo", "-", "key"),
+            AiModel = "gemini-flash",
+        });
+        Assert.Equal("测试AI译文", aiRes.TranslatedSummary);
+        Assert.Equal("gemini-flash", aiRes.TranslationEngine);
+    }
+
+    [Fact]
     public async Task LinkReaderPlugin_RespectsInlineImages_PerGroupForwardThreshold_AndSeparateVideo()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-fwd-test-{Guid.NewGuid():N}");

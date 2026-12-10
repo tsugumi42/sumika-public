@@ -208,20 +208,31 @@ public sealed class LinkCardRenderer
             PlanBilingualText(origBodyText, transBodyText, tMode, bodyFont, secondaryBodyFont, contentW, 30f, 26f, maxLines: 80);
 
         const float transHeaderRowH = 22f;
+        const float bilingualDivGap = 16f;
         float mainTextBlockH = 0;
-        if (mainPrimaryLines.Count > 0) mainTextBlockH += mainPrimaryLines.Count * mainPrimaryLineH;
-        if (hasMainTrans)
+        if (!hasMainTrans)
         {
-            mainTextBlockH += (mainPrimaryLines.Count > 0 ? 10f : 0f) + transHeaderRowH;
-            if (mainSecondaryLines.Count > 0)
-            {
-                mainTextBlockH += 6f + mainSecondaryLines.Count * mainSecondaryLineH;
-            }
+            if (mainPrimaryLines.Count > 0) mainTextBlockH = mainPrimaryLines.Count * mainPrimaryLineH;
+        }
+        else if (tMode == "translated_only")
+        {
+            mainTextBlockH = transHeaderRowH + 6f + mainPrimaryLines.Count * mainPrimaryLineH;
+        }
+        else if (tMode == "translated_first")
+        {
+            mainTextBlockH = transHeaderRowH + 6f + mainPrimaryLines.Count * mainPrimaryLineH
+                + (mainSecondaryLines.Count > 0 ? bilingualDivGap + mainSecondaryLines.Count * mainSecondaryLineH : 0);
+        }
+        else // original_first
+        {
+            mainTextBlockH = mainPrimaryLines.Count * mainPrimaryLineH
+                + (mainPrimaryLines.Count > 0 ? bilingualDivGap : 0)
+                + transHeaderRowH + 6f + mainSecondaryLines.Count * mainSecondaryLineH;
         }
 
         float mediaH = ComputeMediaGridHeight(images, contentW, maxSingleHeight: 400);
 
-        // Optional Quote Tweet box (unfolded + native translation bar)
+        // Optional Quote Tweet box (unfolded + official top-of-translation attribution + divider)
         List<string> quotePrimaryLines = [];
         List<string> quoteSecondaryLines = [];
         bool hasQuoteTrans = false;
@@ -239,11 +250,24 @@ public sealed class LinkCardRenderer
             quoteSecondaryLines = qPlan.Secondary;
 
             float qTextTotalH = 22f;
-            if (quotePrimaryLines.Count > 0) qTextTotalH += 8f + quotePrimaryLines.Count * 22f;
-            if (hasQuoteTrans)
+            if (!hasQuoteTrans)
             {
-                qTextTotalH += 8f + 20f;
-                if (quoteSecondaryLines.Count > 0) qTextTotalH += 4f + quoteSecondaryLines.Count * 20f;
+                if (quotePrimaryLines.Count > 0) qTextTotalH += 8f + quotePrimaryLines.Count * 22f;
+            }
+            else if (tMode == "translated_only")
+            {
+                qTextTotalH += 8f + 20f + 4f + quotePrimaryLines.Count * 22f;
+            }
+            else if (tMode == "translated_first")
+            {
+                qTextTotalH += 8f + 20f + 4f + quotePrimaryLines.Count * 22f
+                    + (quoteSecondaryLines.Count > 0 ? 14f + quoteSecondaryLines.Count * 20f : 0);
+            }
+            else
+            {
+                qTextTotalH += 8f + quotePrimaryLines.Count * 22f
+                    + (quotePrimaryLines.Count > 0 ? 14f : 0)
+                    + 20f + 4f + quoteSecondaryLines.Count * 22f;
             }
             quoteBoxH = qPad * 2 + Math.Max(qTextTotalH, quoteThumb is not null ? 74 : 0);
         }
@@ -293,42 +317,66 @@ public sealed class LinkCardRenderer
 
         y += avatarSize;
 
-        // Main tweet body + native Twitter translation attribution row
+        // Main tweet body + official top-of-translation attribution + Markdown-style divider
         if (mainTextBlockH > 0)
         {
             y += 14;
-            foreach (string line in mainPrimaryLines)
+            if (!hasMainTrans)
             {
-                DrawHighlightedLineWithEmoji(canvas, line, pad, y + 21, bodyFont, primaryPaint, accentPaint);
-                y += mainPrimaryLineH;
+                foreach (string line in mainPrimaryLines)
+                {
+                    DrawHighlightedLineWithEmoji(canvas, line, pad, y + 21, bodyFont, primaryPaint, accentPaint);
+                    y += mainPrimaryLineH;
+                }
             }
-
-            if (hasMainTrans)
+            else if (tMode == "translated_only")
             {
-                if (mainPrimaryLines.Count > 0) y += 10f;
-                DrawTranslationBadgeRow(
-                    canvas,
-                    pad,
-                    y + transHeaderRowH / 2f,
-                    result.TranslationEngine,
-                    result.SourceLanguage,
-                    result.TranslationMeta,
-                    transBadgeFont,
-                    transNoteFont,
-                    p);
-                y += transHeaderRowH;
-
+                DrawTranslationBadgeRow(canvas, pad, y + transHeaderRowH / 2f, result.TranslationEngine, result.SourceLanguage, result.TranslationMeta, transBadgeFont, transNoteFont, p);
+                y += transHeaderRowH + 6f;
+                foreach (string line in mainPrimaryLines)
+                {
+                    DrawHighlightedLineWithEmoji(canvas, line, pad, y + 21, bodyFont, primaryPaint, accentPaint);
+                    y += mainPrimaryLineH;
+                }
+            }
+            else if (tMode == "translated_first")
+            {
+                DrawTranslationBadgeRow(canvas, pad, y + transHeaderRowH / 2f, result.TranslationEngine, result.SourceLanguage, result.TranslationMeta, transBadgeFont, transNoteFont, p);
+                y += transHeaderRowH + 6f;
+                foreach (string line in mainPrimaryLines)
+                {
+                    DrawHighlightedLineWithEmoji(canvas, line, pad, y + 21, bodyFont, primaryPaint, accentPaint);
+                    y += mainPrimaryLineH;
+                }
                 if (mainSecondaryLines.Count > 0)
                 {
-                    y += 6f;
-                    var secFont = mainPrimaryIsTranslated ? secondaryBodyFont : bodyFont;
-                    var secPaint = mainPrimaryIsTranslated ? secondaryPaint : primaryPaint;
-                    float secBaselineOff = mainPrimaryIsTranslated ? 18f : 21f;
+                    DrawFooterDivider(canvas, pad, y + bilingualDivGap / 2f, contentW, p.Divider);
+                    y += bilingualDivGap;
                     foreach (string sl in mainSecondaryLines)
                     {
-                        DrawHighlightedLineWithEmoji(canvas, sl, pad, y + secBaselineOff, secFont, secPaint, accentPaint);
+                        DrawHighlightedLineWithEmoji(canvas, sl, pad, y + 18, secondaryBodyFont, secondaryPaint, accentPaint);
                         y += mainSecondaryLineH;
                     }
+                }
+            }
+            else // original_first
+            {
+                foreach (string line in mainPrimaryLines)
+                {
+                    DrawHighlightedLineWithEmoji(canvas, line, pad, y + 21, bodyFont, primaryPaint, accentPaint);
+                    y += mainPrimaryLineH;
+                }
+                if (mainPrimaryLines.Count > 0)
+                {
+                    DrawFooterDivider(canvas, pad, y + bilingualDivGap / 2f, contentW, p.Divider);
+                    y += bilingualDivGap;
+                }
+                DrawTranslationBadgeRow(canvas, pad, y + transHeaderRowH / 2f, result.TranslationEngine, result.SourceLanguage, result.TranslationMeta, transBadgeFont, transNoteFont, p);
+                y += transHeaderRowH + 6f;
+                foreach (string sl in mainSecondaryLines)
+                {
+                    DrawHighlightedLineWithEmoji(canvas, sl, pad, y + 21, bodyFont, primaryPaint, accentPaint);
+                    y += mainSecondaryLineH;
                 }
             }
         }
@@ -365,41 +413,67 @@ public sealed class LinkCardRenderer
             }
 
             float qLineY = qy + 30;
-            foreach (string ql in quotePrimaryLines)
+            float qDivW = contentW - qPad * 2 - (quoteThumb is not null ? 86 : 0);
+            string qEngine = !string.IsNullOrWhiteSpace(result.QuotedPost.TranslationEngine)
+                ? result.QuotedPost.TranslationEngine
+                : result.TranslationEngine;
+
+            if (!hasQuoteTrans)
             {
-                DrawHighlightedLineWithEmoji(canvas, ql, qx, qLineY + 15, quoteBodyFont, primaryPaint, accentPaint);
-                qLineY += 22;
+                foreach (string ql in quotePrimaryLines)
+                {
+                    DrawHighlightedLineWithEmoji(canvas, ql, qx, qLineY + 15, quoteBodyFont, primaryPaint, accentPaint);
+                    qLineY += 22;
+                }
             }
-
-            if (hasQuoteTrans)
+            else if (tMode == "translated_only")
             {
-                qLineY += 8;
-                string qEngine = !string.IsNullOrWhiteSpace(result.QuotedPost.TranslationEngine)
-                    ? result.QuotedPost.TranslationEngine
-                    : result.TranslationEngine;
-                DrawTranslationBadgeRow(
-                    canvas,
-                    qx,
-                    qLineY + 10f,
-                    qEngine,
-                    result.QuotedPost.SourceLanguage,
-                    "",
-                    transBadgeFont,
-                    transNoteFont,
-                    p);
-                qLineY += 20;
-
+                DrawTranslationBadgeRow(canvas, qx, qLineY + 10f, qEngine, result.QuotedPost.SourceLanguage, "", transBadgeFont, transNoteFont, p);
+                qLineY += 24;
+                foreach (string ql in quotePrimaryLines)
+                {
+                    DrawHighlightedLineWithEmoji(canvas, ql, qx, qLineY + 15, quoteBodyFont, primaryPaint, accentPaint);
+                    qLineY += 22;
+                }
+            }
+            else if (tMode == "translated_first")
+            {
+                DrawTranslationBadgeRow(canvas, qx, qLineY + 10f, qEngine, result.QuotedPost.SourceLanguage, "", transBadgeFont, transNoteFont, p);
+                qLineY += 24;
+                foreach (string ql in quotePrimaryLines)
+                {
+                    DrawHighlightedLineWithEmoji(canvas, ql, qx, qLineY + 15, quoteBodyFont, primaryPaint, accentPaint);
+                    qLineY += 22;
+                }
                 if (quoteSecondaryLines.Count > 0)
                 {
-                    qLineY += 4;
-                    bool qPrimaryIsTrans = tMode == "translated_first";
-                    var qSecFont = qPrimaryIsTrans ? quoteSubFont : quoteBodyFont;
-                    var qSecPaint = qPrimaryIsTrans ? secondaryPaint : primaryPaint;
+                    DrawFooterDivider(canvas, qx, qLineY + 7f, qDivW, p.Divider);
+                    qLineY += 14;
                     foreach (string qsl in quoteSecondaryLines)
                     {
-                        DrawHighlightedLineWithEmoji(canvas, qsl, qx, qLineY + 14, qSecFont, qSecPaint, accentPaint);
+                        DrawHighlightedLineWithEmoji(canvas, qsl, qx, qLineY + 14, quoteSubFont, secondaryPaint, accentPaint);
                         qLineY += 20;
                     }
+                }
+            }
+            else // original_first
+            {
+                foreach (string ql in quotePrimaryLines)
+                {
+                    DrawHighlightedLineWithEmoji(canvas, ql, qx, qLineY + 15, quoteBodyFont, primaryPaint, accentPaint);
+                    qLineY += 22;
+                }
+                if (quotePrimaryLines.Count > 0)
+                {
+                    DrawFooterDivider(canvas, qx, qLineY + 7f, qDivW, p.Divider);
+                    qLineY += 14;
+                }
+                DrawTranslationBadgeRow(canvas, qx, qLineY + 10f, qEngine, result.QuotedPost.SourceLanguage, "", transBadgeFont, transNoteFont, p);
+                qLineY += 24;
+                foreach (string qsl in quoteSecondaryLines)
+                {
+                    DrawHighlightedLineWithEmoji(canvas, qsl, qx, qLineY + 15, quoteBodyFont, primaryPaint, accentPaint);
+                    qLineY += 22;
                 }
             }
 

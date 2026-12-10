@@ -10,6 +10,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
     private readonly MediaCacheService _mediaCache;
     private readonly LinkCardRenderer _cardRenderer;
     private readonly QqStore _store;
+    private readonly LinkTranslationService? _translator;
 
     public string Name => "link-reader";
 
@@ -17,12 +18,14 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
         LinkReaderService reader,
         MediaCacheService mediaCache,
         LinkCardRenderer cardRenderer,
-        QqStore store)
+        QqStore store,
+        LinkTranslationService? translator = null)
     {
         _reader = reader;
         _mediaCache = mediaCache;
         _cardRenderer = cardRenderer;
         _store = store;
+        _translator = translator;
     }
 
     public async Task OnMessageAsync(OneBotMessageEvent ev, OneBotPluginContext ctx, CancellationToken ct)
@@ -60,6 +63,10 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
             {
                 byte[]? cardPng = null;
                 List<byte[]> originalImages = [];
+                if (_translator is not null && ctx.Config.LinkTranslateEnabled)
+                {
+                    parsed = await _translator.TranslateLinkResultAsync(parsed, ctx.Config.ToTranslationConfig(), ct);
+                }
                 if (ctx.Config.LinkSendCardImage)
                 {
                     var (avatarBytes, mediaImages, quoteAvatarBytes, quoteThumbBytes) = await FetchCardAssetsAsync(parsed, ct);
