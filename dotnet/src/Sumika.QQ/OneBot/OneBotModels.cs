@@ -284,23 +284,29 @@ public static class OneBotEventParser
         }
 
         string plain = string.Join("", textParts).Trim();
-        if (string.IsNullOrWhiteSpace(plain) && root.TryGetProperty("raw_message", out var rawEl) && rawEl.ValueKind == JsonValueKind.String)
+        if (string.IsNullOrWhiteSpace(plain)
+            && images.Count == 0
+            && extraUrlSources.Count == 0
+            && root.TryGetProperty("raw_message", out var rawEl)
+            && rawEl.ValueKind == JsonValueKind.String)
         {
-            plain = rawEl.GetString() ?? "";
+            plain = System.Text.RegularExpressions.Regex.Replace(rawEl.GetString() ?? "", @"\[CQ:[^\]]+\]", "").Trim();
         }
 
         var urlBag = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string u in UrlExtractor.ExtractUrls(plain))
+        void AddFilteredUrls(string source)
         {
-            if (seen.Add(u)) urlBag.Add(u);
-        }
-        foreach (string extra in extraUrlSources)
-        {
-            foreach (string u in UrlExtractor.ExtractUrls(extra))
+            foreach (string u in UrlExtractor.ExtractUrls(source))
             {
+                if (IsInternalQqMediaUrl(u)) continue;
                 if (seen.Add(u)) urlBag.Add(u);
             }
+        }
+        AddFilteredUrls(plain);
+        foreach (string extra in extraUrlSources)
+        {
+            AddFilteredUrls(extra);
         }
 
         return new OneBotMessageEvent
@@ -319,6 +325,16 @@ public static class OneBotEventParser
             ReceivedAtMs = nowMs,
             IsBackfill = isBackfill,
         };
+    }
+
+    private static bool IsInternalQqMediaUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        string host = uri.Host.ToLowerInvariant();
+        return host == "multimedia.nt.qq.com.cn"
+            || host.EndsWith(".qpic.cn", StringComparison.Ordinal)
+            || host == "qpic.cn"
+            || host.EndsWith(".qlogo.cn", StringComparison.Ordinal);
     }
 
     private static string ReadString(JsonElement obj, string prop)

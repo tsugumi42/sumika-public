@@ -490,7 +490,17 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
                     {
                         Interlocked.Exchange(ref _selfId, ev.SelfId);
                     }
-                    await _onMessage(ev, ct);
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await _onMessage(ev, ct);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            _lastError = ex.Message;
+                        }
+                    }, ct);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
