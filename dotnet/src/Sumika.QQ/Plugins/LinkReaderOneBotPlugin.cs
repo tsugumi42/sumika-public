@@ -41,6 +41,22 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
             return;
         }
 
+        bool canSendGroup = ev.MessageType == "group" && ev.GroupId.HasValue && ctx.Guard.CanSendReply(ev, ctx.Config, out _);
+        string startEmoji = (ctx.Config.LinkStartEmoji ?? "").Trim();
+        string doneEmoji = (ctx.Config.LinkDoneEmoji ?? "").Trim();
+        string failEmoji = (ctx.Config.LinkFailEmoji ?? "").Trim();
+        bool postedStartEmoji = false;
+
+        if (canSendGroup && !string.IsNullOrEmpty(startEmoji))
+        {
+            postedStartEmoji = await ctx.Sender.SetMsgEmojiLikeAsync(ev.MessageId, startEmoji, set: true, ct);
+        }
+
+        bool anyReplied = false;
+        bool anyFailed = false;
+
+        try
+        {
         foreach (string url in ev.Urls.Take(3))
         {
             var parsed = await _reader.ParseAsync(url, ct);
@@ -50,6 +66,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
             if (!parsed.Ok)
             {
                 decision = $"parse_failed:{parsed.Error}";
+                anyFailed = true;
             }
             else if (!ctx.Guard.CanSendReply(ev, ctx.Config, out string denyReason))
             {
@@ -117,6 +134,9 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     decision = replied ? (originalImages.Count > 0 ? "replied_card_with_images" : "replied") : "send_failed";
                 }
 
+                if (replied) anyReplied = true;
+                else anyFailed = true;
+
                 // QQ cannot inline video with images in the same message; send video separately with pacing delay.
                 if (replied && ctx.Config.LinkSendVideo && parsed.VideoUrls.Count > 0)
                 {
@@ -140,6 +160,25 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 ReplyDecision = decision,
                 RecordedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             });
+        }
+        }
+        finally
+        {
+            if (canSendGroup)
+            {
+                if (postedStartEmoji)
+                {
+                    await ctx.Sender.SetMsgEmojiLikeAsync(ev.MessageId, startEmoji, set: false, ct);
+                }
+                if (anyReplied && !string.IsNullOrEmpty(doneEmoji))
+                {
+                    await ctx.Sender.SetMsgEmojiLikeAsync(ev.MessageId, doneEmoji, set: true, ct);
+                }
+                else if (anyFailed && !anyReplied && !string.IsNullOrEmpty(failEmoji))
+                {
+                    await ctx.Sender.SetMsgEmojiLikeAsync(ev.MessageId, failEmoji, set: true, ct);
+                }
+            }
         }
     }
 

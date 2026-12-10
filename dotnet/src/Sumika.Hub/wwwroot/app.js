@@ -1323,6 +1323,10 @@ function renderQqCsTab() {
   });
   perGroupFwdInput.value = perGroupFwdText;
 
+  const startEmojiInput = h("input", { type: "text", value: cfg.linkStartEmoji ?? "289", placeholder: "默认 289（留空关闭）" });
+  const doneEmojiInput = h("input", { type: "text", value: cfg.linkDoneEmoji ?? "124", placeholder: "默认 124（留空关闭）" });
+  const failEmojiInput = h("input", { type: "text", value: cfg.linkFailEmoji ?? "9", placeholder: "默认 9（留空关闭）" });
+
   let engineVal = cfg.linkTranslationEngine || "google";
   let transModeVal = cfg.linkTranslationDisplayMode || "original_first";
 
@@ -1414,6 +1418,9 @@ function renderQqCsTab() {
             linkXBrandStyle: brandVal,
             linkForwardThreshold: Math.max(0, Number.parseInt(fwdThresholdInput.value, 10) || 0),
             linkForwardThresholdByGroup: byGroup,
+            linkStartEmoji: startEmojiInput.value.trim(),
+            linkDoneEmoji: doneEmojiInput.value.trim(),
+            linkFailEmoji: failEmojiInput.value.trim(),
             linkTranslateEnabled: transEnabledCb.checked,
             linkTranslationEngine: engineVal,
             linkTranslationDisplayMode: transModeVal,
@@ -1442,6 +1449,13 @@ function renderQqCsTab() {
       h("div", { class: "hub-field" }, el("label", "", "全局合并转发图数门槛（含卡片）"), fwdThresholdInput)
     ),
     h("div", { class: "hub-field" }, el("label", "", "按群覆盖合并图数（群号=张数）"), perGroupFwdInput),
+    h(
+      "div",
+      { class: "hub-field-row" },
+      h("div", { class: "hub-field" }, el("label", "", "收到解析表情 ID"), startEmojiInput),
+      h("div", { class: "hub-field" }, el("label", "", "完成表情 ID"), doneEmojiInput),
+      h("div", { class: "hub-field" }, el("label", "", "失败表情 ID"), failEmojiInput)
+    ),
     h(
       "div",
       { class: "hub-field-row" },

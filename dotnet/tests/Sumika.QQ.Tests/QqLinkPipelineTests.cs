@@ -367,9 +367,16 @@ public sealed class QqLinkPipelineTests
             Assert.Equal("send_disabled", store.GetRecentLinks(10)[0].ReplyDecision);
             Assert.Empty(outboundFrames);
 
-            // Case 2: Enable SendEnabled=true -> whitelisted group receives send_group_msg WITH base64 card image segment.
+            // Case 2: Enable SendEnabled=true -> whitelisted group receives start emoji reaction then send_group_msg WITH base64 card image segment.
             store.SaveConfig(store.GetConfig() with { SendEnabled = true });
             await PushGroupMessageAsync(serverSocket!, selfId: 90001, userId: 30003, groupId: 20002, msgId: 602, "look https://example.org/b");
+            Assert.True(await frameSignal.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(outboundFrames.TryDequeue(out string? reactFrame));
+            using (var reactDoc = JsonDocument.Parse(reactFrame!))
+            {
+                Assert.Equal("set_msg_emoji_like", reactDoc.RootElement.GetProperty("action").GetString());
+                Assert.Equal("289", reactDoc.RootElement.GetProperty("params").GetProperty("emoji_id").GetString());
+            }
             Assert.True(await frameSignal.WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.True(outboundFrames.TryDequeue(out string? sentFrame));
             using (var doc = JsonDocument.Parse(sentFrame!))
@@ -946,6 +953,7 @@ public sealed class QqLinkPipelineTests
             Assert.Single(sender.RichMessages);
             Assert.Equal(3, sender.RichMessages[0].ImageCount);
             Assert.Empty(sender.ForwardAlbums);
+            Assert.Equal([(1L, "289", true), (1L, "289", false), (1L, "124", true)], sender.EmojiLikes);
 
             // Case 2: Group 20002, 3 photos + 1 card = 4 >= 4 -> 2 separate messages (card+link, forward album of 3 photos).
             await plugin.OnMessageAsync(new OneBotMessageEvent
@@ -1139,6 +1147,7 @@ public sealed class QqLinkPipelineTests
         public List<(string Text, int ImageCount)> RichMessages { get; } = [];
         public List<(string Title, int ImageCount)> ForwardAlbums { get; } = [];
         public int VideoCount { get; private set; }
+        public List<(long MessageId, string EmojiId, bool Set)> EmojiLikes { get; } = [];
 
         public Task<bool> SendGroupTextAsync(long groupId, long? replyMessageId, string text, CancellationToken ct)
         {
@@ -1162,6 +1171,12 @@ public sealed class QqLinkPipelineTests
         public Task<bool> SendGroupVideoAsync(long groupId, byte[] videoBytes, CancellationToken ct)
         {
             VideoCount++;
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> SetMsgEmojiLikeAsync(long messageId, string emojiId, bool set = true, CancellationToken ct = default)
+        {
+            EmojiLikes.Add((messageId, emojiId, set));
             return Task.FromResult(true);
         }
     }

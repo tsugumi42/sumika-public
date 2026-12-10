@@ -156,6 +156,28 @@ public sealed class OneBotWsClient : BackgroundService, IOneBotSender
         return await SendRawAsync(ws, payload, ct);
     }
 
+    public async Task<bool> SetMsgEmojiLikeAsync(long messageId, string emojiId, bool set = true, CancellationToken ct = default)
+    {
+        var ws = _ws;
+        if (ws is null || ws.State != WebSocketState.Open || string.IsNullOrWhiteSpace(emojiId))
+        {
+            return false;
+        }
+
+        object parameters = set
+            ? new { message_id = messageId, emoji_id = emojiId.Trim() }
+            : new { message_id = messageId, emoji_id = emojiId.Trim(), set = false };
+
+        var payload = new
+        {
+            action = "set_msg_emoji_like",
+            @params = parameters,
+            echo = $"sumika-react-{Guid.NewGuid():N}",
+        };
+
+        return await SendRawAsync(ws, payload, ct);
+    }
+
     public async Task<JsonElement?> CallActionAsync(string action, object parameters, CancellationToken ct, int timeoutMs = 10000)
     {
         var ws = _ws;

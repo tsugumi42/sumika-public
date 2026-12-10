@@ -26,6 +26,10 @@ public sealed record QqHostConfig
     public string LinkTranslationGoogleHtmlKey { get; init; } = "";
     public bool LinkAttachOriginalImages { get; init; } = true;
     public bool LinkSendVideo { get; init; } = true;
+    /// <summary>Group message emoji reactions for link parsing lifecycle (empty string disables that stage).</summary>
+    public string LinkStartEmoji { get; init; } = "289";
+    public string LinkDoneEmoji { get; init; } = "124";
+    public string LinkFailEmoji { get; init; } = "9";
     /// <summary>Total image count (including the card image itself) at or above which original images split into a forward message. Default 4; &lt;= 0 disables forward splitting.</summary>
     public int LinkForwardThreshold { get; init; } = 4;
     /// <summary>Per-group override for LinkForwardThreshold (higher priority than global LinkForwardThreshold).</summary>
