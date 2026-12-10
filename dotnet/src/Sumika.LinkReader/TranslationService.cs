@@ -103,8 +103,8 @@ public sealed partial class LinkTranslationService : IDisposable
         string engineKey = (config.Engine ?? "google").Trim().ToLowerInvariant();
 
         // For AI models when both main and quote need translation, translate them in a single
-        // context-aware structured XML call (KISS Translator / Read Frog pattern) for consistent
-        // terminology, pronoun resolution, and half the latency/cost.
+        // context-aware structured JSON call for consistent terminology, pronoun resolution,
+        // and half the latency/cost.
         if (engineKey == "ai" && needMain && needQuote && result.QuotedPost is not null)
         {
             var paired = await TranslatePairedViaAiAsync(result.Summary, result.QuotedPost.Text, config, ct);
@@ -117,6 +117,9 @@ public sealed partial class LinkTranslationService : IDisposable
                     {
                         TranslatedSummary = paired.Value.Main,
                         TranslationEngine = paired.Value.EngineLabel,
+                        SourceLanguage = string.IsNullOrWhiteSpace(updatedPaired.SourceLanguage) && !string.IsNullOrWhiteSpace(paired.Value.SourceLang)
+                            ? paired.Value.SourceLang
+                            : updatedPaired.SourceLanguage,
                     };
                 }
                 if (!string.IsNullOrWhiteSpace(paired.Value.Quote) && updatedPaired.QuotedPost is not null)
@@ -410,47 +413,78 @@ public sealed partial class LinkTranslationService : IDisposable
     private async Task<TranslationOutput?> TranslateViaAiAsync(string text, TranslationConfig config, CancellationToken ct)
     {
         string systemPrompt = BuildAiSystemPrompt(config, paired: false);
-        string? rawOut = await CallOpenAiCompatibleAsync(systemPrompt, text, config, ct);
+        string userPrompt = JsonSerializer.Serialize(new { text });
+        string? rawOut = await CallOpenAiCompatibleAsync(systemPrompt, userPrompt, config, preferJsonObject: true, ct);
         if (string.IsNullOrWhiteSpace(rawOut)) return null;
 
         string cleaned = CleanAiTranslationOutput(rawOut);
+        if (TryExtractJsonObject(cleaned, out var root))
+        {
+            string? trans = GetJsonString(root, "translation") ?? GetJsonString(root, "main") ?? GetJsonString(root, "text");
+            if (!string.IsNullOrWhiteSpace(trans))
+            {
+                return new TranslationOutput(trans.Trim(), FormatAiModelLabel(config.AiModel));
+            }
+        }
+
+        // Graceful fallback if a model ignored JSON formatting and returned plain text.
         if (string.IsNullOrWhiteSpace(cleaned)) return null;
         return new TranslationOutput(cleaned, FormatAiModelLabel(config.AiModel));
     }
 
-    private async Task<(string Main, string Quote, string EngineLabel)?> TranslatePairedViaAiAsync(
+    private async Task<(string Main, string Quote, string EngineLabel, string SourceLang)?> TranslatePairedViaAiAsync(
         string mainText,
         string quoteText,
         TranslationConfig config,
         CancellationToken ct)
     {
-        string cacheKey = $"ai-pair|{config.AiModel}|{config.TargetLanguage}|{config.AiSystemPrompt}|{mainText}\n---\n{quoteText}";
+        string cacheKey = $"ai-pair-json|{config.AiModel}|{config.TargetLanguage}|{config.AiSystemPrompt}|{mainText}\n---\n{quoteText}";
         if (_cache.TryGetValue(cacheKey, out var hit) && hit.ExpiresAt > DateTimeOffset.UtcNow)
         {
-            var split = hit.Output.TranslatedText.Split("\u001E", 2);
-            if (split.Length == 2) return (split[0], split[1], hit.Output.EngineLabel);
+            var split = hit.Output.TranslatedText.Split("\u001E", 3);
+            if (split.Length >= 2)
+            {
+                return (split[0], split[1], hit.Output.EngineLabel, split.Length > 2 ? split[2] : "");
+            }
         }
 
         string systemPrompt = BuildAiSystemPrompt(config, paired: true);
-        string userPrompt = $"<main>\n{mainText.Trim()}\n</main>\n<quote>\n{quoteText.Trim()}\n</quote>";
-        string? rawOut = await CallOpenAiCompatibleAsync(systemPrompt, userPrompt, config, ct);
+        string userPrompt = JsonSerializer.Serialize(new { main = mainText.Trim(), quote = quoteText.Trim() });
+        string? rawOut = await CallOpenAiCompatibleAsync(systemPrompt, userPrompt, config, preferJsonObject: true, ct);
         if (string.IsNullOrWhiteSpace(rawOut)) return null;
 
         string cleaned = CleanAiTranslationOutput(rawOut);
-        var mainMatch = XmlMainRegex().Match(cleaned);
-        var quoteMatch = XmlQuoteRegex().Match(cleaned);
-        if (!mainMatch.Success && !quoteMatch.Success) return null;
+        string mainTrans = "";
+        string quoteTrans = "";
+        string sourceLang = "";
 
-        string mainTrans = mainMatch.Success ? mainMatch.Groups[1].Value.Trim() : "";
-        string quoteTrans = quoteMatch.Success ? quoteMatch.Groups[1].Value.Trim() : "";
+        if (TryExtractJsonObject(cleaned, out var root))
+        {
+            mainTrans = (GetJsonString(root, "main") ?? GetJsonString(root, "translation") ?? "").Trim();
+            quoteTrans = (GetJsonString(root, "quote") ?? "").Trim();
+            sourceLang = (GetJsonString(root, "source_lang") ?? GetJsonString(root, "sourceLanguage") ?? "").Trim();
+        }
+        else
+        {
+            var mainMatch = XmlMainRegex().Match(cleaned);
+            var quoteMatch = XmlQuoteRegex().Match(cleaned);
+            if (mainMatch.Success) mainTrans = mainMatch.Groups[1].Value.Trim();
+            if (quoteMatch.Success) quoteTrans = quoteMatch.Groups[1].Value.Trim();
+        }
+
         if (string.IsNullOrWhiteSpace(mainTrans) && string.IsNullOrWhiteSpace(quoteTrans)) return null;
 
         string label = FormatAiModelLabel(config.AiModel);
-        _cache[cacheKey] = (new TranslationOutput($"{mainTrans}\u001E{quoteTrans}", label), DateTimeOffset.UtcNow.AddMinutes(30));
-        return (mainTrans, quoteTrans, label);
+        _cache[cacheKey] = (new TranslationOutput($"{mainTrans}\u001E{quoteTrans}\u001E{sourceLang}", label), DateTimeOffset.UtcNow.AddMinutes(30));
+        return (mainTrans, quoteTrans, label, sourceLang);
     }
 
-    private async Task<string?> CallOpenAiCompatibleAsync(string systemPrompt, string userPrompt, TranslationConfig config, CancellationToken ct)
+    private async Task<string?> CallOpenAiCompatibleAsync(
+        string systemPrompt,
+        string userPrompt,
+        TranslationConfig config,
+        bool preferJsonObject,
+        CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(config.AiBaseUrl) || string.IsNullOrWhiteSpace(config.AiApiKey))
         {
@@ -465,39 +499,62 @@ public sealed partial class LinkTranslationService : IDisposable
             }
 
             string model = string.IsNullOrWhiteSpace(config.AiModel) ? "gpt-4o-mini" : config.AiModel.Trim();
-            var body = new
-            {
-                model,
-                temperature = 0.2,
-                messages = new object[]
-                {
-                    new { role = "system", content = systemPrompt },
-                    new { role = "user", content = userPrompt },
-                },
-            };
+            var (statusCode, content) = await SendChatCompletionAsync(endpoint, config.AiApiKey.Trim(), model, systemPrompt, userPrompt, useJsonMode: preferJsonObject, ct);
 
-            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.AiApiKey.Trim());
-            req.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
-            using var resp = await _http.SendAsync(req, ct);
-            if (!resp.IsSuccessStatusCode) return null;
-
-            string raw = await resp.Content.ReadAsStringAsync(ct);
-            using var doc = JsonDocument.Parse(raw);
-            if (doc.RootElement.TryGetProperty("choices", out var choices)
-                && choices.ValueKind == JsonValueKind.Array
-                && choices.GetArrayLength() > 0
-                && choices[0].TryGetProperty("message", out var msg)
-                && msg.TryGetProperty("content", out var content))
+            // Auto-fallback without response_format if the provider/model rejects json_object mode (HTTP 400/422).
+            if (preferJsonObject && content is null && statusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
             {
-                return content.GetString();
+                (_, content) = await SendChatCompletionAsync(endpoint, config.AiApiKey.Trim(), model, systemPrompt, userPrompt, useJsonMode: false, ct);
             }
-            return null;
+            return content;
         }
         catch
         {
             return null;
         }
+    }
+
+    private async Task<(HttpStatusCode StatusCode, string? Content)> SendChatCompletionAsync(
+        string endpoint,
+        string apiKey,
+        string model,
+        string systemPrompt,
+        string userPrompt,
+        bool useJsonMode,
+        CancellationToken ct)
+    {
+        var payload = new Dictionary<string, object>
+        {
+            ["model"] = model,
+            ["temperature"] = 0.2,
+            ["messages"] = new object[]
+            {
+                new { role = "system", content = systemPrompt },
+                new { role = "user", content = userPrompt },
+            },
+        };
+        if (useJsonMode)
+        {
+            payload["response_format"] = new { type = "json_object" };
+        }
+
+        using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        using var resp = await _http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode) return (resp.StatusCode, null);
+
+        string raw = await resp.Content.ReadAsStringAsync(ct);
+        using var doc = JsonDocument.Parse(raw);
+        if (doc.RootElement.TryGetProperty("choices", out var choices)
+            && choices.ValueKind == JsonValueKind.Array
+            && choices.GetArrayLength() > 0
+            && choices[0].TryGetProperty("message", out var msg)
+            && msg.TryGetProperty("content", out var content))
+        {
+            return (resp.StatusCode, content.GetString());
+        }
+        return (resp.StatusCode, null);
     }
 
     public static string BuildAiSystemPrompt(TranslationConfig config, bool paired)
@@ -514,17 +571,48 @@ public sealed partial class LinkTranslationService : IDisposable
             ? config.AiSystemPrompt.Trim()
             : $"""
                You are an expert bilingual translator specializing in social media posts (X/Twitter, Pixiv, tech & ACG communities).
-               Translate the user's text faithfully and idiomatically into natural {targetLabel}.
+               Translate the user's JSON payload faithfully and idiomatically into natural {targetLabel}.
                Guidelines:
                1. Match the original tone (casual, humorous, excited, technical, or colloquial) — avoid stiff word-for-word machine translation.
-               2. Keep @mentions, #hashtags, URLs, inline code, product/model/game proper nouns (e.g. Midjourney, Niji 7, WebGPU), and original line breaks intact.
+               2. Keep @mentions, #hashtags, URLs, inline code, product/model/game proper nouns (e.g. Midjourney, Niji 7, WebGPU), and original line breaks (\n) intact.
                3. Use natural spacing between Chinese and Latin/numeric terms.
-               4. Output ONLY the translation without explanations, notes, or surrounding quotes.
+               4. Never add explanations, commentary, or extra keys outside the JSON object.
                """;
 
-        if (!paired) return basePrompt;
+        string schema = paired
+            ? """Return strictly a valid JSON object matching this exact schema (use both "main" and "quote" as shared context for consistent terminology and pronouns): {"main": "<translated main post>", "quote": "<translated quoted post>", "source_lang": "<source language name in Chinese, e.g. 英语/日语/韩语>"}"""
+            : """Return strictly a valid JSON object matching this exact schema: {"translation": "<translated text>", "source_lang": "<source language name in Chinese, e.g. 英语/日语/韩语>"}""";
 
-        return basePrompt + "\n\nThe input contains a main post in <main>...</main> and a quoted post in <quote>...</quote>. Use both as shared context for consistent terminology and pronouns, and return ONLY:\n<main>translated main post</main>\n<quote>translated quoted post</quote>";
+        return $"{basePrompt}\n\nOutput contract:\n{schema}";
+    }
+
+    private static bool TryExtractJsonObject(string text, out JsonElement root)
+    {
+        root = default;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        int start = text.IndexOf('{');
+        int end = text.LastIndexOf('}');
+        if (start < 0 || end <= start) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(text[start..(end + 1)]);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+            root = doc.RootElement.Clone();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? GetJsonString(JsonElement obj, string propName)
+    {
+        if (obj.TryGetProperty(propName, out var el) && el.ValueKind == JsonValueKind.String)
+        {
+            return el.GetString();
+        }
+        return null;
     }
 
     internal static string CleanAiTranslationOutput(string raw)

@@ -1114,8 +1114,6 @@ function renderQqCsTab() {
   );
 
   const sendEnabledCb = h("input", { type: "checkbox", checked: Boolean(cfg.sendEnabled) });
-  const linkEnabledCb = h("input", { type: "checkbox", checked: Boolean(cfg.linkParseEnabled) });
-  const cardImgCb = h("input", { type: "checkbox", checked: Boolean(cfg.linkSendCardImage) });
   const backfillCb = h("input", { type: "checkbox", checked: Boolean(cfg.backfillOnConnect) });
   const groupsInput = h("input", {
     type: "text",
@@ -1210,8 +1208,6 @@ function renderQqCsTab() {
   const checkGrid = el("div", "hub-check-grid");
   checkGrid.append(
     mkCheck("允许群外发（总闸）", sendEnabledCb),
-    mkCheck("启用链接解析", linkEnabledCb),
-    mkCheck("附带卡片图", cardImgCb),
     mkCheck("连接自动离线补拉", backfillCb),
     mkCheck("启用关键词回复", kwEnabledCb),
     mkCheck("启用群复读", repEnabledCb)
@@ -1232,8 +1228,6 @@ function renderQqCsTab() {
             ...cfg,
             sendEnabled: sendEnabledCb.checked,
             allowedGroups: parseGroupIdList(groupsInput.value),
-            linkParseEnabled: linkEnabledCb.checked,
-            linkSendCardImage: cardImgCb.checked,
             backfillOnConnect: backfillCb.checked,
             keywordReply: {
               ...kwCfg,
@@ -1249,7 +1243,7 @@ function renderQqCsTab() {
             },
           };
           await api.post("/n/sumika-qq-cs/api/config", nextCfg);
-          showToast("Sumika.QQ 配置已保存并立即生效", "ok");
+          showToast("Sumika.QQ 插件配置已保存并立即生效", "ok");
           await loadQqCs();
         } catch (err) {
           showToast(`保存失败：${err.message}`, "err");
@@ -1273,15 +1267,212 @@ function renderQqCsTab() {
     h("div", { class: "hub-actions" }, saveCfgBtn)
   );
 
+  // Dedicated Link Reader & Translation configuration card
+  const linkCfgCard = el("div", "hub-card");
+  linkCfgCard.append(
+    h(
+      "div",
+      { class: "hub-card-head" },
+      h("div", {}, el("h3", "", "链接解析与翻译配置"), el("div", "hub-card-id", "卡片风格 · 合并转发门槛 · Google/Edge/AI 结构化翻译")),
+      cfg.linkParseEnabled
+        ? el("span", "hud-badge sm tone-ok", "已启用")
+        : el("span", "hud-badge sm", "已关闭")
+    )
+  );
+
+  const linkEnabledCb = h("input", { type: "checkbox", checked: Boolean(cfg.linkParseEnabled) });
+  const cardImgCb = h("input", { type: "checkbox", checked: Boolean(cfg.linkSendCardImage) });
+  const attachOrigCb = h("input", { type: "checkbox", checked: cfg.linkAttachOriginalImages !== false });
+  const sendVideoCb = h("input", { type: "checkbox", checked: cfg.linkSendVideo !== false });
+  const transEnabledCb = h("input", { type: "checkbox", checked: Boolean(cfg.linkTranslateEnabled) });
+
+  const linkCheckGrid = el("div", "hub-check-grid");
+  linkCheckGrid.append(
+    mkCheck("启用链接解析", linkEnabledCb),
+    mkCheck("发送卡片图", cardImgCb),
+    mkCheck("附带原图", attachOrigCb),
+    mkCheck("单独发送视频", sendVideoCb),
+    mkCheck("自动翻译外语", transEnabledCb)
+  );
+
+  let brandVal = cfg.linkXBrandStyle || "twitter";
+  const brandSelect = createSelect({
+    value: brandVal,
+    options: [
+      { value: "twitter", label: "经典 Twitter 蓝鸟 (Dim 深蓝)" },
+      { value: "x", label: "新版 X (纯黑)" },
+    ],
+    ariaLabel: "Twitter/X 卡片风格",
+    onChange: (v) => { brandVal = v; },
+  });
+
+  const fwdThresholdInput = h("input", {
+    type: "number",
+    min: "0",
+    max: "50",
+    value: String(cfg.linkForwardThreshold ?? 4),
+    placeholder: "默认 4（0 表示不合并）",
+  });
+
+  const perGroupFwdText = Object.entries(cfg.linkForwardThresholdByGroup || {})
+    .map(([g, n]) => `${g}=${n}`)
+    .join("\n");
+  const perGroupFwdInput = h("textarea", {
+    rows: "2",
+    placeholder: "按群单独覆盖，每行一条：群号=张数（含卡片图本身，优先于全局默认值）",
+  });
+  perGroupFwdInput.value = perGroupFwdText;
+
+  let engineVal = cfg.linkTranslationEngine || "google";
+  let transModeVal = cfg.linkTranslationDisplayMode || "original_first";
+
+  const aiBaseUrlInput = h("input", {
+    type: "text",
+    value: cfg.linkTranslationAiBaseUrl || "",
+    placeholder: "例如 https://api.deepseek.com/v1 或 https://generativelanguage.googleapis.com/v1beta/openai",
+  });
+  const aiModelInput = h("input", {
+    type: "text",
+    value: cfg.linkTranslationAiModel || "",
+    placeholder: "例如 deepseek-chat / gemini-2.5-flash / gpt-4o-mini",
+  });
+  const aiApiKeyInput = h("input", {
+    type: "password",
+    value: cfg.linkTranslationAiApiKey || "",
+    placeholder: cfg.linkTranslationAiApiKey === "***" ? "已保存密钥（留 *** 保持不变）" : "输入 API Key",
+  });
+  const aiPromptInput = h("textarea", {
+    rows: "3",
+    placeholder: "留空使用内置社媒高质量 JSON 翻译规范（自动对齐主推与引用推文上下文）",
+  });
+  aiPromptInput.value = cfg.linkTranslationAiPrompt || "";
+
+  const aiConfigBox = el("div", "hub-col-stack");
+  aiConfigBox.style.display = engineVal === "ai" ? "" : "none";
+  aiConfigBox.append(
+    h(
+      "div",
+      { class: "hub-field-row" },
+      h("div", { class: "hub-field" }, el("label", "", "AI Base URL (OpenAI 兼容)"), aiBaseUrlInput),
+      h("div", { class: "hub-field" }, el("label", "", "AI 模型名称"), aiModelInput)
+    ),
+    h("div", { class: "hub-field" }, el("label", "", "AI API Key"), aiApiKeyInput),
+    h("div", { class: "hub-field" }, el("label", "", "自定义系统提示词（可选）"), aiPromptInput)
+  );
+
+  const engineSelect = createSelect({
+    value: engineVal,
+    options: [
+      { value: "google", label: "Google（Chrome 扩展渠道 + Edge 兜底）" },
+      { value: "edge", label: "Microsoft Edge 免费翻译" },
+      { value: "ai", label: "AI 模型（JSON 结构化输出）" },
+    ],
+    ariaLabel: "翻译引擎",
+    onChange: (v) => {
+      engineVal = v;
+      aiConfigBox.style.display = v === "ai" ? "" : "none";
+    },
+  });
+
+  const transModeSelect = createSelect({
+    value: transModeVal,
+    options: [
+      { value: "original_first", label: "双语：原文在前 / 译文在后" },
+      { value: "translated_first", label: "双语：译文在前 / 原文在后" },
+      { value: "translated_only", label: "仅显示译文" },
+    ],
+    ariaLabel: "译文排版顺序",
+    onChange: (v) => { transModeVal = v; },
+  });
+
+  const saveLinkCfgBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "hud-btn sm accent",
+      onClick: async () => {
+        try {
+          const byGroup = {};
+          for (const rawLine of perGroupFwdInput.value.split(/\r?\n/)) {
+            const line = rawLine.trim();
+            if (!line) continue;
+            const parts = line.split(/[=:：,\s]+/).filter(Boolean);
+            if (parts.length >= 2) {
+              const gId = Number(parts[0]);
+              const th = Number(parts[1]);
+              if (Number.isInteger(gId) && gId > 0 && Number.isInteger(th) && th >= 0) {
+                byGroup[String(gId)] = th;
+              }
+            }
+          }
+          const nextCfg = {
+            ...cfg,
+            linkParseEnabled: linkEnabledCb.checked,
+            linkSendCardImage: cardImgCb.checked,
+            linkAttachOriginalImages: attachOrigCb.checked,
+            linkSendVideo: sendVideoCb.checked,
+            linkXBrandStyle: brandVal,
+            linkForwardThreshold: Math.max(0, Number.parseInt(fwdThresholdInput.value, 10) || 0),
+            linkForwardThresholdByGroup: byGroup,
+            linkTranslateEnabled: transEnabledCb.checked,
+            linkTranslationEngine: engineVal,
+            linkTranslationDisplayMode: transModeVal,
+            linkTranslationAiBaseUrl: aiBaseUrlInput.value.trim(),
+            linkTranslationAiModel: aiModelInput.value.trim(),
+            linkTranslationAiApiKey: aiApiKeyInput.value.trim(),
+            linkTranslationAiPrompt: aiPromptInput.value.trim(),
+          };
+          await api.post("/n/sumika-qq-cs/api/config", nextCfg);
+          showToast("链接解析与翻译配置已保存并立即生效", "ok");
+          await loadQqCs();
+        } catch (err) {
+          showToast(`保存失败：${err.message}`, "err");
+        }
+      },
+    },
+    "保存链接解析配置"
+  );
+
+  linkCfgCard.append(
+    linkCheckGrid,
+    h(
+      "div",
+      { class: "hub-field-row" },
+      h("div", { class: "hub-field" }, el("label", "", "Twitter / X 卡片主题"), brandSelect.el),
+      h("div", { class: "hub-field" }, el("label", "", "全局合并转发图数门槛（含卡片）"), fwdThresholdInput)
+    ),
+    h("div", { class: "hub-field" }, el("label", "", "按群覆盖合并图数（群号=张数）"), perGroupFwdInput),
+    h(
+      "div",
+      { class: "hub-field-row" },
+      h("div", { class: "hub-field" }, el("label", "", "翻译引擎"), engineSelect.el),
+      h("div", { class: "hub-field" }, el("label", "", "译文排版模式"), transModeSelect.el)
+    ),
+    aiConfigBox,
+    h("div", { class: "hub-actions" }, saveLinkCfgBtn)
+  );
+
   const previewCard = el("div", "hub-card");
   previewCard.append(
-    h("div", { class: "hub-card-head" }, h("div", {}, el("h3", "", "链接解析与卡片预览"), el("div", "hub-card-id", "走 SkiaSharp + 媒体时限缓存")))
+    h("div", { class: "hub-card-head" }, h("div", {}, el("h3", "", "链接解析与卡片预览"), el("div", "hub-card-id", "走 SkiaSharp + 当前翻译与主题配置")))
   );
   const urlInput = h("input", {
     type: "text",
     value: state.qqCsCardPreviewUrl,
     placeholder: "输入 B站 / Pixiv / X / BOOTH / 网页链接...",
   });
+  let previewThemeVal = "auto";
+  const previewThemeSelect = createSelect({
+    value: previewThemeVal,
+    options: [
+      { value: "auto", label: "主题：自动昼夜" },
+      { value: "light", label: "主题：浅色" },
+      { value: "dark", label: "主题：深色" },
+    ],
+    ariaLabel: "预览主题",
+    onChange: (v) => { previewThemeVal = v; },
+  });
+  const previewTransCb = h("input", { type: "checkbox", checked: Boolean(cfg.linkTranslateEnabled) });
   const previewBox = el("div", "hub-card-preview");
   if (state.qqCsCardBlobUrl) {
     previewBox.append(h("img", { src: state.qqCsCardBlobUrl, alt: "链接卡片预览" }));
@@ -1302,7 +1493,14 @@ function renderQqCsTab() {
           const resp = await fetch("/n/sumika-qq-cs/api/links/card", {
             method: "POST",
             headers: { "Content-Type": "application/json", "X-Sumika-Client": "hub" },
-            body: JSON.stringify({ url: target }),
+            body: JSON.stringify({
+              url: target,
+              theme: previewThemeVal,
+              brand: brandVal,
+              autoTranslate: previewTransCb.checked,
+              translationEngine: engineVal,
+              translationMode: transModeVal,
+            }),
           });
           if (!resp.ok) {
             const errJson = await resp.json().catch(() => ({}));
@@ -1322,9 +1520,13 @@ function renderQqCsTab() {
     },
     "生成卡片"
   );
-  previewCard.append(h("div", { class: "hub-field-row" }, urlInput, previewBtn), previewBox);
+  previewCard.append(
+    h("div", { class: "hub-field-row" }, urlInput, previewBtn),
+    h("div", { class: "hub-field-row" }, previewThemeSelect.el, mkCheck("预览时实时翻译", previewTransCb)),
+    previewBox
+  );
 
-  rightCol.append(cfgCard, previewCard);
+  rightCol.append(linkCfgCard, previewCard, cfgCard);
   twoCol.append(histCard, rightCol);
   stageEl.append(twoCol);
 }

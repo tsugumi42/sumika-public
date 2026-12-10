@@ -827,7 +827,9 @@ public sealed class QqLinkPipelineTests
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(edgeResp, Encoding.UTF8, "application/json"), RequestMessage = req };
             }
             aiCallCount++;
-            string aiResp = """{"choices":[{"message":{"content":"<think>thinking...</think><main>高质量AI主推译文 @midjourney #V8</main>\n<quote>高质量AI引用译文</quote>"}}]}""";
+            string reqBody = req.Content?.ReadAsStringAsync().GetAwaiter().GetResult() ?? "";
+            Assert.Contains("json_object", reqBody, StringComparison.Ordinal);
+            string aiResp = """{"choices":[{"message":{"content":"<think>thinking...</think>```json\n{\"main\":\"高质量AI主推译文 @midjourney #V8\",\"quote\":\"高质量AI引用译文\",\"source_lang\":\"英语\"}\n```"}}]}""";
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(aiResp, Encoding.UTF8, "application/json"), RequestMessage = req };
         });
 
