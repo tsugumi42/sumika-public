@@ -586,6 +586,11 @@ func VerifyMygo(root string, files []string, env []string, opt MygoOptions, stdo
 	if !NeedsMygoVet(files) {
 		return nil
 	}
+	if opt.Run == nil {
+		if modBytes, err := os.ReadFile(filepath.Join(root, "native", "go.mod")); err == nil && !bytes.Contains(modBytes, []byte("github.com/egoist/mygo")) {
+			return nil
+		}
+	}
 	if stdout == nil {
 		stdout = io.Discard
 	}
