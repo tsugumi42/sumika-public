@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 
 namespace Sumika.LinkReader;
@@ -9,6 +10,7 @@ public sealed class LinkReaderService : IDisposable
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
     private readonly IReadOnlyList<ILinkSiteParser> _parsers;
+    private readonly ConcurrentDictionary<string, Lazy<Task<LinkParseResult>>> _inFlight = new(StringComparer.OrdinalIgnoreCase);
 
     public LinkReaderService(
         LinkReaderOptions? options = null,
@@ -40,7 +42,7 @@ public sealed class LinkReaderService : IDisposable
             _ownsHttp = true;
         }
 
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("SumikaLinkReader/1.0");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
         _parsers = customParsers?.ToList() ??
         [
             new XTwitterSiteParser(),
@@ -84,6 +86,23 @@ public sealed class LinkReaderService : IDisposable
             return cached with { InputUrl = rawUrl };
         }
 
+        // Singleflight: coalesce concurrent parses of the same canonical URL into a single upstream fetch.
+        var lazy = _inFlight.GetOrAdd(canonical, _ => new Lazy<Task<LinkParseResult>>(
+            () => ParseCoreAsync(uri, canonical, ct),
+            LazyThreadSafetyMode.ExecutionAndPublication));
+        try
+        {
+            var result = await lazy.Value;
+            return result with { InputUrl = rawUrl };
+        }
+        finally
+        {
+            _inFlight.TryRemove(new KeyValuePair<string, Lazy<Task<LinkParseResult>>>(canonical, lazy));
+        }
+    }
+
+    private async Task<LinkParseResult> ParseCoreAsync(Uri uri, string canonical, CancellationToken ct)
+    {
         foreach (var parser in _parsers)
         {
             if (!parser.CanHandle(uri))
@@ -100,7 +119,7 @@ public sealed class LinkReaderService : IDisposable
                     {
                         _cache.Set(canonical, parsed);
                     }
-                    return parsed with { InputUrl = rawUrl };
+                    return parsed;
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -111,7 +130,7 @@ public sealed class LinkReaderService : IDisposable
                     return new LinkParseResult
                     {
                         Ok = false,
-                        InputUrl = rawUrl,
+                        InputUrl = canonical,
                         CanonicalUrl = canonical,
                         Site = uri.Host,
                         Error = ex.Message,
@@ -124,7 +143,7 @@ public sealed class LinkReaderService : IDisposable
         return new LinkParseResult
         {
             Ok = false,
-            InputUrl = rawUrl,
+            InputUrl = canonical,
             CanonicalUrl = canonical,
             Site = uri.Host,
             Error = "no parser matched",

@@ -61,23 +61,19 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 byte[]? cardPng = null;
                 if (ctx.Config.LinkSendCardImage)
                 {
-                    byte[]? thumb = null;
-                    if (parsed.ImageUrls.Count > 0)
+                    var (avatarBytes, mediaImages) = await FetchCardAssetsAsync(parsed, ct);
+                    cardPng = _cardRenderer.RenderPng(parsed, new CardRenderOptions
                     {
-                        try
-                        {
-                            var cached = await _mediaCache.FetchOrGetAsync(parsed.ImageUrls[0], ct);
-                            thumb = cached.Bytes;
-                        }
-                        catch
-                        {
-                            // Render card without thumbnail on media fetch failure.
-                        }
-                    }
-                    cardPng = _cardRenderer.RenderPng(parsed, thumb);
+                        Theme = "auto",
+                        AvatarBytes = avatarBytes,
+                        MediaImages = mediaImages,
+                    });
                 }
 
-                string replyText = parsed.FormatPlainText();
+                // When card image is rendered, send only a compact canonical URL caption to avoid cluttered text+image walls.
+                string replyText = cardPng is { Length: > 0 }
+                    ? parsed.FormatCompactCaption()
+                    : parsed.FormatPlainText();
                 replied = await ctx.Sender.SendGroupRichAsync(ev.GroupId!.Value, ev.MessageId, replyText, cardPng, ct);
                 decision = replied ? "replied" : "send_failed";
             }
@@ -93,6 +89,35 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 ReplyDecision = decision,
                 RecordedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             });
+        }
+    }
+
+    private async Task<(byte[]? Avatar, List<byte[]> Images)> FetchCardAssetsAsync(LinkParseResult parsed, CancellationToken ct)
+    {
+        Task<byte[]?> avatarTask = TryFetchBytesAsync(parsed.AuthorAvatarUrl, ct);
+        var imageTasks = parsed.ImageUrls.Take(4).Select(u => TryFetchBytesAsync(u, ct)).ToArray();
+
+        await Task.WhenAll(imageTasks.Prepend(avatarTask));
+
+        var images = new List<byte[]>();
+        foreach (var t in imageTasks)
+        {
+            if (t.Result is { Length: > 0 } bytes) images.Add(bytes);
+        }
+        return (avatarTask.Result, images);
+    }
+
+    private async Task<byte[]?> TryFetchBytesAsync(string? url, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        try
+        {
+            var cached = await _mediaCache.FetchOrGetAsync(url, ct);
+            return cached.Bytes;
+        }
+        catch
+        {
+            return null;
         }
     }
 }

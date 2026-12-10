@@ -54,6 +54,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
 
         string authorName = "";
         string screenName = user;
+        string avatarUrl = "";
         if (tweet.TryGetProperty("author", out var author) && author.ValueKind == JsonValueKind.Object)
         {
             if (author.TryGetProperty("name", out var n)) authorName = n.GetString() ?? "";
@@ -61,9 +62,29 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             {
                 screenName = sn.GetString()!;
             }
+            if (author.TryGetProperty("avatar_url", out var av) && !string.IsNullOrWhiteSpace(av.GetString()))
+            {
+                avatarUrl = av.GetString()!;
+            }
         }
 
         string text = tweet.TryGetProperty("text", out var t) ? (t.GetString() ?? "") : "";
+        string publishedAt = "";
+        if (tweet.TryGetProperty("created_timestamp", out var ts) && ts.TryGetInt64(out long unixSec) && unixSec > 0)
+        {
+            publishedAt = DateTimeOffset.FromUnixTimeSeconds(unixSec).ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+        }
+        else if (tweet.TryGetProperty("created_at", out var ca) && DateTimeOffset.TryParse(ca.GetString(), out var dto))
+        {
+            publishedAt = dto.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+        }
+
+        var stats = new Dictionary<string, string>(StringComparer.Ordinal);
+        LinkHttpHelper.AddStatCount(stats, "replies", LinkHttpHelper.ReadLong(tweet, "replies"));
+        LinkHttpHelper.AddStatCount(stats, "retweets", LinkHttpHelper.ReadLong(tweet, "retweets"));
+        LinkHttpHelper.AddStatCount(stats, "likes", LinkHttpHelper.ReadLong(tweet, "likes"));
+        LinkHttpHelper.AddStatCount(stats, "views", LinkHttpHelper.ReadLong(tweet, "views"));
+
         var images = new List<string>();
         var videos = new List<string>();
         if (tweet.TryGetProperty("media", out var media)
@@ -95,7 +116,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             }
         }
 
-        string displayAuthor = string.IsNullOrWhiteSpace(authorName) ? $"@{screenName}" : $"{authorName} (@{screenName})";
+        string displayAuthor = string.IsNullOrWhiteSpace(authorName) ? $"@{screenName}" : authorName.Trim();
         return new LinkParseResult
         {
             Ok = true,
@@ -103,7 +124,13 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             CanonicalUrl = $"https://x.com/{screenName}/status/{id}",
             Site = SiteName,
             Author = displayAuthor,
-            Summary = LinkHttpHelper.Truncate(text, options.MaxSummaryChars),
+            AuthorHandle = $"@{screenName}",
+            AuthorAvatarUrl = avatarUrl,
+            PublishedAt = publishedAt,
+            IsVideo = videos.Count > 0,
+            MediaCount = Math.Max(images.Count, videos.Count),
+            Stats = stats,
+            Summary = LinkHttpHelper.TruncatePreservingNewlines(text, options.MaxSummaryChars),
             ImageUrls = images,
             VideoUrls = videos,
             FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -150,10 +177,25 @@ public sealed partial class BilibiliSiteParser : ILinkSiteParser
         string title = data.TryGetProperty("title", out var t) ? (t.GetString() ?? "") : "";
         string desc = data.TryGetProperty("desc", out var d) ? (d.GetString() ?? "") : "";
         string pic = data.TryGetProperty("pic", out var p) ? (p.GetString() ?? "") : "";
+        string tname = data.TryGetProperty("tname", out var tn) ? (tn.GetString() ?? "") : "";
+        long durationSec = LinkHttpHelper.ReadLong(data, "duration");
+        long pubdate = LinkHttpHelper.ReadLong(data, "pubdate");
         string owner = "";
-        if (data.TryGetProperty("owner", out var o) && o.ValueKind == JsonValueKind.Object && o.TryGetProperty("name", out var n))
+        string ownerFace = "";
+        if (data.TryGetProperty("owner", out var o) && o.ValueKind == JsonValueKind.Object)
         {
-            owner = n.GetString() ?? "";
+            if (o.TryGetProperty("name", out var n)) owner = n.GetString() ?? "";
+            if (o.TryGetProperty("face", out var fc)) ownerFace = fc.GetString() ?? "";
+        }
+
+        var stats = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (data.TryGetProperty("stat", out var st) && st.ValueKind == JsonValueKind.Object)
+        {
+            LinkHttpHelper.AddStatCount(stats, "views", LinkHttpHelper.ReadLong(st, "view"));
+            LinkHttpHelper.AddStatCount(stats, "danmaku", LinkHttpHelper.ReadLong(st, "danmaku"));
+            LinkHttpHelper.AddStatCount(stats, "likes", LinkHttpHelper.ReadLong(st, "like"));
+            LinkHttpHelper.AddStatCount(stats, "coin", LinkHttpHelper.ReadLong(st, "coin"));
+            LinkHttpHelper.AddStatCount(stats, "favorite", LinkHttpHelper.ReadLong(st, "favorite"));
         }
 
         var images = new List<string>();
@@ -161,6 +203,9 @@ public sealed partial class BilibiliSiteParser : ILinkSiteParser
         {
             images.Add(pic.StartsWith("//", StringComparison.Ordinal) ? $"https:{pic}" : pic);
         }
+
+        var tags = new List<string>();
+        if (!string.IsNullOrWhiteSpace(tname)) tags.Add(tname.Trim());
 
         return new LinkParseResult
         {
@@ -170,6 +215,13 @@ public sealed partial class BilibiliSiteParser : ILinkSiteParser
             Site = SiteName,
             Title = title.Trim(),
             Author = owner.Trim(),
+            AuthorAvatarUrl = ownerFace.StartsWith("//", StringComparison.Ordinal) ? $"https:{ownerFace}" : ownerFace,
+            PublishedAt = pubdate > 0 ? DateTimeOffset.FromUnixTimeSeconds(pubdate).ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "",
+            DurationText = LinkHttpHelper.FormatDuration(durationSec),
+            IsVideo = true,
+            MediaCount = images.Count,
+            Stats = stats,
+            Tags = tags,
             Summary = LinkHttpHelper.Truncate(desc, options.MaxSummaryChars),
             ImageUrls = images,
             FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -254,6 +306,19 @@ public sealed partial class PixivSiteParser : ILinkSiteParser
         string author = body.TryGetProperty("userName", out var u) ? (u.GetString() ?? "") : "";
         string desc = body.TryGetProperty("description", out var d) ? (d.GetString() ?? "") : "";
         desc = Regex.Replace(WebUtility.HtmlDecode(desc), @"<[^>]+>", " ").Trim();
+        int pageCount = (int)Math.Max(1, LinkHttpHelper.ReadLong(body, "pageCount"));
+        long xRestrict = LinkHttpHelper.ReadLong(body, "xRestrict");
+        long aiType = LinkHttpHelper.ReadLong(body, "aiType");
+        string publishedAt = "";
+        if (body.TryGetProperty("createDate", out var cd) && DateTimeOffset.TryParse(cd.GetString(), out var cdt))
+        {
+            publishedAt = cdt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+        }
+
+        var stats = new Dictionary<string, string>(StringComparer.Ordinal);
+        LinkHttpHelper.AddStatCount(stats, "bookmarks", LinkHttpHelper.ReadLong(body, "bookmarkCount"));
+        LinkHttpHelper.AddStatCount(stats, "likes", LinkHttpHelper.ReadLong(body, "likeCount"));
+        LinkHttpHelper.AddStatCount(stats, "views", LinkHttpHelper.ReadLong(body, "viewCount"));
 
         var images = new List<string>();
         if (body.TryGetProperty("urls", out var urls) && urls.ValueKind == JsonValueKind.Object)
@@ -269,6 +334,8 @@ public sealed partial class PixivSiteParser : ILinkSiteParser
         }
 
         var tags = new List<string>();
+        if (xRestrict >= 1) tags.Add("R-18");
+        if (aiType == 2) tags.Add("AI生成");
         if (body.TryGetProperty("tags", out var tagsObj)
             && tagsObj.ValueKind == JsonValueKind.Object
             && tagsObj.TryGetProperty("tags", out var tagArr)
@@ -278,7 +345,8 @@ public sealed partial class PixivSiteParser : ILinkSiteParser
             {
                 if (item.TryGetProperty("tag", out var tg) && !string.IsNullOrWhiteSpace(tg.GetString()))
                 {
-                    tags.Add(tg.GetString()!);
+                    string val = tg.GetString()!;
+                    if (!tags.Contains(val, StringComparer.OrdinalIgnoreCase)) tags.Add(val);
                 }
             }
         }
@@ -291,6 +359,9 @@ public sealed partial class PixivSiteParser : ILinkSiteParser
             Site = SiteName,
             Title = title.Trim(),
             Author = author.Trim(),
+            PublishedAt = publishedAt,
+            MediaCount = Math.Max(pageCount, images.Count),
+            Stats = stats,
             Summary = LinkHttpHelper.Truncate(desc, options.MaxSummaryChars),
             ImageUrls = images,
             Tags = tags,
@@ -407,7 +478,7 @@ public sealed partial class GenericHtmlSiteParser : ILinkSiteParser
             };
         }
 
-        string html = await LinkHttpHelper.ReadBoundedStringAsync(resp.Content, options.MaxResponseBytes, ct);
+        string html = await LinkHttpHelper.ReadHeadOrBoundedStringAsync(resp.Content, Math.Min(options.MaxResponseBytes, 256 * 1024), ct);
         var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (Match m in MetaKeyFirstRegex().Matches(html))
@@ -474,6 +545,31 @@ public sealed partial class GenericHtmlSiteParser : ILinkSiteParser
 
 internal static class LinkHttpHelper
 {
+    public static async Task<string> ReadHeadOrBoundedStringAsync(HttpContent content, int maxBytes, CancellationToken ct)
+    {
+        await using var stream = await content.ReadAsStreamAsync(ct);
+        using var ms = new MemoryStream();
+        var buffer = new byte[16 * 1024];
+        int total = 0;
+        while (total < maxBytes)
+        {
+            int toRead = Math.Min(buffer.Length, maxBytes - total);
+            int read = await stream.ReadAsync(buffer.AsMemory(0, toRead), ct);
+            if (read <= 0) break;
+            ms.Write(buffer, 0, read);
+            total += read;
+            if (total >= 1024)
+            {
+                string tail = Encoding.UTF8.GetString(ms.GetBuffer(), Math.Max(0, total - read - 16), Math.Min(total, read + 16));
+                if (tail.Contains("</head>", StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+            }
+        }
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
     public static async Task<string> ReadBoundedStringAsync(HttpContent content, int maxBytes, CancellationToken ct)
     {
         await using var stream = await content.ReadAsStreamAsync(ct);
@@ -492,6 +588,45 @@ internal static class LinkHttpHelper
             total += read;
         }
         return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    public static long ReadLong(JsonElement obj, string prop)
+    {
+        if (!obj.TryGetProperty(prop, out var el)) return 0;
+        if (el.ValueKind == JsonValueKind.Number && el.TryGetInt64(out long v)) return v;
+        if (el.ValueKind == JsonValueKind.String && long.TryParse(el.GetString(), out long s)) return s;
+        return 0;
+    }
+
+    public static void AddStatCount(Dictionary<string, string> stats, string key, long count)
+    {
+        if (count <= 0) return;
+        stats[key] = FormatCompactCount(count);
+    }
+
+    public static string FormatCompactCount(long count)
+    {
+        if (count >= 100_000_000) return $"{count / 100_000_000.0:0.#}亿";
+        if (count >= 10_000) return $"{count / 10_000.0:0.#}万";
+        return count.ToString("N0");
+    }
+
+    public static string FormatDuration(long seconds)
+    {
+        if (seconds <= 0) return "";
+        var ts = TimeSpan.FromSeconds(seconds);
+        return ts.TotalHours >= 1
+            ? $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}"
+            : $"{ts.Minutes:D2}:{ts.Seconds:D2}";
+    }
+
+    public static string TruncatePreservingNewlines(string? raw, int maxChars)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        string normalized = raw.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+        normalized = Regex.Replace(normalized, @"\n{3,}", "\n\n");
+        if (normalized.Length <= maxChars) return normalized;
+        return normalized[..Math.Max(0, maxChars - 1)].TrimEnd() + "…";
     }
 
     public static string Truncate(string? raw, int maxChars)

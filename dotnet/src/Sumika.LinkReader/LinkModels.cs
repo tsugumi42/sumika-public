@@ -5,7 +5,7 @@ public sealed record LinkReaderOptions
     public TimeSpan CacheTtl { get; init; } = TimeSpan.FromSeconds(60);
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(12);
     public int MaxResponseBytes { get; init; } = 2 * 1024 * 1024;
-    public int MaxSummaryChars { get; init; } = 240;
+    public int MaxSummaryChars { get; init; } = 320;
     public string? ProxyUrl { get; init; }
     public bool AllowLoopbackForTesting { get; init; }
 }
@@ -18,13 +18,29 @@ public sealed record LinkParseResult
     public string Site { get; init; } = "web";
     public string Title { get; init; } = "";
     public string Author { get; init; } = "";
+    public string AuthorHandle { get; init; } = "";
+    public string AuthorAvatarUrl { get; init; } = "";
     public string Summary { get; init; } = "";
+    public string PublishedAt { get; init; } = "";
+    public string DurationText { get; init; } = "";
+    public bool IsVideo { get; init; }
+    public int MediaCount { get; init; }
+    public Dictionary<string, string> Stats { get; init; } = [];
     public List<string> ImageUrls { get; init; } = [];
     public List<string> VideoUrls { get; init; } = [];
     public List<string> Tags { get; init; } = [];
     public bool FromCache { get; init; }
     public long FetchedAtMs { get; init; }
     public string? Error { get; init; }
+
+    public string FormatCompactCaption()
+    {
+        if (!Ok)
+        {
+            return $"[解析失败] {CanonicalUrl}: {Error}";
+        }
+        return CanonicalUrl;
+    }
 
     public string FormatPlainText()
     {

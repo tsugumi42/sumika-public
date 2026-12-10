@@ -425,6 +425,7 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
     {
         using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: ct);
         string url = doc.RootElement.TryGetProperty("url", out var u) ? (u.GetString() ?? "") : "";
+        string theme = doc.RootElement.TryGetProperty("theme", out var th) ? (th.GetString() ?? "auto") : "auto";
         if (string.IsNullOrWhiteSpace(url))
         {
             return Results.BadRequest(new { ok = false, error = "missing url" });
@@ -435,17 +436,23 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
             return Results.BadRequest(new { ok = false, error = parsed.Error ?? "parse failed" });
         }
 
-        byte[]? thumb = null;
-        if (parsed.ImageUrls.Count > 0)
+        async Task<byte[]?> TryFetchAsync(string? target)
         {
-            try
-            {
-                var media = await mediaCache.FetchOrGetAsync(parsed.ImageUrls[0], ct);
-                thumb = media.Bytes;
-            }
-            catch { }
+            if (string.IsNullOrWhiteSpace(target)) return null;
+            try { return (await mediaCache.FetchOrGetAsync(target, ct)).Bytes; } catch { return null; }
         }
-        byte[] png = cardRenderer.RenderPng(parsed, thumb);
+
+        var avTask = TryFetchAsync(parsed.AuthorAvatarUrl);
+        var imgTasks = parsed.ImageUrls.Take(4).Select(TryFetchAsync).ToArray();
+        await Task.WhenAll(imgTasks.Prepend(avTask));
+
+        var imgs = imgTasks.Select(t => t.Result).Where(b => b is { Length: > 0 }).Select(b => b!).ToList();
+        byte[] png = cardRenderer.RenderPng(parsed, new CardRenderOptions
+        {
+            Theme = theme,
+            AvatarBytes = avTask.Result,
+            MediaImages = imgs,
+        });
         return Results.File(png, "image/png");
     }
     catch (Exception ex)

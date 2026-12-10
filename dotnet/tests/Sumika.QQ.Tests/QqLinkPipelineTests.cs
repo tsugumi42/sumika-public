@@ -666,6 +666,80 @@ public sealed class QqLinkPipelineTests
     }
 
     [Fact]
+    public void LinkCardRenderer_RendersNativePlatformCards_AndAutoDayNightThemes()
+    {
+        var renderer = new LinkCardRenderer();
+        byte[] sampleImg1 = CreateNoisyPng(640, 360, seed: 1);
+        byte[] sampleImg2 = CreateNoisyPng(400, 600, seed: 2);
+        byte[] avatar = CreateSamplePng(80, 80);
+
+        Assert.False(LinkCardRenderer.ResolveIsDark("auto", new DateTimeOffset(2026, 12, 10, 14, 0, 0, TimeSpan.FromHours(8))));
+        Assert.True(LinkCardRenderer.ResolveIsDark("auto", new DateTimeOffset(2026, 12, 10, 22, 0, 0, TimeSpan.FromHours(8))));
+
+        // X 4-image grid in light mode
+        byte[] xPng = renderer.RenderPng(new LinkParseResult
+        {
+            Ok = true,
+            Site = "X",
+            Author = "Demo Artist",
+            AuthorHandle = "@demo_artist",
+            PublishedAt = "2026-12-10 14:15",
+            Summary = "新图发布！#illustration @sumika_bot 测试中英文混排换行效果。",
+            CanonicalUrl = "https://x.com/demo_artist/status/123456",
+            Stats = new Dictionary<string, string> { ["replies"] = "18", ["retweets"] = "240", ["likes"] = "1.5万", ["views"] = "12万" },
+        }, new CardRenderOptions
+        {
+            Theme = "light",
+            AvatarBytes = avatar,
+            MediaImages = [sampleImg1, sampleImg2, sampleImg1, sampleImg2],
+        });
+        Assert.True(xPng.Length > 5000);
+        Assert.Equal(0x89, xPng[0]);
+
+        // Bilibili 16:9 cover in dark mode
+        byte[] biliPng = renderer.RenderPng(new LinkParseResult
+        {
+            Ok = true,
+            Site = "Bilibili",
+            Title = "【测试视频】高还原 B 站卡片排版与更纱黑体渲染演示",
+            Author = "演示UP主",
+            PublishedAt = "2026-12-10 12:00",
+            DurationText = "04:32",
+            Tags = ["动画"],
+            Summary = "这是一段用于验证 B 站封面暗角、播放量、时长胶囊和三连统计栏的测试简介。",
+            CanonicalUrl = "https://www.bilibili.com/video/BV1GJ411x7h7",
+            Stats = new Dictionary<string, string> { ["views"] = "12.3万", ["danmaku"] = "1,280", ["likes"] = "8,420", ["coin"] = "2,100", ["favorite"] = "5,600" },
+        }, new CardRenderOptions
+        {
+            Theme = "dark",
+            AvatarBytes = avatar,
+            MediaImages = [sampleImg1],
+        });
+        Assert.True(biliPng.Length > 5000);
+        Assert.Equal(0x89, biliPng[0]);
+
+        // Pixiv vertical artwork with multi-page badge
+        byte[] pixivPng = renderer.RenderPng(new LinkParseResult
+        {
+            Ok = true,
+            Site = "Pixiv",
+            Title = "星空的约定",
+            Author = "画师Demo",
+            PublishedAt = "2026-12-10 10:30",
+            MediaCount = 6,
+            Tags = ["R-18", "original", "女の子", "背景"],
+            CanonicalUrl = "https://www.pixiv.net/artworks/12345678",
+            Stats = new Dictionary<string, string> { ["bookmarks"] = "3.2万", ["likes"] = "2.1万", ["views"] = "18.5万" },
+        }, new CardRenderOptions
+        {
+            Theme = "light",
+            MediaImages = [sampleImg2],
+        });
+        Assert.True(pixivPng.Length > 5000);
+        Assert.Equal(0x89, pixivPng[0]);
+    }
+
+    [Fact]
     public void QqStore_MigratesV1ToV2_CompressesLinks_AndArchivesToBrotli()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-store-v2-{Guid.NewGuid():N}");
