@@ -26,6 +26,8 @@ public sealed record QqHostConfig
     public string LinkTranslationGoogleHtmlKey { get; init; } = "";
     public bool LinkAttachOriginalImages { get; init; } = true;
     public bool LinkSendVideo { get; init; } = true;
+    /// <summary>When QQ rejects an image/card, rotate 180 degrees and retry via forward message.</summary>
+    public bool LinkRotateOnReject { get; init; } = true;
     /// <summary>Group message emoji reactions for link parsing lifecycle (empty string disables that stage).</summary>
     public string LinkStartEmoji { get; init; } = "289";
     public string LinkDoneEmoji { get; init; } = "124";

@@ -58,7 +58,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
         {
             var parsed = await _reader.ParseAsync(url, ct);
             bool replied = false;
-            string decision;
+            string decision = "send_failed";
 
             if (!parsed.Ok)
             {
@@ -128,15 +128,51 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     && forwardThreshold > 0
                     && totalImages >= forwardThreshold;
 
+                string fwdTitle = !string.IsNullOrWhiteSpace(parsed.Author) ? $"{parsed.Site} · {parsed.Author}" : parsed.Site;
+
                 if (splitToForward)
                 {
                     // Message 1: card + compact URL; slight pacing delay; Message 2: forward album of normalized original images.
                     bool sentCard = await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, [cardPng!], ct);
+                    bool cardRotated = false;
+                    if (!sentCard && ctx.Config.LinkRotateOnReject)
+                    {
+                        byte[]? rotCard = MediaCacheService.Rotate180(cardPng!);
+                        if (rotCard is { Length: > 0 })
+                        {
+                            bool sentRotCard = await ctx.Sender.SendGroupForwardImagesAsync(groupId, $"{fwdTitle} (已旋转)", [rotCard], ct);
+                            if (sentRotCard)
+                            {
+                                await Task.Delay(300, ct);
+                                await ctx.Sender.SendGroupTextAsync(groupId, ev.MessageId, replyText, ct);
+                                sentCard = true;
+                                cardRotated = true;
+                            }
+                        }
+                    }
                     await Task.Delay(350, ct);
-                    string fwdTitle = !string.IsNullOrWhiteSpace(parsed.Author) ? $"{parsed.Site} · {parsed.Author}" : parsed.Site;
                     bool sentFwd = await ctx.Sender.SendGroupForwardImagesAsync(groupId, fwdTitle, originalImages, ct);
-                    replied = sentCard || sentFwd;
-                    decision = replied ? "replied_card_and_forward" : "send_failed";
+                    bool fwdRotated = false;
+                    if (!sentFwd && ctx.Config.LinkRotateOnReject)
+                    {
+                        var rotOrig = RotateImages180(originalImages);
+                        if (rotOrig.Count > 0)
+                        {
+                            await Task.Delay(350, ct);
+                            sentFwd = await ctx.Sender.SendGroupForwardImagesAsync(groupId, $"{fwdTitle} (已旋转)", rotOrig, ct);
+                            fwdRotated = sentFwd;
+                        }
+                    }
+                    if (!sentCard && !sentFwd)
+                    {
+                        replied = await ctx.Sender.SendGroupTextAsync(groupId, ev.MessageId, parsed.FormatPlainText(), ct);
+                        decision = replied ? "replied_text_fallback" : "send_failed";
+                    }
+                    else
+                    {
+                        replied = true;
+                        decision = (cardRotated || fwdRotated) ? "replied_card_and_forward_rotated" : "replied_card_and_forward";
+                    }
                 }
                 else
                 {
@@ -144,7 +180,35 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     if (cardPng is { Length: > 0 }) inlineImages.Add(cardPng);
                     inlineImages.AddRange(originalImages);
                     replied = await ctx.Sender.SendGroupRichAsync(groupId, ev.MessageId, replyText, inlineImages, ct);
-                    decision = replied ? (originalImages.Count > 0 ? "replied_card_with_images" : "replied") : "send_failed";
+                    if (replied)
+                    {
+                        decision = originalImages.Count > 0 ? "replied_card_with_images" : "replied";
+                    }
+                    else if (ctx.Config.LinkRotateOnReject && inlineImages.Count > 0)
+                    {
+                        var rotated = RotateImages180(inlineImages);
+                        if (rotated.Count > 0)
+                        {
+                            await Task.Delay(350, ct);
+                            bool sentRotFwd = await ctx.Sender.SendGroupForwardImagesAsync(groupId, $"{fwdTitle} (已旋转)", rotated, ct);
+                            if (sentRotFwd)
+                            {
+                                await Task.Delay(300, ct);
+                                await ctx.Sender.SendGroupTextAsync(groupId, ev.MessageId, replyText, ct);
+                                replied = true;
+                                decision = "replied_rotated_forward";
+                            }
+                        }
+                        if (!replied)
+                        {
+                            replied = await ctx.Sender.SendGroupTextAsync(groupId, ev.MessageId, parsed.FormatPlainText(), ct);
+                            decision = replied ? "replied_text_fallback" : "send_failed";
+                        }
+                    }
+                    else
+                    {
+                        decision = "send_failed";
+                    }
                 }
 
                 if (replied) anyReplied = true;
@@ -197,6 +261,17 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 }
             }
         }
+    }
+
+    private static List<byte[]> RotateImages180(IReadOnlyList<byte[]> images)
+    {
+        var result = new List<byte[]>(images.Count);
+        foreach (byte[] img in images)
+        {
+            byte[]? rot = MediaCacheService.Rotate180(img);
+            if (rot is { Length: > 0 }) result.Add(rot);
+        }
+        return result;
     }
 
     private static bool IsImageCentricSite(LinkParseResult parsed)
