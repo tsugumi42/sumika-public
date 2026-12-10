@@ -98,6 +98,16 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             string qText = qEl.TryGetProperty("text", out var qt) ? (qt.GetString() ?? "") : "";
             string qLang = MapLanguageName(qEl.TryGetProperty("lang", out var qlg) ? qlg.GetString() : null);
             string qThumb = "";
+            bool qIsVideo = false;
+            string qPublished = "";
+            long qTs = LinkHttpHelper.ReadLong(qEl, "created_timestamp");
+            if (qTs > 0)
+            {
+                var qLocal = DateTimeOffset.FromUnixTimeSeconds(qTs).ToLocalTime();
+                qPublished = qLocal.Year == DateTimeOffset.Now.Year
+                    ? $"{qLocal.Month}月{qLocal.Day}日"
+                    : $"{qLocal.Year}年{qLocal.Month}月{qLocal.Day}日";
+            }
             if (qEl.TryGetProperty("media", out var qm) && qm.ValueKind == JsonValueKind.Object)
             {
                 if (qm.TryGetProperty("photos", out var qp) && qp.ValueKind == JsonValueKind.Array)
@@ -118,6 +128,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
                         if (v.TryGetProperty("thumbnail_url", out var qth) && !string.IsNullOrWhiteSpace(qth.GetString()))
                         {
                             qThumb = qth.GetString()!;
+                            qIsVideo = true;
                             break;
                         }
                     }
@@ -133,6 +144,8 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
                     Text = LinkHttpHelper.TruncatePreservingNewlines(qText, 1500),
                     SourceLanguage = qLang,
                     ThumbnailUrl = qThumb,
+                    IsVideo = qIsVideo,
+                    PublishedAt = qPublished,
                 };
             }
         }

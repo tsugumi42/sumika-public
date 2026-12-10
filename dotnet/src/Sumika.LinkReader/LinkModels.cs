@@ -27,6 +27,8 @@ public sealed record QuotedLinkPost
     public string SourceLanguage { get; init; } = "";
     public string TranslationEngine { get; init; } = "";
     public string ThumbnailUrl { get; init; } = "";
+    public bool IsVideo { get; init; }
+    public string PublishedAt { get; init; } = "";
 }
 
 public sealed record LinkParseResult

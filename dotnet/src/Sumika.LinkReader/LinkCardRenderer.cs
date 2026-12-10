@@ -224,15 +224,16 @@ public sealed class LinkCardRenderer
 
         float mediaH = ComputeMediaGridHeight(images, contentW, maxSingleHeight: 1200);
 
-        // Optional Quote Tweet box (unfolded + official top-of-translation attribution + divider)
+        // Optional Quote Tweet box (unfolded + full-bleed bottom media matching native X/Twitter)
         List<string> quotePrimaryLines = [];
         List<string> quoteSecondaryLines = [];
         bool hasQuoteTrans = false;
+        float quoteMediaH = 0;
         float quoteBoxH = 0;
         if (result.QuotedPost is not null)
         {
             const float qPad = 14f;
-            float qTextW = contentW - qPad * 2 - (quoteThumb is not null ? 86 : 0);
+            float qTextW = contentW - qPad * 2;
             string qOrig = CleanPlaceholderSummary(result.QuotedPost.Text);
             string qTrans = CleanPlaceholderSummary(result.QuotedPost.TranslatedText);
             hasQuoteTrans = !string.IsNullOrWhiteSpace(qTrans);
@@ -253,7 +254,16 @@ public sealed class LinkCardRenderer
                     + (quotePrimaryLines.Count > 0 && quoteSecondaryLines.Count > 0 ? 14f : 0)
                     + quoteSecondaryLines.Count * qSecLineH;
             }
-            quoteBoxH = qPad * 2 + Math.Max(qTextTotalH, quoteThumb is not null ? 74 : 0);
+            if (quoteThumb is not null)
+            {
+                float qRatio = (float)quoteThumb.Height / Math.Max(1, quoteThumb.Width);
+                quoteMediaH = Math.Clamp(MathF.Round(contentW * qRatio), 140, 480);
+                quoteBoxH = qPad + qTextTotalH + 12f + quoteMediaH;
+            }
+            else
+            {
+                quoteBoxH = qPad * 2 + qTextTotalH;
+            }
         }
 
         string detailTime = FormatTweetDetailTimestamp(result);
@@ -352,31 +362,34 @@ public sealed class LinkCardRenderer
             y += mediaH;
         }
 
-        // Nested Quote Tweet card (with native translation row)
+        // Nested Quote Tweet card (native X/Twitter: full-width text + full-bleed bottom media)
         if (quoteBoxH > 0 && result.QuotedPost is not null)
         {
             y += 12;
             const float qPad = 14f;
             var qRect = new SKRect(pad, y, pad + contentW, y + quoteBoxH);
-            using var qBorder = new SKPaint { Color = mediaBorderColor, IsAntialias = true, IsStroke = true, StrokeWidth = 1f };
-            canvas.DrawRoundRect(new SKRoundRect(qRect, 14, 14), qBorder);
+            var qRound = new SKRoundRect(qRect, 14, 14);
+
+            canvas.Save();
+            canvas.ClipRoundRect(qRound, antialias: true);
 
             float qx = pad + qPad;
             float qy = y + qPad;
             DrawCircleAvatar(canvas, quoteAvatar, qx, qy, 20, p.Accent, p.AvatarRing, result.QuotedPost.Author, bold);
-            float qHeaderMaxW = contentW - qPad * 2 - 28 - (quoteThumb is not null ? 86 : 0);
-            string qAuthor = TruncateToWidth(result.QuotedPost.Author, quoteNameFont, qHeaderMaxW * 0.6f);
+            float qHeaderMaxW = contentW - qPad * 2 - 28;
+            string qAuthor = TruncateToWidth(result.QuotedPost.Author, quoteNameFont, qHeaderMaxW * 0.55f);
             float qBaseY = GetCenteredBaseline(qy + 10, quoteNameFont);
             DrawTextWithEmoji(canvas, qAuthor, qx + 26, qBaseY, quoteNameFont, primaryPaint);
             float handleStartX = qx + 26 + MeasureTextWithEmoji(qAuthor, quoteNameFont) + 6;
             float remainHandleW = (qx + 26 + qHeaderMaxW) - handleStartX;
-            if (!string.IsNullOrWhiteSpace(result.QuotedPost.AuthorHandle) && remainHandleW > 30)
+            string qMeta = string.Join(" · ", new[] { result.QuotedPost.AuthorHandle, result.QuotedPost.PublishedAt }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            if (!string.IsNullOrWhiteSpace(qMeta) && remainHandleW > 30)
             {
-                canvas.DrawText(TruncateToWidth(result.QuotedPost.AuthorHandle, handleFont, remainHandleW), handleStartX, qBaseY, SKTextAlign.Left, handleFont, secondaryPaint);
+                canvas.DrawText(TruncateToWidth(qMeta, handleFont, remainHandleW), handleStartX, qBaseY, SKTextAlign.Left, handleFont, secondaryPaint);
             }
 
             float qLineY = qy + 30;
-            float qDivW = contentW - qPad * 2 - (quoteThumb is not null ? 86 : 0);
+            float qDivW = contentW - qPad * 2;
             string qEngine = !string.IsNullOrWhiteSpace(result.QuotedPost.TranslationEngine)
                 ? result.QuotedPost.TranslationEngine
                 : result.TranslationEngine;
@@ -410,14 +423,36 @@ public sealed class LinkCardRenderer
                 }
             }
 
-            if (quoteThumb is not null)
+            if (quoteThumb is not null && quoteMediaH > 0)
             {
-                var qtRect = new SKRect(qRect.Right - qPad - 74, qy, qRect.Right - qPad, qy + 74);
-                canvas.Save();
-                canvas.ClipRoundRect(new SKRoundRect(qtRect, 10, 10), antialias: true);
+                var qtRect = new SKRect(qRect.Left, qRect.Bottom - quoteMediaH, qRect.Right, qRect.Bottom);
+                using var qSlotBg = MakePaint(p.MediaSlotBg);
+                canvas.DrawRect(qtRect, qSlotBg);
                 DrawCenterCropped(canvas, quoteThumb, qtRect);
-                canvas.Restore();
+                if (result.QuotedPost.IsVideo)
+                {
+                    const float vr = 26f;
+                    float vcx = qtRect.MidX;
+                    float vcy = qtRect.MidY;
+                    using var circleFill = MakePaint(p.Accent);
+                    using var circleStroke = new SKPaint { Color = SKColors.White, IsAntialias = true, IsStroke = true, StrokeWidth = 2.5f };
+                    canvas.DrawCircle(vcx, vcy, vr, circleFill);
+                    canvas.DrawCircle(vcx, vcy, vr, circleStroke);
+                    using var tri = MakePaint(SKColors.White);
+                    using var tb = new SKPathBuilder();
+                    tb.MoveTo(vcx - 7f, vcy - 10f);
+                    tb.LineTo(vcx + 12f, vcy);
+                    tb.LineTo(vcx - 7f, vcy + 10f);
+                    tb.Close();
+                    using var triPath = tb.Detach();
+                    canvas.DrawPath(triPath, tri);
+                }
             }
+
+            canvas.Restore();
+
+            using var qBorder = new SKPaint { Color = mediaBorderColor, IsAntialias = true, IsStroke = true, StrokeWidth = 1f };
+            canvas.DrawRoundRect(qRound, qBorder);
 
             y += quoteBoxH;
         }
@@ -1340,11 +1375,12 @@ public sealed class LinkCardRenderer
 
     private static List<MetricItem> BuildTwitterActionMetrics(LinkParseResult r)
     {
-        var list = new List<MetricItem>();
-        if (r.Stats.TryGetValue("replies", out string? rep)) list.Add(new MetricItem(SvgReply, rep));
-        if (r.Stats.TryGetValue("retweets", out string? rt)) list.Add(new MetricItem(SvgRetweet, rt));
-        if (r.Stats.TryGetValue("likes", out string? lk)) list.Add(new MetricItem(SvgTwitterHeartOutline, lk));
-        return list;
+        return
+        [
+            new MetricItem(SvgReply, r.Stats.GetValueOrDefault("replies", "")),
+            new MetricItem(SvgRetweet, r.Stats.GetValueOrDefault("retweets", "")),
+            new MetricItem(SvgTwitterHeartOutline, r.Stats.GetValueOrDefault("likes", "")),
+        ];
     }
 
     private static void DrawEvenlySpacedMetricRow(
