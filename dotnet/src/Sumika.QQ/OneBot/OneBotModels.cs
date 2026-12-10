@@ -14,6 +14,8 @@ public sealed record QqHostConfig
     public bool LinkSendCardImage { get; init; } = true;
     /// <summary>"twitter" (classic blue bird + Dim dark) | "x" (X logo + pure black dark)</summary>
     public string LinkXBrandStyle { get; init; } = "twitter";
+    /// <summary>"original_first" | "translated_first" | "translated_only"</summary>
+    public string LinkTranslationDisplayMode { get; init; } = "original_first";
     public bool LinkAttachOriginalImages { get; init; } = true;
     public bool LinkSendVideo { get; init; } = true;
     /// <summary>Total image count (including the card image itself) at or above which original images split into a forward message. Default 4; &lt;= 0 disables forward splitting.</summary>

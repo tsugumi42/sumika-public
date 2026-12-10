@@ -67,6 +67,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     {
                         Theme = "auto",
                         XBrandStyle = ctx.Config.LinkXBrandStyle,
+                        TranslationDisplayMode = ctx.Config.LinkTranslationDisplayMode,
                         AvatarBytes = avatarBytes,
                         MediaImages = mediaImages,
                         QuoteAvatarBytes = quoteAvatarBytes,

@@ -433,6 +433,10 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
         string brand = doc.RootElement.TryGetProperty("brand", out var br) && !string.IsNullOrWhiteSpace(br.GetString())
             ? br.GetString()!
             : store.GetConfig().LinkXBrandStyle;
+        string transMode = doc.RootElement.TryGetProperty("translationMode", out var tm) && !string.IsNullOrWhiteSpace(tm.GetString())
+            ? tm.GetString()!
+            : store.GetConfig().LinkTranslationDisplayMode;
+        string? transEngine = doc.RootElement.TryGetProperty("translationEngine", out var te) ? te.GetString() : null;
         string? translatedSummary = doc.RootElement.TryGetProperty("translatedSummary", out var ts) ? ts.GetString() : null;
         string? translatedQuote = doc.RootElement.TryGetProperty("translatedQuote", out var tq) ? tq.GetString() : null;
         if (string.IsNullOrWhiteSpace(url))
@@ -446,11 +450,22 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
         }
         if (!string.IsNullOrWhiteSpace(translatedSummary))
         {
-            parsed = parsed with { TranslatedSummary = translatedSummary.Trim(), TranslationMeta = "译文" };
+            parsed = parsed with
+            {
+                TranslatedSummary = translatedSummary.Trim(),
+                TranslationEngine = string.IsNullOrWhiteSpace(transEngine) ? "DeepL" : transEngine.Trim(),
+            };
         }
         if (!string.IsNullOrWhiteSpace(translatedQuote) && parsed.QuotedPost is not null)
         {
-            parsed = parsed with { QuotedPost = parsed.QuotedPost with { TranslatedText = translatedQuote.Trim() } };
+            parsed = parsed with
+            {
+                QuotedPost = parsed.QuotedPost with
+                {
+                    TranslatedText = translatedQuote.Trim(),
+                    TranslationEngine = string.IsNullOrWhiteSpace(transEngine) ? "DeepL" : transEngine.Trim(),
+                },
+            };
         }
 
         async Task<byte[]?> TryFetchAsync(string? target)
@@ -470,6 +485,7 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
         {
             Theme = theme,
             XBrandStyle = brand,
+            TranslationDisplayMode = transMode,
             AvatarBytes = avTask.Result,
             MediaImages = imgs,
             QuoteAvatarBytes = qAvTask.Result,

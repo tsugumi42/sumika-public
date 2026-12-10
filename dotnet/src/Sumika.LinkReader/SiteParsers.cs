@@ -69,6 +69,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
         }
 
         string text = tweet.TryGetProperty("text", out var t) ? (t.GetString() ?? "") : "";
+        string srcLang = MapLanguageName(tweet.TryGetProperty("lang", out var lg) ? lg.GetString() : null);
         string publishedAt = "";
         long publishedAtMs = 0;
         if (tweet.TryGetProperty("created_timestamp", out var ts) && ts.TryGetInt64(out long unixSec) && unixSec > 0)
@@ -95,6 +96,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
                 if (qa.TryGetProperty("avatar_url", out var qav)) qAvatar = qav.GetString() ?? "";
             }
             string qText = qEl.TryGetProperty("text", out var qt) ? (qt.GetString() ?? "") : "";
+            string qLang = MapLanguageName(qEl.TryGetProperty("lang", out var qlg) ? qlg.GetString() : null);
             string qThumb = "";
             if (qEl.TryGetProperty("media", out var qm) && qm.ValueKind == JsonValueKind.Object)
             {
@@ -129,6 +131,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
                     AuthorHandle = string.IsNullOrWhiteSpace(qHandle) ? "" : $"@{qHandle}",
                     AuthorAvatarUrl = qAvatar,
                     Text = LinkHttpHelper.TruncatePreservingNewlines(qText, 1500),
+                    SourceLanguage = qLang,
                     ThumbnailUrl = qThumb,
                 };
             }
@@ -230,11 +233,28 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             MediaSlots = mediaSlots,
             Stats = stats,
             Summary = LinkHttpHelper.TruncatePreservingNewlines(text, 4000),
+            SourceLanguage = srcLang,
             ImageUrls = images,
             VideoUrls = videos,
             FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
         };
     }
+
+    private static string MapLanguageName(string? code) => (code ?? "").Trim().ToLowerInvariant() switch
+    {
+        "ja" => "日语",
+        "en" => "英语",
+        "ko" => "韩语",
+        "fr" => "法语",
+        "de" => "德语",
+        "es" => "西班牙语",
+        "ru" => "俄语",
+        "pt" => "葡萄牙语",
+        "it" => "意大利语",
+        "zh" or "zh-cn" or "zh-tw" => "中文",
+        "" or "und" or "zxx" => "",
+        var other => other.ToUpperInvariant(),
+    };
 }
 
 public sealed partial class BilibiliSiteParser : ILinkSiteParser
