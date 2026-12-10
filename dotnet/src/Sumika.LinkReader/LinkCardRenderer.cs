@@ -17,7 +17,8 @@ public sealed class LinkCardRenderer
 {
     private const float CardCornerRadius = 20f;
     private const float EqualPad = 22f;
-    private const float FooterHeight = 46f;
+    private const float FooterHeight = 48f;
+    private const float MetricIconSize = 19f;
 
     // Verified official 24x24 Simple Icons CC0 SVG paths (synced with viewer-hud-kit/hud-brands.js)
     private const string SvgBilibiliLogo =
@@ -190,10 +191,11 @@ public sealed class LinkCardRenderer
         using var mutedPaint = MakePaint(p.TextMuted);
         using var accentPaint = MakePaint(p.Accent);
 
-        DrawTextWithEmoji(canvas, TruncateToWidth(authorDisplay, nameFont, contentW - avatarSize - 56), nameX, y + 19, nameFont, primaryPaint);
+        float nameMaxW = Math.Max(80, contentW - avatarSize - 12 - 22 - 14);
+        DrawTextWithEmoji(canvas, TruncateToWidth(authorDisplay, nameFont, nameMaxW), nameX, y + 19, nameFont, primaryPaint);
         if (!string.IsNullOrWhiteSpace(result.AuthorHandle))
         {
-            canvas.DrawText(TruncateToWidth(result.AuthorHandle, handleFont, contentW - avatarSize - 56), nameX, y + 39, SKTextAlign.Left, handleFont, secondaryPaint);
+            canvas.DrawText(TruncateToWidth(result.AuthorHandle, handleFont, nameMaxW), nameX, y + 39, SKTextAlign.Left, handleFont, secondaryPaint);
         }
 
         DrawSvgIcon(canvas, SvgXLogo, width - pad - 22, y + 10, 22, p.TextPrimary);
@@ -230,7 +232,7 @@ public sealed class LinkCardRenderer
 
         if (stats.Count > 0)
         {
-            DrawMetricRow(canvas, stats, pad, centerY, statFont, p.TextSecondary, iconSize: 15.5f, gap: 22f);
+            DrawMetricRow(canvas, stats, pad, centerY, statFont, p.TextSecondary, iconSize: MetricIconSize, gap: 20f);
         }
         else
         {
@@ -303,7 +305,7 @@ public sealed class LinkCardRenderer
             if (result.Stats.TryGetValue("danmaku", out string? dm)) overlayStats.Add(new MetricItem(SvgDanmaku, dm));
             if (overlayStats.Count > 0)
             {
-                DrawMetricRow(canvas, overlayStats, pad, coverH - 22, statFont, SKColors.White, iconSize: 16f, gap: 18f);
+                DrawMetricRow(canvas, overlayStats, pad, coverH - 22, statFont, SKColors.White, iconSize: MetricIconSize, gap: 18f);
             }
 
             if (!string.IsNullOrWhiteSpace(result.DurationText))
@@ -326,11 +328,12 @@ public sealed class LinkCardRenderer
 
         foreach (string line in titleLines)
         {
-            DrawTextWithEmoji(canvas, line, pad, y + 21, titleFont, primaryPaint);
+            float optOffset = GetOpticalLeftOffset(line, titleFont);
+            DrawTextWithEmoji(canvas, line, pad - optOffset, y + 21, titleFont, primaryPaint);
             y += 30;
         }
 
-        // UP row
+        // UP row (true flex layout: left fixed avatar+UP pill, right fixed tag pill, middle flex UP name)
         y += 12;
         const float upAv = 32;
         string upName = !string.IsNullOrWhiteSpace(result.Author) ? result.Author : "bilibili";
@@ -340,14 +343,18 @@ public sealed class LinkCardRenderer
         float ux = pad + upAv + 10;
         DrawPillCentered(canvas, "UP", ux, upCenterY, pillFont, p.TagBg, p.Accent, out float upPillW);
         ux += upPillW + 8;
-        DrawTextWithEmoji(canvas, TruncateToWidth(upName, upFont, contentW - upAv - 150), ux, GetCenteredBaseline(upCenterY, upFont), upFont, primaryPaint);
 
+        float rightReserved = 0;
         if (result.Tags.Count > 0)
         {
-            string tname = result.Tags[0];
+            string tname = TruncateToWidth(result.Tags[0], pillFont, 140);
             float tw = pillFont.MeasureText(tname) + 16;
             DrawPillCentered(canvas, tname, pad + contentW - tw, upCenterY, pillFont, p.TagBg, p.Accent, out _);
+            rightReserved = tw + 12;
         }
+
+        float upNameFlexW = Math.Max(60, (pad + contentW - rightReserved) - ux);
+        DrawTextWithEmoji(canvas, TruncateToWidth(upName, upFont, upNameFlexW), ux, GetCenteredBaseline(upCenterY, upFont), upFont, primaryPaint);
         y += upAv;
 
         if (descLines.Count > 0)
@@ -360,22 +367,38 @@ public sealed class LinkCardRenderer
             }
         }
 
-        // Perfectly vertically centered footer bar: official Bilibili TV logo + triple icons + date
+        // Perfectly vertically centered footer bar with collision-safe flex date
         float divY = h - FooterHeight;
         DrawFooterDivider(canvas, pad, divY, contentW, p.Divider);
         float centerY = divY + FooterHeight / 2f;
 
-        const float logoSize = 21f;
+        const float logoSize = 22f;
         DrawSvgIcon(canvas, SvgBilibiliLogo, pad, centerY - logoSize / 2f, logoSize, p.Accent);
+
+        float rightEdge = pad + contentW;
+        string pubText = result.PublishedAt;
+        float dateW = string.IsNullOrWhiteSpace(pubText) ? 0 : metaFont.MeasureText(pubText);
+        float statsStartX = pad + logoSize + 14;
+        float statsEndX = statsStartX;
 
         if (stats.Count > 0)
         {
-            DrawMetricRow(canvas, stats, pad + logoSize + 14, centerY, statFont, p.TextSecondary, iconSize: 15.5f, gap: 18f);
+            float maxStatsWidth = dateW > 0 ? Math.Max(120, contentW - logoSize - 14 - dateW - 14) : contentW - logoSize - 14;
+            statsEndX = DrawMetricRowFlex(canvas, stats, statsStartX, centerY, maxStatsWidth, statFont, p.TextSecondary, iconSize: MetricIconSize, preferredGap: 18f);
         }
 
-        if (!string.IsNullOrWhiteSpace(result.PublishedAt))
+        if (!string.IsNullOrWhiteSpace(pubText))
         {
-            canvas.DrawText(result.PublishedAt, pad + contentW, GetCenteredBaseline(centerY, metaFont), SKTextAlign.Right, metaFont, mutedPaint);
+            float remainForDate = rightEdge - statsEndX - 10;
+            if (remainForDate < dateW && pubText.Length >= 16)
+            {
+                pubText = pubText[5..]; // compact "MM-DD HH:mm" when stats are wide
+                dateW = metaFont.MeasureText(pubText);
+            }
+            if (remainForDate >= dateW)
+            {
+                canvas.DrawText(pubText, rightEdge, GetCenteredBaseline(centerY, metaFont), SKTextAlign.Right, metaFont, mutedPaint);
+            }
         }
 
         return FinalizeRoundedPng(surface, width, h);
@@ -464,7 +487,8 @@ public sealed class LinkCardRenderer
 
         foreach (string line in titleLines)
         {
-            DrawTextWithEmoji(canvas, line, pad, y + 21, titleFont, primaryPaint);
+            float optOffset = GetOpticalLeftOffset(line, titleFont);
+            DrawTextWithEmoji(canvas, line, pad - optOffset, y + 21, titleFont, primaryPaint);
             y += 29;
         }
 
@@ -493,12 +517,12 @@ public sealed class LinkCardRenderer
         DrawFooterDivider(canvas, pad, divY, contentW, p.Divider);
         float centerY = divY + FooterHeight / 2f;
 
-        const float logoSize = 20f;
+        const float logoSize = 21f;
         DrawSvgIcon(canvas, SvgPixivLogo, pad, centerY - logoSize / 2f, logoSize, p.Accent);
 
         if (stats.Count > 0)
         {
-            DrawMetricRow(canvas, stats, pad + logoSize + 14, centerY, statFont, p.TextSecondary, iconSize: 15.5f, gap: 18f);
+            DrawMetricRowFlex(canvas, stats, pad + logoSize + 14, centerY, contentW - logoSize - 130, statFont, p.TextSecondary, iconSize: MetricIconSize, preferredGap: 18f);
         }
 
         string rightFooter = !string.IsNullOrWhiteSpace(result.PublishedAt)
@@ -645,7 +669,35 @@ public sealed class LinkCardRenderer
         canvas.Restore();
     }
 
-    private static void DrawMetricRow(
+    private static float GetOpticalLeftOffset(string line, SKFont font)
+    {
+        if (string.IsNullOrEmpty(line)) return 0;
+        return line[0] is '【' or '「' or '『' or '（' or '《' or '〈' or '〔'
+            ? font.Size * 0.42f
+            : 0f;
+    }
+
+    private static float DrawMetricRowFlex(
+        SKCanvas canvas,
+        IReadOnlyList<MetricItem> items,
+        float startX,
+        float centerY,
+        float maxWidth,
+        SKFont font,
+        SKColor color,
+        float iconSize,
+        float preferredGap)
+    {
+        if (items.Count == 0) return startX;
+        float contentSum = 0;
+        foreach (var it in items) contentSum += iconSize + 6f + font.MeasureText(it.Value);
+        float gap = items.Count > 1
+            ? Math.Clamp((maxWidth - contentSum) / (items.Count - 1), 10f, preferredGap)
+            : preferredGap;
+        return DrawMetricRow(canvas, items, startX, centerY, font, color, iconSize, gap);
+    }
+
+    private static float DrawMetricRow(
         SKCanvas canvas,
         IReadOnlyList<MetricItem> items,
         float startX,
@@ -659,13 +711,16 @@ public sealed class LinkCardRenderer
         float baselineY = GetCenteredBaseline(centerY, font);
         using var paint = MakePaint(color);
 
-        foreach (var item in items)
+        for (int i = 0; i < items.Count; i++)
         {
+            var item = items[i];
             DrawSvgIcon(canvas, item.SvgPath, x, centerY - iconSize / 2f, iconSize, color);
-            x += iconSize + 5f;
+            x += iconSize + 6f;
             canvas.DrawText(item.Value, x, baselineY, SKTextAlign.Left, font, paint);
-            x += font.MeasureText(item.Value) + gap;
+            x += font.MeasureText(item.Value);
+            if (i < items.Count - 1) x += gap;
         }
+        return x;
     }
 
     private static string CleanPlaceholderSummary(string? raw)
