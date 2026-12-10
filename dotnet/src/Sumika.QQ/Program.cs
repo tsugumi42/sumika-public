@@ -34,6 +34,8 @@ var cardRenderer = new LinkCardRenderer();
 
 var pluginHost = new OneBotPluginHost();
 pluginHost.Register(new LinkReaderOneBotPlugin(linkReader, mediaCache, cardRenderer, store));
+pluginHost.Register(new KeywordReplyOneBotPlugin());
+pluginHost.Register(new RepeaterOneBotPlugin(store));
 
 OneBotWsClient? wsClient = null;
 async Task<List<BackfillReport>> RunBackfillAsync(long? targetGroupId, long? targetUserId, CancellationToken ct)

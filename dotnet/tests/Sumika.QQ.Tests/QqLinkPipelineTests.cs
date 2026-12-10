@@ -399,6 +399,121 @@ public sealed class QqLinkPipelineTests
         }
     }
 
+    [Fact]
+    public async Task KeywordReply_And_Repeater_Plugins_WorkWithGuardAndSqliteHistory()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-plugins-test-{Guid.NewGuid():N}");
+        using var store = new QqStore(tempDir);
+        var sentTexts = new List<string>();
+        var fakeSender = new FakeSender(sentTexts);
+        var guard = new OneBotGuard();
+
+        var cfg = new QqHostConfig
+        {
+            SendEnabled = true,
+            AllowedGroups = [20002],
+            KeywordReply = new KeywordReplyConfig
+            {
+                Enabled = true,
+                Rules =
+                [
+                    new KeywordReplyRule
+                    {
+                        Id = "eat-what",
+                        Enabled = true,
+                        MatchType = "contains",
+                        Keywords = ["吃什么"],
+                        ReplyType = "text",
+                        Reply = "是啊 吃什么",
+                        DelayMinMs = 0,
+                        DelayMaxMs = 0,
+                        CooldownSec = 60,
+                    },
+                ],
+            },
+            Repeater = new RepeaterConfig
+            {
+                Enabled = true,
+                Chance = 1.0,
+                CooldownSec = 180,
+                Homophones = [["我超", "我草"]],
+            },
+        };
+
+        var kwPlugin = new KeywordReplyOneBotPlugin();
+        var repPlugin = new RepeaterOneBotPlugin(store, () => 0.0);
+        var ctx = new OneBotPluginContext(cfg, guard, fakeSender);
+
+        async Task FeedAsync(long msgId, long userId, string text, bool isBackfill = false)
+        {
+            var ev = new OneBotMessageEvent
+            {
+                EventId = $"ev:{msgId}",
+                MessageId = msgId,
+                SelfId = 90001,
+                UserId = userId,
+                GroupId = 20002,
+                MessageType = "group",
+                PlainText = text,
+                OccurredAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                ReceivedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                IsBackfill = isBackfill,
+            };
+            store.AppendMessage(ev);
+            await kwPlugin.OnMessageAsync(ev, ctx, CancellationToken.None);
+            await repPlugin.OnMessageAsync(ev, ctx, CancellationToken.None);
+        }
+
+        try
+        {
+            // 1. Backfill message never triggers keyword reply
+            await FeedAsync(1, 30001, "今天中午吃什么", isBackfill: true);
+            Assert.Empty(sentTexts);
+
+            // 2. Live keyword match triggers reply once, second within cooldown skipped
+            await FeedAsync(2, 30001, "晚上吃什么好呢");
+            Assert.Single(sentTexts);
+            Assert.Equal("是啊 吃什么", sentTexts[0]);
+
+            await FeedAsync(3, 30002, "我也想问吃什么");
+            Assert.Single(sentTexts); // still 1 due to cooldown
+
+            // 3. Repeater: same speaker twice -> no repeat
+            await FeedAsync(4, 30001, "我超");
+            await FeedAsync(5, 30001, "我超");
+            Assert.Single(sentTexts);
+
+            // 4. Second distinct speaker with homophone -> triggers repeat once
+            await FeedAsync(6, 30002, "我草");
+            Assert.Equal(2, sentTexts.Count);
+            Assert.Equal("我草", sentTexts[1]);
+
+            // 5. Third distinct speaker -> no duplicate repeat (and within group cooldown)
+            await FeedAsync(7, 30003, "我超");
+            Assert.Equal(2, sentTexts.Count);
+        }
+        finally
+        {
+            store.Dispose();
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    private sealed class FakeSender(List<string> sent) : IOneBotSender
+    {
+        public Task<bool> SendGroupTextAsync(long groupId, long? replyMessageId, string text, CancellationToken ct)
+        {
+            sent.Add(text);
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> SendGroupRichAsync(long groupId, long? replyMessageId, string text, byte[]? cardPng, CancellationToken ct)
+        {
+            sent.Add(text);
+            return Task.FromResult(true);
+        }
+    }
+
     private static byte[] CreateSamplePng(int w, int h)
     {
         var info = new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Premul);

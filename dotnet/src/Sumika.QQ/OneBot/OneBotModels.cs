@@ -18,6 +18,63 @@ public sealed record QqHostConfig
     public bool BackfillOnConnect { get; init; } = true;
     public List<long> BackfillGroups { get; init; } = [];
     public string ProxyUrl { get; init; } = "";
+    public KeywordReplyConfig KeywordReply { get; init; } = KeywordReplyConfig.CreateDefault();
+    public RepeaterConfig Repeater { get; init; } = new();
+}
+
+public sealed record KeywordReplyRule
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public bool Enabled { get; init; } = true;
+    public string MatchType { get; init; } = "contains"; // contains | exact | prefix | suffix | regex
+    public List<string> Keywords { get; init; } = [];
+    public bool CaseSensitive { get; init; }
+    public string ReplyType { get; init; } = "text"; // text | random
+    public string Reply { get; init; } = "";
+    public List<string> Replies { get; init; } = [];
+    public int DelayMinMs { get; init; } = 1000;
+    public int DelayMaxMs { get; init; } = 3000;
+    public int CooldownSec { get; init; } = 15;
+    public List<long> Groups { get; init; } = [];
+}
+
+public sealed record KeywordReplyConfig
+{
+    public bool Enabled { get; init; } = false;
+    public List<long> AllowedGroups { get; init; } = [];
+    public List<KeywordReplyRule> Rules { get; init; } = [];
+
+    public static KeywordReplyConfig CreateDefault() => new()
+    {
+        Enabled = false,
+        AllowedGroups = [],
+        Rules =
+        [
+            new KeywordReplyRule
+            {
+                Id = "eat-what",
+                Name = "吃什么附和",
+                Enabled = true,
+                MatchType = "contains",
+                Keywords = ["吃什么"],
+                ReplyType = "text",
+                Reply = "是啊 吃什么",
+                DelayMinMs = 1000,
+                DelayMaxMs = 3000,
+                CooldownSec = 15,
+            },
+        ],
+    };
+}
+
+public sealed record RepeaterConfig
+{
+    public bool Enabled { get; init; } = false;
+    public List<long> AllowedGroups { get; init; } = [];
+    public double Chance { get; init; } = 1.0;
+    public int CooldownSec { get; init; } = 180;
+    public List<List<string>> Homophones { get; init; } = [];
 }
 
 public sealed record OneBotMessageEvent
