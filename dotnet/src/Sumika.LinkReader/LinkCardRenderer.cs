@@ -368,10 +368,6 @@ public sealed class LinkCardRenderer
             y += 12;
             const float qPad = 14f;
             var qRect = new SKRect(pad, y, pad + contentW, y + quoteBoxH);
-            var qRound = new SKRoundRect(qRect, 14, 14);
-
-            canvas.Save();
-            canvas.ClipRoundRect(qRound, antialias: true);
 
             float qx = pad + qPad;
             float qy = y + qPad;
@@ -426,33 +422,45 @@ public sealed class LinkCardRenderer
             if (quoteThumb is not null && quoteMediaH > 0)
             {
                 var qtRect = new SKRect(qRect.Left, qRect.Bottom - quoteMediaH, qRect.Right, qRect.Bottom);
-                using var qSlotBg = MakePaint(p.MediaSlotBg);
-                canvas.DrawRect(qtRect, qSlotBg);
-                DrawCenterCropped(canvas, quoteThumb, qtRect);
-                if (result.QuotedPost.IsVideo)
+                int qw = Math.Max(1, (int)MathF.Ceiling(qtRect.Width));
+                int qh = Math.Max(1, (int)MathF.Ceiling(qtRect.Height));
+                using var qSurf = SKSurface.Create(new SKImageInfo(qw, qh, SKColorType.Rgba8888, SKAlphaType.Premul));
+                if (qSurf is not null)
                 {
-                    const float vr = 26f;
-                    float vcx = qtRect.MidX;
-                    float vcy = qtRect.MidY;
-                    using var circleFill = MakePaint(p.Accent);
-                    using var circleStroke = new SKPaint { Color = SKColors.White, IsAntialias = true, IsStroke = true, StrokeWidth = 2.5f };
-                    canvas.DrawCircle(vcx, vcy, vr, circleFill);
-                    canvas.DrawCircle(vcx, vcy, vr, circleStroke);
-                    using var tri = MakePaint(SKColors.White);
-                    using var tb = new SKPathBuilder();
-                    tb.MoveTo(vcx - 7f, vcy - 10f);
-                    tb.LineTo(vcx + 12f, vcy);
-                    tb.LineTo(vcx - 7f, vcy + 10f);
-                    tb.Close();
-                    using var triPath = tb.Detach();
-                    canvas.DrawPath(triPath, tri);
+                    var qc = qSurf.Canvas;
+                    var localRect = new SKRect(0, 0, qw, qh);
+                    using var qSlotBg = MakePaint(p.MediaSlotBg);
+                    qc.DrawRect(localRect, qSlotBg);
+                    DrawCenterCropped(qc, quoteThumb, localRect);
+                    if (result.QuotedPost.IsVideo)
+                    {
+                        const float vr = 26f;
+                        float vcx = localRect.MidX;
+                        float vcy = localRect.MidY;
+                        using var circleFill = MakePaint(p.Accent);
+                        using var circleStroke = new SKPaint { Color = SKColors.White, IsAntialias = true, IsStroke = true, StrokeWidth = 2.5f };
+                        qc.DrawCircle(vcx, vcy, vr, circleFill);
+                        qc.DrawCircle(vcx, vcy, vr, circleStroke);
+                        using var tri = MakePaint(SKColors.White);
+                        using var tb = new SKPathBuilder();
+                        tb.MoveTo(vcx - 7f, vcy - 10f);
+                        tb.LineTo(vcx + 12f, vcy);
+                        tb.LineTo(vcx - 7f, vcy + 10f);
+                        tb.Close();
+                        using var triPath = tb.Detach();
+                        qc.DrawPath(triPath, tri);
+                    }
+                    using var qImg = qSurf.Snapshot();
+                    using var qShader = SKShader.CreateImage(qImg, SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, SKMatrix.CreateTranslation(qtRect.Left, qtRect.Top));
+                    using var qPaint = new SKPaint { IsAntialias = true, Shader = qShader };
+                    using var qBottomRr = new SKRoundRect();
+                    qBottomRr.SetRectRadii(qtRect, [new SKPoint(0, 0), new SKPoint(0, 0), new SKPoint(14, 14), new SKPoint(14, 14)]);
+                    canvas.DrawRoundRect(qBottomRr, qPaint);
                 }
             }
 
-            canvas.Restore();
-
             using var qBorder = new SKPaint { Color = mediaBorderColor, IsAntialias = true, IsStroke = true, StrokeWidth = 1f };
-            canvas.DrawRoundRect(qRound, qBorder);
+            canvas.DrawRoundRect(new SKRoundRect(new SKRect(qRect.Left + 0.5f, qRect.Top + 0.5f, qRect.Right - 0.5f, qRect.Bottom - 0.5f), 13.5f, 13.5f), qBorder);
 
             y += quoteBoxH;
         }
@@ -1264,45 +1272,50 @@ public sealed class LinkCardRenderer
         IReadOnlyList<LinkMediaSlot>? slots = null,
         int totalMediaCount = 0)
     {
-        canvas.Save();
-        canvas.ClipRoundRect(new SKRoundRect(area, radius, radius), antialias: true);
+        int mw = Math.Max(1, (int)MathF.Ceiling(area.Width));
+        int mh = Math.Max(1, (int)MathF.Ceiling(area.Height));
+        using var offSurf = SKSurface.Create(new SKImageInfo(mw, mh, SKColorType.Rgba8888, SKAlphaType.Premul));
+        if (offSurf is null) return;
+        var oc = offSurf.Canvas;
+        var localArea = new SKRect(0, 0, mw, mh);
+
         using var bg = MakePaint(slotBg);
-        canvas.DrawRect(area, bg);
+        oc.DrawRect(localArea, bg);
 
         var cellRects = new List<SKRect>(4);
         if (images.Count == 1)
         {
-            cellRects.Add(area);
+            cellRects.Add(localArea);
         }
         else if (images.Count == 2)
         {
-            float halfW = (area.Width - gap) / 2f;
-            cellRects.Add(new SKRect(area.Left, area.Top, area.Left + halfW, area.Bottom));
-            cellRects.Add(new SKRect(area.Left + halfW + gap, area.Top, area.Right, area.Bottom));
+            float halfW = (localArea.Width - gap) / 2f;
+            cellRects.Add(new SKRect(0, 0, halfW, localArea.Height));
+            cellRects.Add(new SKRect(halfW + gap, 0, localArea.Width, localArea.Height));
         }
         else if (images.Count == 3)
         {
-            float halfW = (area.Width - gap) / 2f;
-            float halfH = (area.Height - gap) / 2f;
-            cellRects.Add(new SKRect(area.Left, area.Top, area.Left + halfW, area.Bottom));
-            cellRects.Add(new SKRect(area.Left + halfW + gap, area.Top, area.Right, area.Top + halfH));
-            cellRects.Add(new SKRect(area.Left + halfW + gap, area.Top + halfH + gap, area.Right, area.Bottom));
+            float halfW = (localArea.Width - gap) / 2f;
+            float halfH = (localArea.Height - gap) / 2f;
+            cellRects.Add(new SKRect(0, 0, halfW, localArea.Height));
+            cellRects.Add(new SKRect(halfW + gap, 0, localArea.Width, halfH));
+            cellRects.Add(new SKRect(halfW + gap, halfH + gap, localArea.Width, localArea.Height));
         }
         else
         {
-            float halfW = (area.Width - gap) / 2f;
-            float halfH = (area.Height - gap) / 2f;
-            cellRects.Add(new SKRect(area.Left, area.Top, area.Left + halfW, area.Top + halfH));
-            cellRects.Add(new SKRect(area.Left + halfW + gap, area.Top, area.Right, area.Top + halfH));
-            cellRects.Add(new SKRect(area.Left, area.Top + halfH + gap, area.Left + halfW, area.Bottom));
-            cellRects.Add(new SKRect(area.Left + halfW + gap, area.Top + halfH + gap, area.Right, area.Bottom));
+            float halfW = (localArea.Width - gap) / 2f;
+            float halfH = (localArea.Height - gap) / 2f;
+            cellRects.Add(new SKRect(0, 0, halfW, halfH));
+            cellRects.Add(new SKRect(halfW + gap, 0, localArea.Width, halfH));
+            cellRects.Add(new SKRect(0, halfH + gap, halfW, localArea.Height));
+            cellRects.Add(new SKRect(halfW + gap, halfH + gap, localArea.Width, localArea.Height));
         }
 
         using var pillFont = new SKFont(bold, 12.5f);
         for (int i = 0; i < cellRects.Count && i < images.Count; i++)
         {
             var rect = cellRects[i];
-            DrawCenterCropped(canvas, images[i], rect);
+            DrawCenterCropped(oc, images[i], rect);
 
             bool cellIsVideo = slots is { Count: > 0 } && i < slots.Count
                 ? slots[i].IsVideo
@@ -1315,8 +1328,8 @@ public sealed class LinkCardRenderer
                 float cy = rect.MidY;
                 using var circle = MakePaint(accent.WithAlpha(228));
                 using var ring = new SKPaint { Color = SKColors.White, IsAntialias = true, IsStroke = true, StrokeWidth = 2.5f };
-                canvas.DrawCircle(cx, cy, r, circle);
-                canvas.DrawCircle(cx, cy, r, ring);
+                oc.DrawCircle(cx, cy, r, circle);
+                oc.DrawCircle(cx, cy, r, ring);
 
                 float triScale = r / 28f;
                 using var triBuilder = new SKPathBuilder();
@@ -1326,7 +1339,7 @@ public sealed class LinkCardRenderer
                 triBuilder.Close();
                 using var tri = triBuilder.Detach();
                 using var white = MakePaint(SKColors.White);
-                canvas.DrawPath(tri, white);
+                oc.DrawPath(tri, white);
 
                 string dur = slots is { Count: > 0 } && i < slots.Count ? slots[i].DurationText : "";
                 if (!string.IsNullOrWhiteSpace(dur))
@@ -1334,8 +1347,8 @@ public sealed class LinkCardRenderer
                     float dw = pillFont.MeasureText(dur) + 12;
                     var durRect = new SKRect(rect.Left + 8, rect.Bottom - 28, rect.Left + 8 + dw, rect.Bottom - 8);
                     using var durBg = MakePaint(new SKColor(0, 0, 0, 185));
-                    canvas.DrawRoundRect(new SKRoundRect(durRect, 5, 5), durBg);
-                    canvas.DrawText(dur, durRect.MidX, GetCenteredBaseline(durRect.MidY, pillFont), SKTextAlign.Center, pillFont, white);
+                    oc.DrawRoundRect(new SKRoundRect(durRect, 5, 5), durBg);
+                    oc.DrawText(dur, durRect.MidX, GetCenteredBaseline(durRect.MidY, pillFont), SKTextAlign.Center, pillFont, white);
                 }
             }
 
@@ -1343,20 +1356,25 @@ public sealed class LinkCardRenderer
             if (i == cellRects.Count - 1 && totalMediaCount > cellRects.Count)
             {
                 using var dim = MakePaint(new SKColor(0, 0, 0, 145));
-                canvas.DrawRect(rect, dim);
+                oc.DrawRect(rect, dim);
                 string more = $"+{totalMediaCount - cellRects.Count}";
                 using var moreFont = new SKFont(bold, 26);
                 using var white = MakePaint(SKColors.White);
-                canvas.DrawText(more, rect.MidX, GetCenteredBaseline(rect.MidY, moreFont), SKTextAlign.Center, moreFont, white);
+                oc.DrawText(more, rect.MidX, GetCenteredBaseline(rect.MidY, moreFont), SKTextAlign.Center, moreFont, white);
             }
         }
 
-        canvas.Restore();
+        // Single-pass shader DrawRoundRect eliminates double-alpha corner seams completely.
+        using var snap = offSurf.Snapshot();
+        using var shader = SKShader.CreateImage(snap, SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, SKMatrix.CreateTranslation(area.Left, area.Top));
+        using var paint = new SKPaint { IsAntialias = true, Shader = shader };
+        canvas.DrawRoundRect(new SKRoundRect(area, radius, radius), paint);
 
         if (borderColor.HasValue)
         {
             using var borderPaint = new SKPaint { Color = borderColor.Value, IsAntialias = true, IsStroke = true, StrokeWidth = 1f };
-            canvas.DrawRoundRect(new SKRoundRect(new SKRect(area.Left + 0.5f, area.Top + 0.5f, area.Right - 0.5f, area.Bottom - 0.5f), radius, radius), borderPaint);
+            float br = Math.Max(0f, radius - 0.5f);
+            canvas.DrawRoundRect(new SKRoundRect(new SKRect(area.Left + 0.5f, area.Top + 0.5f, area.Right - 0.5f, area.Bottom - 0.5f), br, br), borderPaint);
         }
     }
 
