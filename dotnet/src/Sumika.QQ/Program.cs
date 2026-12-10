@@ -206,6 +206,10 @@ app.MapPost("/api/config", async (HttpRequest req, CancellationToken ct) =>
         {
             incoming = incoming with { LinkTranslationAiApiKey = cur.LinkTranslationAiApiKey };
         }
+        if (incoming.LinkTranslationGoogleHtmlKey == "***")
+        {
+            incoming = incoming with { LinkTranslationGoogleHtmlKey = cur.LinkTranslationGoogleHtmlKey };
+        }
         var saved = store.SaveConfig(incoming);
         return Results.Json(new
         {
@@ -529,6 +533,7 @@ static QqHostConfig RedactSecrets(QqHostConfig cfg) => cfg with
 {
     AccessToken = string.IsNullOrWhiteSpace(cfg.AccessToken) ? "" : "***",
     LinkTranslationAiApiKey = string.IsNullOrWhiteSpace(cfg.LinkTranslationAiApiKey) ? "" : "***",
+    LinkTranslationGoogleHtmlKey = string.IsNullOrWhiteSpace(cfg.LinkTranslationGoogleHtmlKey) ? "" : "***",
 };
 
 static int ResolvePort(string[] cliArgs)

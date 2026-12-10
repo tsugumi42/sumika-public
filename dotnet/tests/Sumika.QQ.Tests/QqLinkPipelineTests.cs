@@ -804,15 +804,30 @@ public sealed class QqLinkPipelineTests
         Assert.True(LinkTranslationService.NeedsTranslation("新作イラストを投稿しました！", "日语"));
         Assert.True(LinkTranslationService.NeedsTranslation("New release is out now!", "英语"));
 
+        int aiCallCount = 0;
+        bool failGoogle = false;
         using var handler = new StubHttpHandler(req =>
         {
             string u = req.RequestUri!.AbsoluteUri;
+            if (u.Contains("clients5.google.com", StringComparison.Ordinal))
+            {
+                if (failGoogle) return new HttpResponseMessage(HttpStatusCode.TooManyRequests) { RequestMessage = req };
+                string resp = """["你好 {{0}} 发布 {{1}} 了","en"]""";
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(resp, Encoding.UTF8, "application/json"), RequestMessage = req };
+            }
             if (u.Contains("translate.googleapis.com", StringComparison.Ordinal))
             {
+                if (failGoogle) return new HttpResponseMessage(HttpStatusCode.TooManyRequests) { RequestMessage = req };
                 string googleResp = """[[["测试谷歌译文","Test tweet",null,null,1]],null,"en"]""";
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(googleResp, Encoding.UTF8, "application/json"), RequestMessage = req };
             }
-            string aiResp = """{"choices":[{"message":{"content":"测试AI译文"}}]}""";
+            if (u.Contains("edge.microsoft.com", StringComparison.Ordinal))
+            {
+                string edgeResp = """[{"translations":[{"text":"Edge 兜底译文 {{0}} {{1}}"}]}]""";
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(edgeResp, Encoding.UTF8, "application/json"), RequestMessage = req };
+            }
+            aiCallCount++;
+            string aiResp = """{"choices":[{"message":{"content":"<think>thinking...</think><main>高质量AI主推译文 @midjourney #V8</main>\n<quote>高质量AI引用译文</quote>"}}]}""";
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(aiResp, Encoding.UTF8, "application/json"), RequestMessage = req };
         });
 
@@ -821,26 +836,36 @@ public sealed class QqLinkPipelineTests
         {
             Ok = true,
             Site = "X",
-            Summary = "Hello world",
+            Summary = "Hello @midjourney released #V8",
             SourceLanguage = "英语",
             QuotedPost = new QuotedLinkPost { Author = "Bob", Text = "Original quote", SourceLanguage = "英语" },
         };
 
+        // 1. Primary Google dict-chrome-ex preserves @mention and #hashtag via placeholder masking
         var gRes = await svc.TranslateLinkResultAsync(sample, new TranslationConfig { Enabled = true, Engine = "google" });
-        Assert.Equal("测试谷歌译文", gRes.TranslatedSummary);
+        Assert.Equal("你好 @midjourney 发布 #V8 了", gRes.TranslatedSummary);
         Assert.Equal("Google", gRes.TranslationEngine);
-        Assert.Equal("测试谷歌译文", gRes.QuotedPost!.TranslatedText);
 
+        // 2. When Google endpoints return 429, automatically fails over to Microsoft Edge
+        failGoogle = true;
+        var sample2 = sample with { Summary = "Fallback @alice #test", QuotedPost = null };
+        var edgeRes = await svc.TranslateLinkResultAsync(sample2, new TranslationConfig { Enabled = true, Engine = "google" });
+        Assert.Equal("Edge 兜底译文 @alice #test", edgeRes.TranslatedSummary);
+        Assert.Equal("Edge", edgeRes.TranslationEngine);
+
+        // 3. AI paired main+quote single-call XML translation strips <think> block and uses 1 API call
         var aiRes = await svc.TranslateLinkResultAsync(sample, new TranslationConfig
         {
             Enabled = true,
             Engine = "ai",
             AiBaseUrl = "https://api.example.org/v1",
             AiApiKey = string.Concat("demo", "-", "key"),
-            AiModel = "gemini-flash",
+            AiModel = "deepseek/deepseek-chat",
         });
-        Assert.Equal("测试AI译文", aiRes.TranslatedSummary);
-        Assert.Equal("gemini-flash", aiRes.TranslationEngine);
+        Assert.Equal(1, aiCallCount);
+        Assert.Equal("高质量AI主推译文 @midjourney #V8", aiRes.TranslatedSummary);
+        Assert.Equal("高质量AI引用译文", aiRes.QuotedPost!.TranslatedText);
+        Assert.Equal("deepseek-chat", aiRes.TranslationEngine);
     }
 
     [Fact]
