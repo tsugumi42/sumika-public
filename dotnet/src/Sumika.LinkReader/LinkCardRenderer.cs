@@ -222,7 +222,7 @@ public sealed class LinkCardRenderer
                 + mainSecondaryLines.Count * mainSecondaryLineH;
         }
 
-        float mediaH = ComputeMediaGridHeight(images, contentW, maxSingleHeight: 400);
+        float mediaH = ComputeMediaGridHeight(images, contentW, maxSingleHeight: 1200);
 
         // Optional Quote Tweet box (unfolded + official top-of-translation attribution + divider)
         List<string> quotePrimaryLines = [];
@@ -337,7 +337,17 @@ public sealed class LinkCardRenderer
         if (mediaH > 0)
         {
             y += 14;
-            var mediaRect = new SKRect(pad, y, pad + contentW, y + mediaH);
+            float mediaBoxW = contentW;
+            if (images.Count == 1)
+            {
+                float natRatio = (float)images[0].Height / Math.Max(1, images[0].Width);
+                if (contentW * natRatio > mediaH + 1f)
+                {
+                    // Ultra-tall single image: shrink box width proportionally to avoid cropping.
+                    mediaBoxW = Math.Clamp(MathF.Round(mediaH / natRatio), 240f, contentW);
+                }
+            }
+            var mediaRect = new SKRect(pad, y, pad + mediaBoxW, y + mediaH);
             DrawMediaGrid(canvas, images, mediaRect, 16, p.MediaSlotBg, result.IsVideo, p.Accent, bold, gap: 2f, borderColor: mediaBorderColor, slots: result.MediaSlots, totalMediaCount: result.MediaCount);
             y += mediaH;
         }
@@ -637,7 +647,7 @@ public sealed class LinkCardRenderer
         {
             var bmp = images[0];
             float ratio = (float)bmp.Height / Math.Max(1, bmp.Width);
-            artH = Math.Clamp(MathF.Round(width * ratio), 260, images.Count > 1 ? 420 : 520);
+            artH = Math.Clamp(MathF.Round(width * ratio), images.Count > 1 ? 260 : 120, images.Count > 1 ? 420 : 1200);
             if (images.Count > 1)
             {
                 stripH = 114f;
@@ -1200,7 +1210,7 @@ public sealed class LinkCardRenderer
         if (images.Count == 1)
         {
             float ratio = (float)images[0].Height / Math.Max(1, images[0].Width);
-            return Math.Clamp(MathF.Round(width * ratio), 200, maxSingleHeight);
+            return Math.Clamp(MathF.Round(width * ratio), 80, maxSingleHeight);
         }
         return images.Count == 2 ? MathF.Round(width * 0.54f) : MathF.Round(width * 0.64f);
     }
