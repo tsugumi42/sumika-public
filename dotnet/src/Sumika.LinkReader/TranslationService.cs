@@ -53,7 +53,7 @@ public sealed partial class LinkTranslationService : IDisposable
             var sockets = new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate };
             if (!string.IsNullOrWhiteSpace(proxyUrl))
             {
-                sockets.Proxy = new WebProxy(proxyUrl);
+                sockets.Proxy = new WebProxy(proxyUrl, BypassOnLocal: true, BypassList: [@"^https?://(127\.0\.0\.1|localhost|\[::1\])(:|/|$)"]);
                 sockets.UseProxy = true;
             }
             _http = new HttpClient(sockets, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(25) };
@@ -486,7 +486,7 @@ public sealed partial class LinkTranslationService : IDisposable
         bool preferJsonObject,
         CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(config.AiBaseUrl) || string.IsNullOrWhiteSpace(config.AiApiKey))
+        if (string.IsNullOrWhiteSpace(config.AiBaseUrl))
         {
             return null;
         }
@@ -496,6 +496,12 @@ public sealed partial class LinkTranslationService : IDisposable
             if (!endpoint.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
             {
                 endpoint += "/chat/completions";
+            }
+
+            bool isLoopback = Uri.TryCreate(endpoint, UriKind.Absolute, out var epUri) && epUri.IsLoopback;
+            if (!isLoopback && string.IsNullOrWhiteSpace(config.AiApiKey))
+            {
+                return null;
             }
 
             string model = string.IsNullOrWhiteSpace(config.AiModel) ? "gpt-4o-mini" : config.AiModel.Trim();
@@ -539,7 +545,10 @@ public sealed partial class LinkTranslationService : IDisposable
         }
 
         using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        if (!string.IsNullOrWhiteSpace(apiKey))
+        {
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        }
         req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
         using var resp = await _http.SendAsync(req, ct);
         if (!resp.IsSuccessStatusCode) return (resp.StatusCode, null);
