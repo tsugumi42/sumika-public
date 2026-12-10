@@ -365,6 +365,30 @@ app.MapPost("/api/storage/archive", async (HttpRequest req, CancellationToken ct
     }, SumikaJson.Options);
 });
 
+app.MapPost("/api/storage/import-legacy", async (HttpRequest req, CancellationToken ct) =>
+{
+    try
+    {
+        using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: ct);
+        string path = doc.RootElement.TryGetProperty("path", out var p) ? (p.GetString() ?? "") : "";
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return Results.BadRequest(new { ok = false, error = "missing path" });
+        }
+        var report = store.ImportLegacyGoDb(path);
+        return Results.Json(new
+        {
+            ok = true,
+            import = report,
+            db = store.GetStorageStats(),
+        }, SumikaJson.Options);
+    }
+    catch (Exception ex)
+    {
+        return Results.BadRequest(new { ok = false, error = ex.Message });
+    }
+});
+
 app.MapGet("/api/links/recent", (int? limit) => Results.Json(new
 {
     ok = true,

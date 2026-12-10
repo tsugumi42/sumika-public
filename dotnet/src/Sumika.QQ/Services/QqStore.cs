@@ -22,6 +22,15 @@ public sealed record QqArchiveReport(
     long ArchiveBytes,
     long CutoffMs);
 
+public sealed record QqLegacyImportReport(
+    int MessagesScanned,
+    int MessagesInserted,
+    int LinksScanned,
+    int LinksInserted,
+    long SourceDbBytes,
+    long TargetDbBytes,
+    long ElapsedMs);
+
 public sealed class QqStore : IDisposable
 {
     private const int CurrentSchemaVersion = 2;
@@ -466,6 +475,292 @@ public sealed class QqStore : IDisposable
             return new QqArchiveReport(rows.Count, finalPath, archiveBytes, cutoffMs);
         }
     }
+
+    public QqLegacyImportReport ImportLegacyGoDb(string legacyDbPath)
+    {
+        string fullPath = Path.GetFullPath(legacyDbPath);
+        if (!File.Exists(fullPath))
+        {
+            throw new FileNotFoundException("legacy qq.db not found", fullPath);
+        }
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        long sourceBytes = new FileInfo(fullPath).Length;
+        int msgScanned = 0;
+        int msgInserted = 0;
+        int linkScanned = 0;
+        int linkInserted = 0;
+
+        using var src = new SqliteConnection($"Data Source={fullPath};Mode=ReadOnly;Pooling=False");
+        src.Open();
+
+        // 1. Preload people nicknames and platform message_id mapping.
+        var people = new Dictionary<long, string>();
+        using (var cmd = src.CreateCommand())
+        {
+            cmd.CommandText = "SELECT uid, nickname FROM qq_people;";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (long.TryParse(r.GetValue(0)?.ToString(), out long uid))
+                {
+                    string nick = r.IsDBNull(1) ? "" : r.GetString(1);
+                    if (!string.IsNullOrWhiteSpace(nick)) people[uid] = nick.Trim();
+                }
+            }
+        }
+
+        var seqToPlatformId = new Dictionary<long, long>();
+        using (var cmd = src.CreateCommand())
+        {
+            cmd.CommandText = "SELECT event_seq, platform_id FROM channel_msgs;";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                long seq = r.GetInt64(0);
+                if (!r.IsDBNull(1) && long.TryParse(r.GetValue(1)?.ToString(), out long pid) && pid != 0)
+                {
+                    seqToPlatformId[seq] = pid;
+                }
+            }
+        }
+
+        var snapshots = new Dictionary<string, string>(StringComparer.Ordinal);
+        using (var cmd = src.CreateCommand())
+        {
+            cmd.CommandText = "SELECT hash, CAST(result_json AS TEXT) FROM link_snapshots;";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (!r.IsDBNull(0) && !r.IsDBNull(1))
+                {
+                    snapshots[r.GetString(0)] = r.GetString(1);
+                }
+            }
+        }
+
+        lock (_lock)
+        {
+            using var tx = _db.BeginTransaction();
+
+            using (var insMsg = _db.CreateCommand())
+            {
+                insMsg.Transaction = tx;
+                insMsg.CommandText = """
+                    INSERT OR IGNORE INTO messages (
+                        conv_id, user_id, self_id, message_id, sender_name,
+                        plain_text, image_urls_json, urls_json, occurred_at_ms, is_backfill
+                    ) VALUES (
+                        $cid, $uid, 0, $mid, $sender,
+                        $text, NULL, $urls, $occ, 1
+                    );
+                    """;
+                var pCid = insMsg.Parameters.Add("$cid", SqliteType.Integer);
+                var pUid = insMsg.Parameters.Add("$uid", SqliteType.Integer);
+                var pMid = insMsg.Parameters.Add("$mid", SqliteType.Integer);
+                var pSender = insMsg.Parameters.Add("$sender", SqliteType.Text);
+                var pText = insMsg.Parameters.Add("$text", SqliteType.Text);
+                var pUrls = insMsg.Parameters.Add("$urls", SqliteType.Text);
+                var pOcc = insMsg.Parameters.Add("$occ", SqliteType.Integer);
+
+                using var q = src.CreateCommand();
+                q.CommandText = """
+                    SELECT seq, conversation, actor_kind, actor_id, text, created_at
+                    FROM events
+                    WHERE kind = 'message'
+                    ORDER BY seq ASC;
+                    """;
+                using var r = q.ExecuteReader();
+                while (r.Read())
+                {
+                    msgScanned++;
+                    long seq = r.GetInt64(0);
+                    string rawConv = r.IsDBNull(1) ? "" : r.GetString(1);
+                    if (!TryNormalizeLegacyConversation(rawConv, out string convKey, out string msgType, out long? gid))
+                    {
+                        continue;
+                    }
+
+                    string actorKind = r.IsDBNull(2) ? "" : r.GetString(2);
+                    string actorId = r.IsDBNull(3) ? "" : r.GetString(3);
+                    long uid = ParseLegacyActorUid(actorId);
+                    string senderName = uid > 0 && people.TryGetValue(uid, out string? nick)
+                        ? nick
+                        : (!string.IsNullOrWhiteSpace(actorKind) ? actorKind : actorId);
+                    string text = r.IsDBNull(4) ? "" : r.GetString(4);
+                    long occ = r.IsDBNull(5) ? 0 : r.GetInt64(5);
+                    if (occ > 0 && occ < 10_000_000_000L) occ *= 1000L;
+
+                    long mid = seqToPlatformId.TryGetValue(seq, out long pid) ? pid : -(10_000_000_000L + seq);
+                    var urls = UrlExtractor.ExtractUrls(text);
+
+                    long cid = GetOrCreateConversationIdLocked(convKey, msgType, gid, tx);
+                    pCid.Value = cid;
+                    pUid.Value = uid;
+                    pMid.Value = mid;
+                    pSender.Value = senderName;
+                    pText.Value = text;
+                    pUrls.Value = urls.Count > 0 ? JsonSerializer.Serialize(urls, SumikaJson.Options) : DBNull.Value;
+                    pOcc.Value = occ;
+
+                    msgInserted += insMsg.ExecuteNonQuery();
+                }
+            }
+
+            // 2. Migrate message_links + link_snapshots into Brotli-compressed link_results.
+            using (var insLink = _db.CreateCommand())
+            {
+                insLink.Transaction = tx;
+                insLink.CommandText = """
+                    INSERT OR IGNORE INTO link_results (
+                        id, conversation_key, source_message_id, source_user_id,
+                        result_codec, result_blob, replied, reply_decision, recorded_at_ms
+                    ) VALUES (
+                        $id, $conv, $mid, 0,
+                        $codec, $blob, 0, 'legacy_migrated', $at
+                    );
+                    """;
+                var pId = insLink.Parameters.Add("$id", SqliteType.Text);
+                var pConv = insLink.Parameters.Add("$conv", SqliteType.Text);
+                var pMid = insLink.Parameters.Add("$mid", SqliteType.Integer);
+                var pCodec = insLink.Parameters.Add("$codec", SqliteType.Integer);
+                var pBlob = insLink.Parameters.Add("$blob", SqliteType.Blob);
+                var pAt = insLink.Parameters.Add("$at", SqliteType.Integer);
+
+                using var ql = src.CreateCommand();
+                ql.CommandText = """
+                    SELECT ml.conversation, ml.message_seq, ml.clean_url,
+                           CAST(ml.result_json AS TEXT), ml.snapshot, ifnull(e.created_at, 0)
+                    FROM message_links ml
+                    LEFT JOIN events e ON e.seq = ml.message_seq;
+                    """;
+                using var r = ql.ExecuteReader();
+                while (r.Read())
+                {
+                    linkScanned++;
+                    string rawConv = r.IsDBNull(0) ? "" : r.GetString(0);
+                    if (!TryNormalizeLegacyConversation(rawConv, out string convKey, out _, out _))
+                    {
+                        continue;
+                    }
+                    long seq = r.GetInt64(1);
+                    string cleanUrl = r.IsDBNull(2) ? "" : r.GetString(2);
+                    string rawJson = r.IsDBNull(3) ? "" : r.GetString(3);
+                    string snapHash = r.IsDBNull(4) ? "" : r.GetString(4);
+                    long atMs = r.IsDBNull(5) ? 0 : r.GetInt64(5);
+                    if (atMs > 0 && atMs < 10_000_000_000L) atMs *= 1000L;
+
+                    if (string.IsNullOrWhiteSpace(rawJson) && !string.IsNullOrWhiteSpace(snapHash))
+                    {
+                        snapshots.TryGetValue(snapHash, out rawJson!);
+                    }
+
+                    var parsed = ParseLegacyLinkResult(cleanUrl, rawJson);
+                    var (codec, blob) = EncodeLinkResult(parsed);
+                    long mid = seqToPlatformId.TryGetValue(seq, out long pid) ? pid : -(10_000_000_000L + seq);
+
+                    pId.Value = $"legacy:{seq}:{linkScanned}";
+                    pConv.Value = convKey;
+                    pMid.Value = mid;
+                    pCodec.Value = codec;
+                    pBlob.Value = blob;
+                    pAt.Value = atMs;
+                    linkInserted += insLink.ExecuteNonQuery();
+                }
+            }
+
+            tx.Commit();
+
+            using var vac = _db.CreateCommand();
+            vac.CommandText = "PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);";
+            vac.ExecuteNonQuery();
+        }
+
+        sw.Stop();
+        long targetBytes = File.Exists(DbPath) ? new FileInfo(DbPath).Length : 0;
+        return new QqLegacyImportReport(msgScanned, msgInserted, linkScanned, linkInserted, sourceBytes, targetBytes, sw.ElapsedMilliseconds);
+    }
+
+    private static bool TryNormalizeLegacyConversation(string raw, out string convKey, out string msgType, out long? gid)
+    {
+        convKey = "";
+        msgType = "group";
+        gid = null;
+        string s = raw.Trim();
+        if (s.StartsWith("qq:group:", StringComparison.OrdinalIgnoreCase) && long.TryParse(s["qq:group:".Length..], out long g))
+        {
+            convKey = $"group:{g}";
+            msgType = "group";
+            gid = g;
+            return true;
+        }
+        if (s.StartsWith("qq:private:", StringComparison.OrdinalIgnoreCase) && long.TryParse(s["qq:private:".Length..], out long u))
+        {
+            convKey = $"private:{u}";
+            msgType = "private";
+            gid = null;
+            return true;
+        }
+        return false;
+    }
+
+    private static long ParseLegacyActorUid(string actorId)
+    {
+        if (string.IsNullOrWhiteSpace(actorId)) return 0;
+        string s = actorId.Trim();
+        if (s.StartsWith("qq:", StringComparison.OrdinalIgnoreCase)) s = s[3..];
+        return long.TryParse(s, out long uid) ? uid : 0;
+    }
+
+    private static LinkParseResult ParseLegacyLinkResult(string cleanUrl, string? rawJson)
+    {
+        if (!string.IsNullOrWhiteSpace(rawJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(rawJson);
+                var root = doc.RootElement;
+                if (root.ValueKind == JsonValueKind.Object)
+                {
+                    string site = ReadJsonString(root, "platform");
+                    if (string.IsNullOrWhiteSpace(site)) site = ReadJsonString(root, "site");
+                    string title = ReadJsonString(root, "title");
+                    string author = ReadJsonString(root, "author");
+                    if (string.IsNullOrWhiteSpace(author) && root.TryGetProperty("owner", out var ow) && ow.ValueKind == JsonValueKind.Object)
+                    {
+                        author = ReadJsonString(ow, "name");
+                    }
+                    string summary = ReadJsonString(root, "summary");
+                    if (string.IsNullOrWhiteSpace(summary)) summary = ReadJsonString(root, "description");
+                    if (string.IsNullOrWhiteSpace(summary)) summary = ReadJsonString(root, "text");
+                    if (summary.Length > 320) summary = summary[..320] + "…";
+                    string canonical = ReadJsonString(root, "clean_url");
+                    if (string.IsNullOrWhiteSpace(canonical)) canonical = cleanUrl;
+
+                    return new LinkParseResult
+                    {
+                        Ok = true,
+                        Site = string.IsNullOrWhiteSpace(site) ? "Legacy" : site,
+                        Title = title,
+                        Author = author,
+                        Summary = summary,
+                        CanonicalUrl = canonical,
+                    };
+                }
+            }
+            catch { }
+        }
+
+        return new LinkParseResult
+        {
+            Ok = true,
+            Site = "Legacy",
+            CanonicalUrl = cleanUrl,
+        };
+    }
+
+    private static string ReadJsonString(JsonElement obj, string prop) =>
+        obj.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.String ? (el.GetString() ?? "") : "";
 
     private void InitSchema()
     {
