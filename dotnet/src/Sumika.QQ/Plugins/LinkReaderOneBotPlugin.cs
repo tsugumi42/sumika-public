@@ -93,9 +93,14 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     ? parsed.VideoUrls.Take(4).Select(u => TryFetchBytesAsync(u, ct)).ToArray()
                     : [];
 
+                Task<(byte[]? GifBytes, byte[]? FallbackMp4)>[] gifPrefetchTasks = ctx.Config.LinkAttachOriginalImages && parsed.GifUrls.Count > 0
+                    ? parsed.GifUrls.Take(4).Select(u => FetchAndConvertGifAsync(u, ct)).ToArray()
+                    : [];
+
+                var gifFallbackVideos = new List<byte[]>();
                 if (assetsTask is not null)
                 {
-                    await Task.WhenAll(translateTask, assetsTask);
+                    await Task.WhenAll(gifPrefetchTasks.Cast<Task>().Concat([translateTask, assetsTask]));
                     parsed = translateTask.Result;
                     var (avatarBytes, mediaImages, photoImages, quoteAvatarBytes, quoteThumbBytes, linkCardImageBytes, articleCoverBytes) = assetsTask.Result;
                     cardPng = _cardRenderer.RenderPng(parsed, new CardRenderOptions
@@ -113,6 +118,12 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     if (ctx.Config.LinkAttachOriginalImages && photoImages.Count > 0)
                     {
                         originalImages = photoImages.Select(b => MediaCacheService.PrepareImageForQq(b)).ToList();
+                    }
+                    foreach (var gTask in gifPrefetchTasks)
+                    {
+                        var (gifBytes, fallbackMp4) = gTask.Result;
+                        if (gifBytes is { Length: > 0 }) originalImages.Add(gifBytes);
+                        else if (ctx.Config.LinkSendVideo && fallbackMp4 is { Length: > 0 }) gifFallbackVideos.Add(fallbackMp4);
                     }
                 }
                 else
@@ -142,7 +153,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 }
 
                 // Collect prefetched videos once so both primary and cross-forwarded groups reuse the same bytes.
-                var readyVideos = new List<byte[]>();
+                var readyVideos = new List<byte[]>(gifFallbackVideos);
                 if (videoPrefetchTasks.Length > 0 && (replied || crossTargets.Count > 0))
                 {
                     foreach (var vTask in videoPrefetchTasks)
@@ -486,6 +497,14 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
             }
         }
         return (avatarTask.Result, cardImages, originalPhotos, qAvatarTask.Result, qThumbTask.Result, lcImgTask.Result, artCoverTask.Result);
+    }
+
+    private async Task<(byte[]? GifBytes, byte[]? FallbackMp4)> FetchAndConvertGifAsync(string url, CancellationToken ct)
+    {
+        byte[]? mp4 = await TryFetchBytesAsync(url, ct);
+        if (mp4 is not { Length: > 0 }) return (null, null);
+        byte[]? gif = await _mediaCache.TryConvertMp4ToGifAsync(mp4, ct: ct);
+        return gif is { Length: > 0 } ? (gif, null) : (null, mp4);
     }
 
     private async Task<byte[]?> TryFetchBytesAsync(string? url, CancellationToken ct)

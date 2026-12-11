@@ -28,6 +28,7 @@ public sealed record LinkMediaSlot
 {
     public string ThumbnailUrl { get; init; } = "";
     public bool IsVideo { get; init; }
+    public bool IsGif { get; init; }
     public string DurationText { get; init; } = "";
 }
 
@@ -113,6 +114,7 @@ public sealed record LinkParseResult
     public Dictionary<string, string> Stats { get; init; } = [];
     public List<string> ImageUrls { get; init; } = [];
     public List<string> VideoUrls { get; init; } = [];
+    public List<string> GifUrls { get; init; } = [];
     public List<string> Tags { get; init; } = [];
     public bool FromCache { get; init; }
     public long FetchedAtMs { get; init; }

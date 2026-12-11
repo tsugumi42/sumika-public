@@ -216,6 +216,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
 
         var images = new List<string>();
         var videos = new List<string>();
+        var gifUrls = new List<string>();
         var mediaSlots = new List<LinkMediaSlot>();
         if (tweet.TryGetProperty("media", out var media)
             && media.ValueKind == JsonValueKind.Object)
@@ -225,12 +226,17 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
                 foreach (var item in allArr.EnumerateArray())
                 {
                     string mType = item.TryGetProperty("type", out var mt) ? (mt.GetString() ?? "") : "";
-                    if (string.Equals(mType, "video", StringComparison.OrdinalIgnoreCase) || string.Equals(mType, "gif", StringComparison.OrdinalIgnoreCase))
+                    bool isGif = string.Equals(mType, "gif", StringComparison.OrdinalIgnoreCase);
+                    if (string.Equals(mType, "video", StringComparison.OrdinalIgnoreCase) || isGif)
                     {
                         string vUrl = item.TryGetProperty("url", out var vu) ? (vu.GetString() ?? "") : "";
                         string thUrl = item.TryGetProperty("thumbnail_url", out var th) ? (th.GetString() ?? "") : "";
                         long durSec = (long)Math.Round(item.TryGetProperty("duration", out var dEl) && dEl.TryGetDouble(out double dv) ? dv : 0);
-                        if (!string.IsNullOrWhiteSpace(vUrl)) videos.Add(vUrl);
+                        if (!string.IsNullOrWhiteSpace(vUrl))
+                        {
+                            if (isGif) gifUrls.Add(vUrl);
+                            else videos.Add(vUrl);
+                        }
                         if (!string.IsNullOrWhiteSpace(thUrl))
                         {
                             images.Add(thUrl);
@@ -238,7 +244,8 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
                             {
                                 ThumbnailUrl = thUrl,
                                 IsVideo = true,
-                                DurationText = string.Equals(mType, "gif", StringComparison.OrdinalIgnoreCase) ? "GIF" : LinkHttpHelper.FormatDuration(durSec),
+                                IsGif = isGif,
+                                DurationText = isGif ? "GIF" : LinkHttpHelper.FormatDuration(durSec),
                             });
                         }
                     }
@@ -396,6 +403,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             SourceLanguage = srcLang,
             ImageUrls = images,
             VideoUrls = videos,
+            GifUrls = gifUrls,
             FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
         };
     }
@@ -733,6 +741,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
 
         var images = new List<string>();
         var videos = new List<string>();
+        var gifUrls = new List<string>();
         var mediaSlots = new List<LinkMediaSlot>();
         if (legacy.TryGetProperty("extended_entities", out var extEnt) && extEnt.ValueKind == JsonValueKind.Object
             && extEnt.TryGetProperty("media", out var mediaArr) && mediaArr.ValueKind == JsonValueKind.Array)
@@ -769,7 +778,12 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
                             }
                         }
                     }
-                    if (!string.IsNullOrWhiteSpace(bestMp4)) videos.Add(bestMp4);
+                    bool isGif = mType == "animated_gif";
+                    if (!string.IsNullOrWhiteSpace(bestMp4))
+                    {
+                        if (isGif) gifUrls.Add(bestMp4);
+                        else videos.Add(bestMp4);
+                    }
                     if (!string.IsNullOrWhiteSpace(mUrl))
                     {
                         images.Add(mUrl);
@@ -777,7 +791,8 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
                         {
                             ThumbnailUrl = mUrl,
                             IsVideo = true,
-                            DurationText = mType == "animated_gif" ? "GIF" : LinkHttpHelper.FormatDuration((long)Math.Round(durMs / 1000.0)),
+                            IsGif = isGif,
+                            DurationText = isGif ? "GIF" : LinkHttpHelper.FormatDuration((long)Math.Round(durMs / 1000.0)),
                         });
                     }
                 }
@@ -835,6 +850,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             SourceLanguage = srcLang,
             ImageUrls = images,
             VideoUrls = videos,
+            GifUrls = gifUrls,
             FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
         };
     }

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using SkiaSharp;
@@ -621,6 +622,126 @@ public sealed class MediaCacheService : IDisposable
                 ? img.Encode(SKEncodedImageFormat.Png, 90)
                 : img.Encode(SKEncodedImageFormat.Jpeg, 92);
             return encoded?.ToArray();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Converts a looping MP4 clip (e.g. X/Twitter GIF) to an optimized animated GIF using a single-pass
+    /// ffmpeg palettegen/paletteuse pipeline with diff-rectangle compression and adaptive size fallback.
+    /// Returns null if ffmpeg is unavailable or output exceeds maxBytes.
+    /// </summary>
+    public async Task<byte[]?> TryConvertMp4ToGifAsync(byte[] mp4Bytes, int maxBytes = 15 * 1024 * 1024, CancellationToken ct = default)
+    {
+        if (mp4Bytes is not { Length: > 64 }) return null;
+        if (mp4Bytes[0] == 0x47 && mp4Bytes[1] == 0x49 && mp4Bytes[2] == 0x46 && mp4Bytes[3] == 0x38) return mp4Bytes;
+
+        string hash = Convert.ToHexString(SHA256.HashData(mp4Bytes)).ToLowerInvariant();
+        string? cachedPath = !string.IsNullOrWhiteSpace(_options.DiskCacheDir)
+            ? Path.Combine(_options.DiskCacheDir, $"gif_{hash[..24]}.gif")
+            : null;
+        if (cachedPath is not null && File.Exists(cachedPath))
+        {
+            try
+            {
+                byte[] hit = await File.ReadAllBytesAsync(cachedPath, ct);
+                if (hit.Length > 16 && hit.Length <= maxBytes) return hit;
+            }
+            catch { }
+        }
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-gif-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string inPath = Path.Combine(tempDir, "in.mp4");
+        string outPath = Path.Combine(tempDir, "out.gif");
+        try
+        {
+            await File.WriteAllBytesAsync(inPath, mp4Bytes, ct);
+
+            // Pass 1: crisp 15fps, <=480px width (never upscales small GIFs), 192-color diff palette + rectangle diff mode.
+            byte[]? gif = await RunFfmpegGifPassAsync(inPath, outPath, fps: 15, maxWidth: 480, maxColors: 192, ct);
+            if (gif is { Length: > 8 * 1024 * 1024 })
+            {
+                // Pass 2: tighter budget for long/high-res animations to keep QQ upload snappy.
+                byte[]? smaller = await RunFfmpegGifPassAsync(inPath, outPath, fps: 12, maxWidth: 360, maxColors: 128, ct);
+                if (smaller is { Length: > 16 } && smaller.Length < gif.Length)
+                {
+                    gif = smaller;
+                }
+            }
+
+            if (gif is not { Length: > 16 } || gif.Length > maxBytes) return null;
+
+            if (cachedPath is not null)
+            {
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(cachedPath)!);
+                    await File.WriteAllBytesAsync(cachedPath, gif, ct);
+                }
+                catch { }
+            }
+            return gif;
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    private static async Task<byte[]?> RunFfmpegGifPassAsync(string inPath, string outPath, int fps, int maxWidth, int maxColors, CancellationToken ct)
+    {
+        try
+        {
+            if (File.Exists(outPath)) File.Delete(outPath);
+            string filter = $"fps={fps},scale='min({maxWidth},iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors={maxColors}:stats_mode=diff[p];[s1][p]paletteuse=dither=sierra2_4a:diff_mode=rectangle";
+            var psi = new ProcessStartInfo
+            {
+                FileName = "ffmpeg",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            psi.ArgumentList.Add("-y");
+            psi.ArgumentList.Add("-hide_banner");
+            psi.ArgumentList.Add("-loglevel");
+            psi.ArgumentList.Add("error");
+            psi.ArgumentList.Add("-i");
+            psi.ArgumentList.Add(inPath);
+            psi.ArgumentList.Add("-an");
+            psi.ArgumentList.Add("-sn");
+            psi.ArgumentList.Add("-dn");
+            psi.ArgumentList.Add("-filter_complex");
+            psi.ArgumentList.Add(filter);
+            psi.ArgumentList.Add("-loop");
+            psi.ArgumentList.Add("0");
+            psi.ArgumentList.Add("-f");
+            psi.ArgumentList.Add("gif");
+            psi.ArgumentList.Add(outPath);
+
+            using var proc = Process.Start(psi);
+            if (proc is null) return null;
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
+            Task<string> stderrTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
+            try
+            {
+                await proc.WaitForExitAsync(timeoutCts.Token);
+            }
+            catch
+            {
+                try { proc.Kill(entireProcessTree: true); } catch { }
+                return null;
+            }
+            try { await stderrTask; } catch { }
+
+            if (proc.ExitCode != 0 || !File.Exists(outPath)) return null;
+            return await File.ReadAllBytesAsync(outPath, ct);
         }
         catch
         {

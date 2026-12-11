@@ -2060,31 +2060,37 @@ public sealed class LinkCardRenderer
             var rect = cellRects[i];
             DrawCenterCropped(oc, images[i], rect);
 
+            bool cellIsGif = slots is { Count: > 0 } && i < slots.Count
+                && (slots[i].IsGif || string.Equals(slots[i].DurationText, "GIF", StringComparison.OrdinalIgnoreCase));
             bool cellIsVideo = slots is { Count: > 0 } && i < slots.Count
                 ? slots[i].IsVideo
                 : (images.Count == 1 && isVideoFallback);
 
-            if (cellIsVideo)
+            if (cellIsVideo || cellIsGif)
             {
-                float r = images.Count == 1 ? 28f : 21f;
-                float cx = rect.MidX;
-                float cy = rect.MidY;
-                using var circle = MakePaint(accent.WithAlpha(228));
-                using var ring = new SKPaint { Color = SKColors.White, IsAntialias = true, IsStroke = true, StrokeWidth = 2.5f };
-                oc.DrawCircle(cx, cy, r, circle);
-                oc.DrawCircle(cx, cy, r, ring);
-
-                float triScale = r / 28f;
-                using var triBuilder = new SKPathBuilder();
-                triBuilder.MoveTo(cx - 7f * triScale, cy - 10.5f * triScale);
-                triBuilder.LineTo(cx + 12.5f * triScale, cy);
-                triBuilder.LineTo(cx - 7f * triScale, cy + 10.5f * triScale);
-                triBuilder.Close();
-                using var tri = triBuilder.Detach();
                 using var white = MakePaint(SKColors.White);
-                oc.DrawPath(tri, white);
+                if (!cellIsGif)
+                {
+                    float r = images.Count == 1 ? 28f : 21f;
+                    float cx = rect.MidX;
+                    float cy = rect.MidY;
+                    using var circle = MakePaint(accent.WithAlpha(228));
+                    using var ring = new SKPaint { Color = SKColors.White, IsAntialias = true, IsStroke = true, StrokeWidth = 2.5f };
+                    oc.DrawCircle(cx, cy, r, circle);
+                    oc.DrawCircle(cx, cy, r, ring);
+
+                    float triScale = r / 28f;
+                    using var triBuilder = new SKPathBuilder();
+                    triBuilder.MoveTo(cx - 7f * triScale, cy - 10.5f * triScale);
+                    triBuilder.LineTo(cx + 12.5f * triScale, cy);
+                    triBuilder.LineTo(cx - 7f * triScale, cy + 10.5f * triScale);
+                    triBuilder.Close();
+                    using var tri = triBuilder.Detach();
+                    oc.DrawPath(tri, white);
+                }
 
                 string dur = slots is { Count: > 0 } && i < slots.Count ? slots[i].DurationText : "";
+                if (string.IsNullOrWhiteSpace(dur) && cellIsGif) dur = "GIF";
                 if (!string.IsNullOrWhiteSpace(dur))
                 {
                     float dw = pillFont.MeasureText(dur) + 12;
