@@ -78,6 +78,8 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
             else
             {
                 byte[]? cardPng = null;
+                byte[]? fullCardCached = null;
+                Func<byte[]>? renderFullCard = null;
                 List<byte[]> originalImages = [];
 
                 // Pipeline translation, card asset downloads, and background video prefetch in parallel.
@@ -103,7 +105,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     await Task.WhenAll(gifPrefetchTasks.Cast<Task>().Concat([translateTask, assetsTask]));
                     parsed = translateTask.Result;
                     var (avatarBytes, mediaImages, photoImages, quoteAvatarBytes, quoteThumbBytes, linkCardImageBytes, articleCoverBytes) = assetsTask.Result;
-                    cardPng = _cardRenderer.RenderPng(parsed, new CardRenderOptions
+                    var fullCardOpts = new CardRenderOptions
                     {
                         Theme = "auto",
                         XBrandStyle = ctx.Config.LinkXBrandStyle,
@@ -114,7 +116,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                         QuoteThumbBytes = quoteThumbBytes,
                         LinkCardImageBytes = linkCardImageBytes,
                         ArticleCoverBytes = articleCoverBytes,
-                    });
+                    };
                     if (ctx.Config.LinkAttachOriginalImages && photoImages.Count > 0)
                     {
                         originalImages = photoImages.Select(b => MediaCacheService.PrepareImageForQq(b)).ToList();
@@ -124,6 +126,23 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                         var (gifBytes, fallbackMp4) = gTask.Result;
                         if (gifBytes is { Length: > 0 }) originalImages.Add(gifBytes);
                         else if (ctx.Config.LinkSendVideo && fallbackMp4 is { Length: > 0 }) gifFallbackVideos.Add(fallbackMp4);
+                    }
+                    // For single-photo inline posts, omit the duplicate photo from the primary card;
+                    // keep full embedded media for 2+ photo collages, videos/GIFs, forward splits, and card-only fallbacks.
+                    bool omitSinglePhotoOnCard = ctx.Config.LinkAttachOriginalImages
+                        && photoImages.Count == 1
+                        && mediaImages.Count == 1
+                        && originalImages.Count == 1
+                        && parsed.VideoUrls.Count == 0
+                        && parsed.GifUrls.Count == 0;
+                    if (omitSinglePhotoOnCard)
+                    {
+                        cardPng = _cardRenderer.RenderPng(parsed, fullCardOpts with { MediaImages = [] });
+                        renderFullCard = () => fullCardCached ??= _cardRenderer.RenderPng(parsed, fullCardOpts);
+                    }
+                    else
+                    {
+                        cardPng = _cardRenderer.RenderPng(parsed, fullCardOpts);
                     }
                 }
                 else
@@ -143,12 +162,12 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     if (ev.MessageType == "group" && ev.GroupId.HasValue)
                     {
                         (replied, decision) = await DeliverToGroupAsync(
-                            ctx.Sender, ctx.Config, ev.GroupId.Value, ev.MessageId, parsed, replyText, cardPng, originalImages, fwdDisplay, ct);
+                            ctx.Sender, ctx.Config, ev.GroupId.Value, ev.MessageId, parsed, replyText, cardPng, originalImages, fwdDisplay, renderFullCard, ct);
                     }
                     else
                     {
                         (replied, decision) = await DeliverToPrivateAsync(
-                            ctx.Sender, ctx.Config, ev.UserId, ev.MessageId, parsed, replyText, cardPng, originalImages, fwdDisplay, ct);
+                            ctx.Sender, ctx.Config, ev.UserId, ev.MessageId, parsed, replyText, cardPng, originalImages, fwdDisplay, renderFullCard, ct);
                     }
                 }
 
@@ -181,7 +200,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 {
                     await Task.Delay(400, ct);
                     var (cOk, _) = await DeliverToGroupAsync(
-                        ctx.Sender, ctx.Config, targetGroupId, replyMessageId: null, parsed, replyText, cardPng, originalImages, fwdDisplay, ct);
+                        ctx.Sender, ctx.Config, targetGroupId, replyMessageId: null, parsed, replyText, cardPng, originalImages, fwdDisplay, renderFullCard, ct);
                     if (cOk)
                     {
                         crossSent++;
@@ -275,6 +294,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
         byte[]? cardPng,
         List<byte[]> originalImages,
         ForwardDisplayOptions? fwdDisplay,
+        Func<byte[]>? renderFullCard,
         CancellationToken ct)
     {
         int totalImages = (cardPng is { Length: > 0 } ? 1 : 0) + originalImages.Count;
@@ -289,7 +309,8 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
         if (splitToForward)
         {
             // Never clean-reencode or rotate the rendered card image; only original attachments get transformed on retry.
-            bool sentCard = await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, [cardPng!], ct);
+            byte[] splitCard = renderFullCard?.Invoke() ?? cardPng!;
+            bool sentCard = await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, [splitCard], ct);
             await Task.Delay(350, ct);
             bool sentFwd = await sender.SendGroupForwardImagesAsync(groupId, fwdTitle, originalImages, fwdDisplay, ct);
             bool fwdRecovered = false;
@@ -368,7 +389,8 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
         if (cardPng is { Length: > 0 } && originalImages.Count > 0)
         {
             await Task.Delay(350, ct);
-            if (await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, [cardPng], ct))
+            byte[] fallbackCard = renderFullCard?.Invoke() ?? cardPng;
+            if (await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, [fallbackCard], ct))
             {
                 return (true, "replied_card_only_fallback");
             }
@@ -387,6 +409,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
         byte[]? cardPng,
         List<byte[]> originalImages,
         ForwardDisplayOptions? fwdDisplay,
+        Func<byte[]>? renderFullCard,
         CancellationToken ct)
     {
         int totalImages = (cardPng is { Length: > 0 } ? 1 : 0) + originalImages.Count;
@@ -400,7 +423,8 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
 
         if (splitToForward)
         {
-            bool sentCard = await sender.SendPrivateRichAsync(userId, replyMessageId, replyText, [cardPng!], ct);
+            byte[] splitCard = renderFullCard?.Invoke() ?? cardPng!;
+            bool sentCard = await sender.SendPrivateRichAsync(userId, replyMessageId, replyText, [splitCard], ct);
             await Task.Delay(350, ct);
             bool sentFwd = await sender.SendPrivateForwardImagesAsync(userId, fwdTitle, originalImages, fwdDisplay, ct);
             if (!sentCard && !sentFwd)
@@ -422,7 +446,8 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
         if (cardPng is { Length: > 0 } && originalImages.Count > 0)
         {
             await Task.Delay(350, ct);
-            if (await sender.SendPrivateRichAsync(userId, replyMessageId, replyText, [cardPng], ct))
+            byte[] fallbackCard = renderFullCard?.Invoke() ?? cardPng;
+            if (await sender.SendPrivateRichAsync(userId, replyMessageId, replyText, [fallbackCard], ct))
             {
                 return (true, "replied_private_card_only");
             }
