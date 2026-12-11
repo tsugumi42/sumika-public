@@ -45,7 +45,7 @@ public sealed partial class LinkTranslationService : IDisposable
     {
         if (handler is not null)
         {
-            _http = new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(25) };
+            _http = new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(60) };
             _ownsHttp = true;
         }
         else
@@ -56,7 +56,7 @@ public sealed partial class LinkTranslationService : IDisposable
                 sockets.Proxy = new WebProxy(proxyUrl, BypassOnLocal: true, BypassList: [@"^https?://(127\.0\.0\.1|localhost|\[::1\])(:|/|$)"]);
                 sockets.UseProxy = true;
             }
-            _http = new HttpClient(sockets, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(25) };
+            _http = new HttpClient(sockets, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(60) };
             _ownsHttp = true;
         }
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(BrowserUserAgent);
@@ -241,7 +241,8 @@ public sealed partial class LinkTranslationService : IDisposable
 
         TranslationOutput? output = engineKey switch
         {
-            "ai" => await TranslateViaAiAsync(trimmed, config, ct),
+            "ai" => await TranslateViaAiAsync(trimmed, config, ct)
+                ?? await TranslateViaFreeChainAsync(trimmed, config, BuildGoogleCandidateOrder(config), ct),
             "edge" => await TranslateViaFreeChainAsync(trimmed, config, ["edge", "google-chrome-ex", "google-gtx"], ct),
             _ => await TranslateViaFreeChainAsync(trimmed, config, BuildGoogleCandidateOrder(config), ct),
         };
