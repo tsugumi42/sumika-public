@@ -649,27 +649,52 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
         try
         {
             if (!string.IsNullOrEmpty(_cachedXWebBearer)) return _cachedXWebBearer;
-            using var homeReq = new HttpRequestMessage(HttpMethod.Get, "https://x.com/");
-            homeReq.Headers.TryAddWithoutValidation("Accept", "text/html");
-            using var homeResp = await http.SendAsync(homeReq, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (!homeResp.IsSuccessStatusCode) return "";
-            string html = await LinkHttpHelper.ReadBoundedStringAsync(homeResp.Content, 512 * 1024, ct);
-            var jsMatch = Regex.Match(html, @"https://abs\.twimg\.com/responsive-web/client-web[^""']+/main\.[^""']+\.js", RegexOptions.IgnoreCase);
-            if (!jsMatch.Success) return "";
 
-            using var jsResp = await http.GetAsync(jsMatch.Value, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (!jsResp.IsSuccessStatusCode) return "";
-            string js = await LinkHttpHelper.ReadBoundedStringAsync(jsResp.Content, 4 * 1024 * 1024, ct);
-            var bMatch = Regex.Match(js, @"Bearer\s+(A{10,}[A-Za-z0-9%\-_=]+)");
-            if (bMatch.Success)
+            // Source 1: Try x.com main web bundle
+            try
             {
-                _cachedXWebBearer = bMatch.Groups[1].Value;
+                using var homeReq = new HttpRequestMessage(HttpMethod.Get, "https://x.com/");
+                homeReq.Headers.TryAddWithoutValidation("Accept", "text/html");
+                using var homeResp = await http.SendAsync(homeReq, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (homeResp.IsSuccessStatusCode)
+                {
+                    string html = await LinkHttpHelper.ReadBoundedStringAsync(homeResp.Content, 512 * 1024, ct);
+                    var jsMatch = Regex.Match(html, @"https://abs\.twimg\.com/responsive-web/client-web[^""']+/main\.[^""']+\.js", RegexOptions.IgnoreCase);
+                    if (jsMatch.Success)
+                    {
+                        using var jsResp = await http.GetAsync(jsMatch.Value, HttpCompletionOption.ResponseHeadersRead, ct);
+                        if (jsResp.IsSuccessStatusCode)
+                        {
+                            string js = await LinkHttpHelper.ReadBoundedStringAsync(jsResp.Content, 4 * 1024 * 1024, ct);
+                            var bMatch = Regex.Match(js, @"Bearer\s+(A{10,}[A-Za-z0-9%\-_=]+)");
+                            if (bMatch.Success)
+                            {
+                                _cachedXWebBearer = bMatch.Groups[1].Value;
+                                return _cachedXWebBearer;
+                            }
+                        }
+                    }
+                }
             }
+            catch { }
+
+            // Source 2: Fallback to upstream FxEmbed public web client constants
+            try
+            {
+                using var resp = await http.GetAsync("https://raw.githubusercontent.com/FxEmbed/FxEmbed/main/src/constants.ts", HttpCompletionOption.ResponseHeadersRead, ct);
+                if (resp.IsSuccessStatusCode)
+                {
+                    string ts = await LinkHttpHelper.ReadBoundedStringAsync(resp.Content, 256 * 1024, ct);
+                    var bMatch = Regex.Match(ts, @"Bearer\s+(A{10,}[A-Za-z0-9%\-_=]+)");
+                    if (bMatch.Success)
+                    {
+                        _cachedXWebBearer = bMatch.Groups[1].Value;
+                    }
+                }
+            }
+            catch { }
+
             return _cachedXWebBearer;
-        }
-        catch
-        {
-            return "";
         }
         finally
         {
@@ -702,12 +727,24 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             {
                 verifyType = "individual";
             }
+            if (uRes.TryGetProperty("core", out var uCore) && uCore.ValueKind == JsonValueKind.Object)
+            {
+                string cn = LinkHttpHelper.ReadString(uCore, "name");
+                if (!string.IsNullOrWhiteSpace(cn)) authorName = cn;
+                string csn = LinkHttpHelper.ReadString(uCore, "screen_name");
+                if (!string.IsNullOrWhiteSpace(csn)) screenName = csn;
+            }
+            if (uRes.TryGetProperty("avatar", out var uAv) && uAv.ValueKind == JsonValueKind.Object)
+            {
+                string avu = LinkHttpHelper.ReadString(uAv, "image_url");
+                if (!string.IsNullOrWhiteSpace(avu)) avatarUrl = avu.Replace("_normal", "_200x200", StringComparison.Ordinal);
+            }
             if (uRes.TryGetProperty("legacy", out var uLeg) && uLeg.ValueKind == JsonValueKind.Object)
             {
-                authorName = LinkHttpHelper.ReadString(uLeg, "name");
+                if (string.IsNullOrWhiteSpace(authorName)) authorName = LinkHttpHelper.ReadString(uLeg, "name");
                 string sn = LinkHttpHelper.ReadString(uLeg, "screen_name");
                 if (!string.IsNullOrWhiteSpace(sn)) screenName = sn;
-                avatarUrl = LinkHttpHelper.ReadString(uLeg, "profile_image_url_https").Replace("_normal", "_200x200", StringComparison.Ordinal);
+                if (string.IsNullOrWhiteSpace(avatarUrl)) avatarUrl = LinkHttpHelper.ReadString(uLeg, "profile_image_url_https").Replace("_normal", "_200x200", StringComparison.Ordinal);
                 string vRaw = LinkHttpHelper.ReadString(uLeg, "verified_type");
                 if (string.Equals(vRaw, "Business", StringComparison.OrdinalIgnoreCase)) verifyType = "organization";
                 else if (string.Equals(vRaw, "Government", StringComparison.OrdinalIgnoreCase)) verifyType = "government";

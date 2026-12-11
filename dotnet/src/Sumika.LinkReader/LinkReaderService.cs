@@ -32,6 +32,7 @@ public sealed class LinkReaderService : IDisposable
                 AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
                 AllowAutoRedirect = true,
                 MaxAutomaticRedirections = 5,
+                UseCookies = false,
             };
             if (!string.IsNullOrWhiteSpace(_options.ProxyUrl))
             {
