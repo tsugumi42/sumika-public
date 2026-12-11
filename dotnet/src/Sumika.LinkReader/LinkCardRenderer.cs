@@ -16,6 +16,7 @@ public sealed record CardRenderOptions
     public IReadOnlyList<byte[]>? MediaImages { get; init; }
     public byte[]? QuoteAvatarBytes { get; init; }
     public byte[]? QuoteThumbBytes { get; init; }
+    public byte[]? LinkCardImageBytes { get; init; }
     public DateTimeOffset? LocalNowOverride { get; init; }
 }
 
@@ -126,6 +127,7 @@ public sealed class LinkCardRenderer
         using SKBitmap? avatar = TryDecodeBitmap(opt.AvatarBytes);
         using SKBitmap? quoteAvatar = TryDecodeBitmap(opt.QuoteAvatarBytes);
         using SKBitmap? quoteThumb = TryDecodeBitmap(opt.QuoteThumbBytes);
+        using SKBitmap? linkCardImg = TryDecodeBitmap(opt.LinkCardImageBytes);
 
         var bitmaps = new List<SKBitmap>();
         try
@@ -143,7 +145,7 @@ public sealed class LinkCardRenderer
             bool useClassicTwitter = !string.Equals(opt.XBrandStyle, "x", StringComparison.OrdinalIgnoreCase);
             return siteKey switch
             {
-                "x" or "twitter" => RenderXCard(result, avatar, bitmaps, quoteAvatar, quoteThumb, width, isDark, useClassicTwitter, opt.TranslationDisplayMode, regular, bold),
+                "x" or "twitter" => RenderXCard(result, avatar, bitmaps, quoteAvatar, quoteThumb, linkCardImg, width, isDark, useClassicTwitter, opt.TranslationDisplayMode, regular, bold),
                 "bilibili" => RenderBilibiliCard(result, avatar, bitmaps, width, isDark, regular, bold),
                 "pixiv" => RenderPixivCard(result, bitmaps, width, isDark, regular, bold),
                 _ => RenderGenericCard(result, bitmaps, width, isDark, regular, bold),
@@ -173,6 +175,7 @@ public sealed class LinkCardRenderer
         List<SKBitmap> images,
         SKBitmap? quoteAvatar,
         SKBitmap? quoteThumb,
+        SKBitmap? linkCardImg,
         int width,
         bool isDark,
         bool useClassicTwitter,
@@ -227,6 +230,48 @@ public sealed class LinkCardRenderer
 
         float mediaH = ComputeMediaGridHeight(images, contentW, maxSingleHeight: 1200);
 
+        // Optional Embedded Link Preview Card (modern X summary_large_image pill style + compact fallback)
+        using var lcPillFont = new SKFont(bold, 13.5f);
+        using var lcDomainFont = new SKFont(regular, 13.5f);
+        using var lcTitleFont = new SKFont(bold, 15f);
+        using var lcDescFont = new SKFont(regular, 13.5f);
+        bool hasLinkCard = result.LinkCard is not null
+            && (!string.IsNullOrWhiteSpace(result.LinkCard.Title)
+                || !string.IsNullOrWhiteSpace(result.LinkCard.Domain)
+                || linkCardImg is not null);
+        bool lcUseLargeImage = hasLinkCard
+            && linkCardImg is not null
+            && linkCardImg.Width >= 240
+            && (float)linkCardImg.Width / Math.Max(1, linkCardImg.Height) >= 1.15f;
+        float lcImageH = 0;
+        float lcBlockH = 0;
+        List<string> lcCompactTitleLines = [];
+        List<string> lcCompactDescLines = [];
+        if (hasLinkCard && result.LinkCard is not null)
+        {
+            if (lcUseLargeImage && linkCardImg is not null)
+            {
+                float ratio = (float)linkCardImg.Height / Math.Max(1, linkCardImg.Width);
+                lcImageH = Math.Clamp(MathF.Round(contentW * ratio), 180f, 340f);
+                bool hasDomainLine = !string.IsNullOrWhiteSpace(result.LinkCard.Domain);
+                lcBlockH = lcImageH + (hasDomainLine ? 6f + 20f : 0f);
+            }
+            else
+            {
+                const float cPad = 14f;
+                float thumbW = linkCardImg is not null ? 108f : 0f;
+                float textW = Math.Max(100f, contentW - thumbW - cPad * 2);
+                if (!string.IsNullOrWhiteSpace(result.LinkCard.Title))
+                    lcCompactTitleLines = WrapTextSmart(result.LinkCard.Title, lcTitleFont, textW, maxLines: 2);
+                if (!string.IsNullOrWhiteSpace(result.LinkCard.Description))
+                    lcCompactDescLines = WrapTextSmart(result.LinkCard.Description, lcDescFont, textW, maxLines: 2);
+                float textH = (!string.IsNullOrWhiteSpace(result.LinkCard.Domain) ? 20f : 0f)
+                    + (lcCompactTitleLines.Count > 0 ? lcCompactTitleLines.Count * 21f + 3f : 0f)
+                    + (lcCompactDescLines.Count > 0 ? lcCompactDescLines.Count * 19f + 2f : 0f);
+                lcBlockH = Math.Max(linkCardImg is not null ? 108f : 0f, cPad * 2 + Math.Max(24f, textH));
+            }
+        }
+
         // Optional Quote Tweet box (unfolded + full-bleed bottom media matching native X/Twitter)
         List<string> quotePrimaryLines = [];
         List<string> quoteSecondaryLines = [];
@@ -278,6 +323,7 @@ public sealed class LinkCardRenderer
             + avatarSize
             + (mainTextBlockH > 0 ? 14 + mainTextBlockH : 0)
             + (mediaH > 0 ? 14 + mediaH : 0)
+            + (lcBlockH > 0 ? 12 + lcBlockH : 0)
             + (quoteBoxH > 0 ? 12 + quoteBoxH : 0)
             + (hasTimeRow ? 16 + 22 : 0)
             + 14;
@@ -362,6 +408,112 @@ public sealed class LinkCardRenderer
             var mediaRect = new SKRect(pad, y, pad + mediaBoxW, y + mediaH);
             DrawMediaGrid(canvas, images, mediaRect, 16, p.MediaSlotBg, result.IsVideo, p.Accent, bold, gap: 2f, borderColor: mediaBorderColor, slots: result.MediaSlots, totalMediaCount: result.MediaCount);
             y += mediaH;
+        }
+
+        // Embedded Link Preview Card (native X summary_large_image with bottom-left title pill + "来自 domain")
+        if (lcBlockH > 0 && result.LinkCard is not null)
+        {
+            y += 12;
+            var lc = result.LinkCard;
+            if (lcUseLargeImage && linkCardImg is not null)
+            {
+                var imgRect = new SKRect(pad, y, pad + contentW, y + lcImageH);
+                int iw = Math.Max(1, (int)MathF.Ceiling(imgRect.Width));
+                int ih = Math.Max(1, (int)MathF.Ceiling(imgRect.Height));
+                using var lcSurf = SKSurface.Create(new SKImageInfo(iw, ih, SKColorType.Rgba8888, SKAlphaType.Premul));
+                if (lcSurf is not null)
+                {
+                    var lcCanvas = lcSurf.Canvas;
+                    var localRect = new SKRect(0, 0, iw, ih);
+                    using var slotBg = MakePaint(p.MediaSlotBg);
+                    lcCanvas.DrawRect(localRect, slotBg);
+                    DrawCenterCropped(lcCanvas, linkCardImg, localRect);
+
+                    if (!string.IsNullOrWhiteSpace(lc.Title))
+                    {
+                        const float pillInset = 12f;
+                        const float pillPadX = 9f;
+                        const float pillH = 24f;
+                        float maxTextW = Math.Max(60f, iw - pillInset * 2 - pillPadX * 2);
+                        string pillTitle = TruncateToWidth(lc.Title, lcPillFont, maxTextW);
+                        float pillTextW = MeasureTextWithEmoji(pillTitle, lcPillFont);
+                        float pillW = Math.Min(iw - pillInset * 2, pillTextW + pillPadX * 2);
+                        var pillRect = new SKRect(pillInset, ih - pillInset - pillH, pillInset + pillW, ih - pillInset);
+                        using var pillBg = MakePaint(new SKColor(15, 20, 25, 200));
+                        lcCanvas.DrawRoundRect(new SKRoundRect(pillRect, 5f, 5f), pillBg);
+                        using var pillFg = MakePaint(SKColors.White);
+                        DrawTextWithEmoji(lcCanvas, pillTitle, pillRect.Left + pillPadX, GetCenteredBaseline(pillRect.MidY, lcPillFont), lcPillFont, pillFg);
+                    }
+
+                    using var lcSnap = lcSurf.Snapshot();
+                    using var lcShader = SKShader.CreateImage(lcSnap, SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, SKMatrix.CreateTranslation(imgRect.Left, imgRect.Top));
+                    using var lcPaint = new SKPaint { IsAntialias = true, Shader = lcShader };
+                    canvas.DrawRoundRect(new SKRoundRect(imgRect, 16f, 16f), lcPaint);
+                }
+
+                using var lcBorder = new SKPaint { Color = mediaBorderColor, IsAntialias = true, IsStroke = true, StrokeWidth = 1f };
+                canvas.DrawRoundRect(new SKRoundRect(new SKRect(imgRect.Left + 0.5f, imgRect.Top + 0.5f, imgRect.Right - 0.5f, imgRect.Bottom - 0.5f), 15.5f, 15.5f), lcBorder);
+
+                if (!string.IsNullOrWhiteSpace(lc.Domain))
+                {
+                    float domY = imgRect.Bottom + 6f;
+                    canvas.DrawText($"来自 {lc.Domain}", pad, GetCenteredBaseline(domY + 10f, lcDomainFont), SKTextAlign.Left, lcDomainFont, secondaryPaint);
+                }
+            }
+            else
+            {
+                const float cPad = 14f;
+                var boxRect = new SKRect(pad, y, pad + contentW, y + lcBlockH);
+                float textX = pad + cPad;
+                if (linkCardImg is not null)
+                {
+                    float thumbW = 108f;
+                    var thumbRect = new SKRect(boxRect.Left, boxRect.Top, boxRect.Left + thumbW, boxRect.Bottom);
+                    int tw = Math.Max(1, (int)MathF.Ceiling(thumbRect.Width));
+                    int th = Math.Max(1, (int)MathF.Ceiling(thumbRect.Height));
+                    using var tSurf = SKSurface.Create(new SKImageInfo(tw, th, SKColorType.Rgba8888, SKAlphaType.Premul));
+                    if (tSurf is not null)
+                    {
+                        var tc = tSurf.Canvas;
+                        var localR = new SKRect(0, 0, tw, th);
+                        using var slotBg = MakePaint(p.MediaSlotBg);
+                        tc.DrawRect(localR, slotBg);
+                        DrawCenterCropped(tc, linkCardImg, localR);
+                        using var tSnap = tSurf.Snapshot();
+                        using var tShader = SKShader.CreateImage(tSnap, SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, SKMatrix.CreateTranslation(thumbRect.Left, thumbRect.Top));
+                        using var tPaint = new SKPaint { IsAntialias = true, Shader = tShader };
+                        using var leftRr = new SKRoundRect();
+                        leftRr.SetRectRadii(thumbRect, [new SKPoint(16, 16), new SKPoint(0, 0), new SKPoint(0, 0), new SKPoint(16, 16)]);
+                        canvas.DrawRoundRect(leftRr, tPaint);
+                    }
+                    using var sepPaint = new SKPaint { Color = mediaBorderColor, StrokeWidth = 1f, IsAntialias = true };
+                    canvas.DrawLine(thumbRect.Right, boxRect.Top + 0.5f, thumbRect.Right, boxRect.Bottom - 0.5f, sepPaint);
+                    textX = thumbRect.Right + cPad;
+                }
+
+                float ty = boxRect.Top + cPad;
+                if (!string.IsNullOrWhiteSpace(lc.Domain))
+                {
+                    canvas.DrawText(lc.Domain, textX, GetCenteredBaseline(ty + 9f, lcDomainFont), SKTextAlign.Left, lcDomainFont, secondaryPaint);
+                    ty += 20f;
+                }
+                foreach (string tl in lcCompactTitleLines)
+                {
+                    DrawTextWithEmoji(canvas, tl, textX, ty + 15f, lcTitleFont, primaryPaint);
+                    ty += 21f;
+                }
+                if (lcCompactTitleLines.Count > 0 && lcCompactDescLines.Count > 0) ty += 3f;
+                foreach (string dl in lcCompactDescLines)
+                {
+                    DrawTextWithEmoji(canvas, dl, textX, ty + 14f, lcDescFont, secondaryPaint);
+                    ty += 19f;
+                }
+
+                using var lcBorder = new SKPaint { Color = mediaBorderColor, IsAntialias = true, IsStroke = true, StrokeWidth = 1f };
+                canvas.DrawRoundRect(new SKRoundRect(new SKRect(boxRect.Left + 0.5f, boxRect.Top + 0.5f, boxRect.Right - 0.5f, boxRect.Bottom - 0.5f), 15.5f, 15.5f), lcBorder);
+            }
+
+            y += lcBlockH;
         }
 
         // Nested Quote Tweet card (native X/Twitter: full-width text + full-bleed bottom media)

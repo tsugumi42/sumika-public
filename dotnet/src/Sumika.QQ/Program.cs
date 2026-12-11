@@ -473,8 +473,9 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
         var avTask = TryFetchAsync(parsed.AuthorAvatarUrl);
         var qAvTask = TryFetchAsync(parsed.QuotedPost?.AuthorAvatarUrl);
         var qThTask = TryFetchAsync(parsed.QuotedPost?.ThumbnailUrl);
+        var lcImgTask = TryFetchAsync(parsed.LinkCard?.ImageUrl);
         var imgTasks = parsed.ImageUrls.Take(4).Select(TryFetchAsync).ToArray();
-        await Task.WhenAll(imgTasks.Cast<Task>().Concat([translateTask, avTask, qAvTask, qThTask]));
+        await Task.WhenAll(imgTasks.Cast<Task>().Concat([translateTask, avTask, qAvTask, qThTask, lcImgTask]));
         parsed = translateTask.Result;
 
         if (!string.IsNullOrWhiteSpace(translatedSummary))
@@ -507,6 +508,7 @@ app.MapPost("/api/links/card", async (HttpRequest req, CancellationToken ct) =>
             MediaImages = imgs,
             QuoteAvatarBytes = qAvTask.Result,
             QuoteThumbBytes = qThTask.Result,
+            LinkCardImageBytes = lcImgTask.Result,
         });
         return Results.File(png, "image/png");
     }

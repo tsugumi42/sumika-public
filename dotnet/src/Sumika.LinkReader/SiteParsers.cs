@@ -228,6 +228,41 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             }
         }
 
+        EmbeddedLinkCard? linkCard = null;
+        if (tweet.TryGetProperty("card", out var cardEl) && cardEl.ValueKind == JsonValueKind.Object)
+        {
+            string cUrl = cardEl.TryGetProperty("url", out var cu) ? (cu.GetString() ?? "").Trim() : "";
+            string cTitle = cardEl.TryGetProperty("title", out var ctEl) ? (ctEl.GetString() ?? "").Trim() : "";
+            string cDesc = cardEl.TryGetProperty("description", out var cdEl) ? (cdEl.GetString() ?? "").Trim() : "";
+            string cDomain = cardEl.TryGetProperty("domain", out var cDom) ? (cDom.GetString() ?? "").Trim() : "";
+            if (string.IsNullOrWhiteSpace(cDomain) && Uri.TryCreate(cUrl, UriKind.Absolute, out var cUri))
+            {
+                cDomain = cUri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? cUri.Host[4..] : cUri.Host;
+            }
+            string cImgUrl = "";
+            int cImgW = 0;
+            int cImgH = 0;
+            if (cardEl.TryGetProperty("image", out var ciEl) && ciEl.ValueKind == JsonValueKind.Object)
+            {
+                if (ciEl.TryGetProperty("url", out var ciu)) cImgUrl = (ciu.GetString() ?? "").Trim();
+                if (ciEl.TryGetProperty("width", out var ciw) && ciw.TryGetInt32(out int iw)) cImgW = iw;
+                if (ciEl.TryGetProperty("height", out var cih) && cih.TryGetInt32(out int ih)) cImgH = ih;
+            }
+            if (!string.IsNullOrWhiteSpace(cTitle) || !string.IsNullOrWhiteSpace(cDomain) || !string.IsNullOrWhiteSpace(cImgUrl))
+            {
+                linkCard = new EmbeddedLinkCard
+                {
+                    Url = cUrl,
+                    Domain = cDomain,
+                    Title = cTitle,
+                    Description = cDesc,
+                    ImageUrl = cImgUrl,
+                    ImageWidth = cImgW,
+                    ImageHeight = cImgH,
+                };
+            }
+        }
+
         string displayAuthor = string.IsNullOrWhiteSpace(authorName) ? $"@{screenName}" : authorName.Trim();
         return new LinkParseResult
         {
@@ -243,6 +278,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             IsVideo = videos.Count > 0,
             MediaCount = Math.Max(images.Count, videos.Count),
             QuotedPost = quotedPost,
+            LinkCard = linkCard,
             MediaSlots = mediaSlots,
             Stats = stats,
             Summary = LinkHttpHelper.TruncatePreservingNewlines(text, 4000),

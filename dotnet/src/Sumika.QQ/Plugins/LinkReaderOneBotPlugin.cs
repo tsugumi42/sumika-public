@@ -85,7 +85,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     ? _translator.TranslateLinkResultAsync(parsed, ctx.Config.ToTranslationConfig(), ct)
                     : Task.FromResult(parsed);
 
-                Task<(byte[]? Avatar, List<byte[]> CardImages, List<byte[]> OriginalPhotos, byte[]? QuoteAvatar, byte[]? QuoteThumb)>? assetsTask = ctx.Config.LinkSendCardImage
+                Task<(byte[]? Avatar, List<byte[]> CardImages, List<byte[]> OriginalPhotos, byte[]? QuoteAvatar, byte[]? QuoteThumb, byte[]? LinkCardImage)>? assetsTask = ctx.Config.LinkSendCardImage
                     ? FetchCardAssetsAsync(parsed, ct)
                     : null;
 
@@ -97,7 +97,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 {
                     await Task.WhenAll(translateTask, assetsTask);
                     parsed = translateTask.Result;
-                    var (avatarBytes, mediaImages, photoImages, quoteAvatarBytes, quoteThumbBytes) = assetsTask.Result;
+                    var (avatarBytes, mediaImages, photoImages, quoteAvatarBytes, quoteThumbBytes, linkCardImageBytes) = assetsTask.Result;
                     cardPng = _cardRenderer.RenderPng(parsed, new CardRenderOptions
                     {
                         Theme = "auto",
@@ -107,6 +107,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                         MediaImages = mediaImages,
                         QuoteAvatarBytes = quoteAvatarBytes,
                         QuoteThumbBytes = quoteThumbBytes,
+                        LinkCardImageBytes = linkCardImageBytes,
                     });
                     if (ctx.Config.LinkAttachOriginalImages && photoImages.Count > 0)
                     {
@@ -275,37 +276,11 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
 
         if (splitToForward)
         {
+            // Never clean-reencode or rotate the rendered card image; only original attachments get transformed on retry.
             bool sentCard = await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, [cardPng!], ct);
-            bool cardRecovered = false;
-            if (!sentCard)
-            {
-                byte[]? cleanCard = MediaCacheService.ReencodeCleanForQq(cardPng!);
-                if (cleanCard is { Length: > 0 })
-                {
-                    await Task.Delay(350, ct);
-                    if (await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, [cleanCard], ct))
-                    {
-                        sentCard = true;
-                        cardRecovered = true;
-                    }
-                }
-            }
-            if (!sentCard && cfg.LinkRotateOnReject)
-            {
-                byte[]? rotCard = MediaCacheService.Rotate180(cardPng!);
-                if (rotCard is { Length: > 0 })
-                {
-                    await Task.Delay(350, ct);
-                    if (await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, [rotCard], ct))
-                    {
-                        sentCard = true;
-                        cardRecovered = true;
-                    }
-                }
-            }
             await Task.Delay(350, ct);
             bool sentFwd = await sender.SendGroupForwardImagesAsync(groupId, fwdTitle, originalImages, fwdDisplay, ct);
-            bool fwdRotated = false;
+            bool fwdRecovered = false;
             if (!sentFwd)
             {
                 var cleanOrig = ReencodeImagesClean(originalImages);
@@ -313,7 +288,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 {
                     await Task.Delay(350, ct);
                     sentFwd = await sender.SendGroupForwardImagesAsync(groupId, fwdTitle, cleanOrig, fwdDisplay, ct);
-                    if (sentFwd) fwdRotated = true;
+                    if (sentFwd) fwdRecovered = true;
                 }
             }
             if (!sentFwd && cfg.LinkRotateOnReject)
@@ -323,7 +298,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 {
                     await Task.Delay(350, ct);
                     sentFwd = await sender.SendGroupForwardImagesAsync(groupId, $"{fwdTitle} (已旋转)", rotOrig, fwdDisplay, ct);
-                    fwdRotated = sentFwd;
+                    fwdRecovered = sentFwd;
                 }
             }
             if (!sentCard && !sentFwd)
@@ -331,7 +306,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 bool okText = await sender.SendGroupTextAsync(groupId, replyMessageId, parsed.FormatPlainText(), ct);
                 return (okText, okText ? "replied_text_fallback" : "send_failed");
             }
-            return (true, (cardRecovered || fwdRotated) ? "replied_card_and_forward_recovered" : "replied_card_and_forward");
+            return (true, fwdRecovered ? "replied_card_and_forward_recovered" : "replied_card_and_forward");
         }
 
         var inlineImages = new List<byte[]>();
@@ -347,24 +322,34 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
             return (false, "send_failed");
         }
 
-        var cleanInline = ReencodeImagesClean(inlineImages);
-        if (cleanInline.Count > 0)
+        // Only clean-reencode or rotate original attachments; keep cardPng completely untouched.
+        if (originalImages.Count > 0)
         {
-            await Task.Delay(350, ct);
-            if (await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, cleanInline, ct))
+            var cleanOrig = ReencodeImagesClean(originalImages);
+            if (cleanOrig.Count > 0)
             {
-                return (true, "replied_clean_reencode");
-            }
-        }
-        if (cfg.LinkRotateOnReject)
-        {
-            var rotated = RotateImages180(inlineImages);
-            if (rotated.Count > 0)
-            {
+                var cleanBatch = new List<byte[]>(cleanOrig.Count + 1);
+                if (cardPng is { Length: > 0 }) cleanBatch.Add(cardPng);
+                cleanBatch.AddRange(cleanOrig);
                 await Task.Delay(350, ct);
-                if (await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, rotated, ct))
+                if (await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, cleanBatch, ct))
                 {
-                    return (true, "replied_rotated_inline");
+                    return (true, "replied_clean_reencode");
+                }
+            }
+            if (cfg.LinkRotateOnReject)
+            {
+                var rotOrig = RotateImages180(originalImages);
+                if (rotOrig.Count > 0)
+                {
+                    var rotBatch = new List<byte[]>(rotOrig.Count + 1);
+                    if (cardPng is { Length: > 0 }) rotBatch.Add(cardPng);
+                    rotBatch.AddRange(rotOrig);
+                    await Task.Delay(350, ct);
+                    if (await sender.SendGroupRichAsync(groupId, replyMessageId, replyText, rotBatch, ct))
+                    {
+                        return (true, "replied_rotated_inline");
+                    }
                 }
             }
         }
@@ -462,14 +447,15 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
         return s is "x" or "twitter" or "pixiv";
     }
 
-    private async Task<(byte[]? Avatar, List<byte[]> CardImages, List<byte[]> OriginalPhotos, byte[]? QuoteAvatar, byte[]? QuoteThumb)> FetchCardAssetsAsync(LinkParseResult parsed, CancellationToken ct)
+    private async Task<(byte[]? Avatar, List<byte[]> CardImages, List<byte[]> OriginalPhotos, byte[]? QuoteAvatar, byte[]? QuoteThumb, byte[]? LinkCardImage)> FetchCardAssetsAsync(LinkParseResult parsed, CancellationToken ct)
     {
         Task<byte[]?> avatarTask = TryFetchBytesAsync(parsed.AuthorAvatarUrl, ct);
         Task<byte[]?> qAvatarTask = TryFetchBytesAsync(parsed.QuotedPost?.AuthorAvatarUrl, ct);
         Task<byte[]?> qThumbTask = TryFetchBytesAsync(parsed.QuotedPost?.ThumbnailUrl, ct);
+        Task<byte[]?> lcImgTask = TryFetchBytesAsync(parsed.LinkCard?.ImageUrl, ct);
         var imageTasks = parsed.ImageUrls.Take(9).Select(u => TryFetchBytesAsync(u, ct)).ToArray();
 
-        await Task.WhenAll(imageTasks.Concat([avatarTask, qAvatarTask, qThumbTask]));
+        await Task.WhenAll(imageTasks.Concat([avatarTask, qAvatarTask, qThumbTask, lcImgTask]));
 
         var cardImages = new List<byte[]>();
         var originalPhotos = new List<byte[]>();
@@ -496,7 +482,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 originalPhotos.Add(bytes);
             }
         }
-        return (avatarTask.Result, cardImages, originalPhotos, qAvatarTask.Result, qThumbTask.Result);
+        return (avatarTask.Result, cardImages, originalPhotos, qAvatarTask.Result, qThumbTask.Result, lcImgTask.Result);
     }
 
     private async Task<byte[]?> TryFetchBytesAsync(string? url, CancellationToken ct)

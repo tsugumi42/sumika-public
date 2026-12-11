@@ -1191,6 +1191,159 @@ public sealed class QqLinkPipelineTests
         Assert.Equal("https://www.bilibili.com/video/BV1xx411c7mD", extracted[0]);
     }
 
+    [Fact]
+    public async Task XTwitterSiteParser_And_Renderer_ParseAndRenderEmbeddedLinkCard()
+    {
+        string fxJson = """
+            {
+              "code": 200,
+              "message": "OK",
+              "tweet": {
+                "url": "https://x.com/kitlangton/status/2000000001",
+                "id": "2000000001",
+                "text": "I'm making a programming language called blood.",
+                "lang": "en",
+                "author": { "name": "Kit Langton", "screen_name": "kitlangton", "avatar_url": "" },
+                "replies": 477, "retweets": 276, "likes": 3952, "views": 449000,
+                "created_timestamp": 1794105480,
+                "card": {
+                  "url": "https://blood-lang.org/",
+                  "title": "Blood",
+                  "description": "A programming language for humans.",
+                  "domain": "blood-lang.org",
+                  "image": { "width": 800, "height": 419, "url": "https://pbs.twimg.com/card_img/mock/blood?format=jpg" }
+                }
+              }
+            }
+            """;
+
+        using var stubHttp = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(fxJson, Encoding.UTF8, "application/json"),
+        });
+        using var reader = new LinkReaderService(new LinkReaderOptions(), stubHttp);
+        var parsed = await reader.ParseAsync("https://x.com/kitlangton/status/2000000001", CancellationToken.None);
+
+        Assert.True(parsed.Ok);
+        Assert.NotNull(parsed.LinkCard);
+        Assert.Equal("blood-lang.org", parsed.LinkCard!.Domain);
+        Assert.Equal("Blood", parsed.LinkCard.Title);
+        Assert.Contains("card_img/mock/blood", parsed.LinkCard.ImageUrl);
+
+        var renderer = new LinkCardRenderer();
+        byte[] noCardImg = renderer.RenderPng(parsed with { LinkCard = null }, new CardRenderOptions { Theme = "light", XBrandStyle = "x" });
+        byte[] largeCardImg = renderer.RenderPng(parsed, new CardRenderOptions
+        {
+            Theme = "light",
+            XBrandStyle = "x",
+            LinkCardImageBytes = CreateSamplePng(800, 419),
+        });
+        byte[] compactCardImg = renderer.RenderPng(parsed, new CardRenderOptions
+        {
+            Theme = "dark",
+            XBrandStyle = "twitter",
+            LinkCardImageBytes = null,
+        });
+
+        using var bmpBase = SKBitmap.Decode(noCardImg);
+        using var bmpLarge = SKBitmap.Decode(largeCardImg);
+        using var bmpCompact = SKBitmap.Decode(compactCardImg);
+        Assert.NotNull(bmpBase);
+        Assert.NotNull(bmpLarge);
+        Assert.NotNull(bmpCompact);
+        Assert.True(bmpLarge!.Height > bmpBase!.Height + 200);
+        Assert.True(bmpCompact!.Height > bmpBase.Height + 50);
+    }
+
+    [Fact]
+    public async Task LinkReaderPlugin_RetryCleanAndRotate_NeverMutatesCardImage()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-retry-card-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        byte[] photoBytes;
+        using (var bmp = SKBitmap.Decode(CreateNoisyPng(160, 120, seed: 42)))
+        using (var img = SKImage.FromBitmap(bmp))
+        using (var jpg = img.Encode(SKEncodedImageFormat.Jpeg, 95))
+        {
+            photoBytes = jpg.ToArray();
+        }
+        using var stubHttp = new StubHttpHandler(req =>
+        {
+            string u = req.RequestUri?.AbsoluteUri ?? "";
+            if (u.Contains("api.fxtwitter.com", StringComparison.Ordinal))
+            {
+                string json = """
+                    {
+                      "tweet": {
+                        "author": { "name": "Alice", "screen_name": "alice" },
+                        "text": "Check this photo",
+                        "created_timestamp": 1760000000,
+                        "media": { "photos": [{ "url": "https://img.test/p1.png" }] }
+                      }
+                    }
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
+                    RequestMessage = req,
+                };
+            }
+            var ri = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(photoBytes), RequestMessage = req };
+            ri.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+            return ri;
+        });
+
+        using var store = new QqStore(tempDir);
+        using var reader = new LinkReaderService(new LinkReaderOptions(), stubHttp);
+        using var media = new MediaCacheService(new MediaCacheOptions(), stubHttp);
+        var renderer = new LinkCardRenderer();
+        var plugin = new LinkReaderOneBotPlugin(reader, media, renderer, store);
+
+        var sent = new List<string>();
+        var sender = new FakeSender(sent) { FailFirstNRich = 2 };
+        var cfg = new QqHostConfig
+        {
+            SendEnabled = true,
+            AllowedGroups = [20002],
+            LinkParseEnabled = true,
+            LinkSendCardImage = true,
+            LinkAttachOriginalImages = true,
+            LinkRotateOnReject = true,
+            LinkForwardThreshold = 4,
+            LinkCooldownSec = 0,
+        };
+        var ctx = new OneBotPluginContext(cfg, new OneBotGuard(), sender);
+        try
+        {
+            await plugin.OnMessageAsync(new OneBotMessageEvent
+            {
+                MessageId = 10, SelfId = 90001, UserId = 30001, GroupId = 20002, MessageType = "group",
+                Urls = ["https://x.com/alice/status/3001"],
+            }, ctx, CancellationToken.None);
+
+            // Attempt 1 (original) fails -> Attempt 2 (clean re-encode) fails -> Attempt 3 (180 rotate) succeeds.
+            Assert.Equal(3, sender.RichPayloads.Count);
+            byte[] card0 = sender.RichPayloads[0][0];
+            byte[] card1 = sender.RichPayloads[1][0];
+            byte[] card2 = sender.RichPayloads[2][0];
+            Assert.Equal(card0, card1);
+            Assert.Equal(card0, card2);
+
+            // Original photo (index 1) was transformed on retries.
+            byte[] orig0 = sender.RichPayloads[0][1];
+            byte[] orig1 = sender.RichPayloads[1][1];
+            byte[] orig2 = sender.RichPayloads[2][1];
+            Assert.False(orig0.AsSpan().SequenceEqual(orig1));
+            Assert.False(orig0.AsSpan().SequenceEqual(orig2));
+        }
+        finally
+        {
+            store.Dispose();
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
     private static byte[] CreateNoisyPng(int w, int h, int seed)
     {
         var rng = new Random(seed);
@@ -1212,7 +1365,9 @@ public sealed class QqLinkPipelineTests
 
     private sealed class FakeSender(List<string> sent) : IOneBotSender
     {
+        public int FailFirstNRich { get; init; }
         public List<(string Text, int ImageCount)> RichMessages { get; } = [];
+        public List<List<byte[]>> RichPayloads { get; } = [];
         public List<(string Title, int ImageCount)> ForwardAlbums { get; } = [];
         public int VideoCount { get; private set; }
         public List<(long MessageId, string EmojiId, bool Set)> EmojiLikes { get; } = [];
@@ -1227,7 +1382,9 @@ public sealed class QqLinkPipelineTests
         {
             sent.Add(text);
             RichMessages.Add((text, images?.Count ?? 0));
-            return Task.FromResult(true);
+            RichPayloads.Add(images is null ? [] : images.ToList());
+            bool ok = RichMessages.Count > FailFirstNRich;
+            return Task.FromResult(ok);
         }
 
         public Task<bool> SendGroupForwardImagesAsync(long groupId, string title, IReadOnlyList<byte[]> images, CancellationToken ct)

@@ -31,6 +31,17 @@ public sealed record QuotedLinkPost
     public string PublishedAt { get; init; } = "";
 }
 
+public sealed record EmbeddedLinkCard
+{
+    public string Url { get; init; } = "";
+    public string Domain { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string Description { get; init; } = "";
+    public string ImageUrl { get; init; } = "";
+    public int ImageWidth { get; init; }
+    public int ImageHeight { get; init; }
+}
+
 public sealed record LinkParseResult
 {
     public bool Ok { get; init; }
@@ -52,6 +63,7 @@ public sealed record LinkParseResult
     public bool IsVideo { get; init; }
     public int MediaCount { get; init; }
     public QuotedLinkPost? QuotedPost { get; init; }
+    public EmbeddedLinkCard? LinkCard { get; init; }
     public List<LinkMediaSlot> MediaSlots { get; init; } = [];
     public Dictionary<string, string> Stats { get; init; } = [];
     public List<string> ImageUrls { get; init; } = [];
