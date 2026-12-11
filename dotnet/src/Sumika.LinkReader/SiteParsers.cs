@@ -55,6 +55,7 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
         string authorName = "";
         string screenName = user;
         string avatarUrl = "";
+        string verificationType = "";
         if (tweet.TryGetProperty("author", out var author) && author.ValueKind == JsonValueKind.Object)
         {
             if (author.TryGetProperty("name", out var n)) authorName = n.GetString() ?? "";
@@ -66,10 +67,20 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             {
                 avatarUrl = av.GetString()!;
             }
+            verificationType = ReadVerificationType(author);
         }
 
         string text = tweet.TryGetProperty("text", out var t) ? (t.GetString() ?? "") : "";
+        text = ApplyFacetUrlDisplay(text, tweet);
         string srcLang = MapLanguageName(tweet.TryGetProperty("lang", out var lg) ? lg.GetString() : null);
+        bool possiblySensitive = tweet.TryGetProperty("possibly_sensitive", out var psEl) && psEl.ValueKind == JsonValueKind.True;
+        string replyingTo = ReadReplyingTo(tweet);
+        string communityName = "";
+        if (tweet.TryGetProperty("community", out var commEl) && commEl.ValueKind == JsonValueKind.Object
+            && commEl.TryGetProperty("name", out var cnEl))
+        {
+            communityName = (cnEl.GetString() ?? "").Trim();
+        }
         string publishedAt = "";
         long publishedAtMs = 0;
         if (tweet.TryGetProperty("created_timestamp", out var ts) && ts.TryGetInt64(out long unixSec) && unixSec > 0)
@@ -86,67 +97,114 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
         QuotedLinkPost? quotedPost = null;
         if (tweet.TryGetProperty("quote", out var qEl) && qEl.ValueKind == JsonValueKind.Object)
         {
-            string qAuthor = "";
-            string qHandle = "";
-            string qAvatar = "";
-            if (qEl.TryGetProperty("author", out var qa) && qa.ValueKind == JsonValueKind.Object)
+            string qObjType = qEl.TryGetProperty("type", out var qtType) ? (qtType.GetString() ?? "") : "";
+            if (string.Equals(qObjType, "tombstone", StringComparison.OrdinalIgnoreCase))
             {
-                if (qa.TryGetProperty("name", out var qn)) qAuthor = qn.GetString() ?? "";
-                if (qa.TryGetProperty("screen_name", out var qsn)) qHandle = qsn.GetString() ?? "";
-                if (qa.TryGetProperty("avatar_url", out var qav)) qAvatar = qav.GetString() ?? "";
-            }
-            string qText = qEl.TryGetProperty("text", out var qt) ? (qt.GetString() ?? "") : "";
-            string qLang = MapLanguageName(qEl.TryGetProperty("lang", out var qlg) ? qlg.GetString() : null);
-            string qThumb = "";
-            bool qIsVideo = false;
-            string qPublished = "";
-            long qTs = LinkHttpHelper.ReadLong(qEl, "created_timestamp");
-            if (qTs > 0)
-            {
-                var qLocal = DateTimeOffset.FromUnixTimeSeconds(qTs).ToLocalTime();
-                qPublished = qLocal.Year == DateTimeOffset.Now.Year
-                    ? $"{qLocal.Month}月{qLocal.Day}日"
-                    : $"{qLocal.Year}年{qLocal.Month}月{qLocal.Day}日";
-            }
-            if (qEl.TryGetProperty("media", out var qm) && qm.ValueKind == JsonValueKind.Object)
-            {
-                if (qm.TryGetProperty("photos", out var qp) && qp.ValueKind == JsonValueKind.Array)
+                string tombMsg = qEl.TryGetProperty("message", out var tmEl) ? (tmEl.GetString() ?? "").Trim() : "";
+                if (string.IsNullOrWhiteSpace(tombMsg))
                 {
-                    foreach (var p in qp.EnumerateArray())
+                    string reason = qEl.TryGetProperty("reason", out var rEl) ? (rEl.GetString() ?? "") : "";
+                    tombMsg = reason switch
                     {
-                        if (p.TryGetProperty("url", out var qu) && !string.IsNullOrWhiteSpace(qu.GetString()))
-                        {
-                            qThumb = qu.GetString()!;
-                            break;
-                        }
-                    }
+                        "deleted" => "此帖子已被作者删除",
+                        "suspended" => "此账号已被冻结",
+                        "private" => "此帖子来自受保护账号",
+                        "blocked" => "此帖子不可查看",
+                        _ => "此帖子不可用",
+                    };
                 }
-                if (string.IsNullOrWhiteSpace(qThumb) && qm.TryGetProperty("videos", out var qv) && qv.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var v in qv.EnumerateArray())
-                    {
-                        if (v.TryGetProperty("thumbnail_url", out var qth) && !string.IsNullOrWhiteSpace(qth.GetString()))
-                        {
-                            qThumb = qth.GetString()!;
-                            qIsVideo = true;
-                            break;
-                        }
-                    }
-                }
-            }
-            if (!string.IsNullOrWhiteSpace(qText) || !string.IsNullOrWhiteSpace(qAuthor))
-            {
                 quotedPost = new QuotedLinkPost
                 {
-                    Author = string.IsNullOrWhiteSpace(qAuthor) ? $"@{qHandle}" : qAuthor.Trim(),
-                    AuthorHandle = string.IsNullOrWhiteSpace(qHandle) ? "" : $"@{qHandle}",
-                    AuthorAvatarUrl = qAvatar,
-                    Text = LinkHttpHelper.TruncatePreservingNewlines(qText, 1500),
-                    SourceLanguage = qLang,
-                    ThumbnailUrl = qThumb,
-                    IsVideo = qIsVideo,
-                    PublishedAt = qPublished,
+                    IsTombstone = true,
+                    Text = tombMsg,
                 };
+            }
+            else
+            {
+                string qAuthor = "";
+                string qHandle = "";
+                string qAvatar = "";
+                string qVerify = "";
+                if (qEl.TryGetProperty("author", out var qa) && qa.ValueKind == JsonValueKind.Object)
+                {
+                    if (qa.TryGetProperty("name", out var qn)) qAuthor = qn.GetString() ?? "";
+                    if (qa.TryGetProperty("screen_name", out var qsn)) qHandle = qsn.GetString() ?? "";
+                    if (qa.TryGetProperty("avatar_url", out var qav)) qAvatar = qav.GetString() ?? "";
+                    qVerify = ReadVerificationType(qa);
+                }
+                string qText = qEl.TryGetProperty("text", out var qt) ? (qt.GetString() ?? "") : "";
+                qText = ApplyFacetUrlDisplay(qText, qEl);
+                string qLang = MapLanguageName(qEl.TryGetProperty("lang", out var qlg) ? qlg.GetString() : null);
+                string qThumb = "";
+                bool qIsVideo = false;
+                string qPublished = "";
+                string qCardSummary = "";
+                long qTs = LinkHttpHelper.ReadLong(qEl, "created_timestamp");
+                if (qTs > 0)
+                {
+                    var qLocal = DateTimeOffset.FromUnixTimeSeconds(qTs).ToLocalTime();
+                    qPublished = qLocal.Year == DateTimeOffset.Now.Year
+                        ? $"{qLocal.Month}月{qLocal.Day}日"
+                        : $"{qLocal.Year}年{qLocal.Month}月{qLocal.Day}日";
+                }
+                if (qEl.TryGetProperty("media", out var qm) && qm.ValueKind == JsonValueKind.Object)
+                {
+                    if (qm.TryGetProperty("photos", out var qp) && qp.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var p in qp.EnumerateArray())
+                        {
+                            if (p.TryGetProperty("url", out var qu) && !string.IsNullOrWhiteSpace(qu.GetString()))
+                            {
+                                qThumb = qu.GetString()!;
+                                break;
+                            }
+                        }
+                    }
+                    if (string.IsNullOrWhiteSpace(qThumb) && qm.TryGetProperty("videos", out var qv) && qv.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var v in qv.EnumerateArray())
+                        {
+                            if (v.TryGetProperty("thumbnail_url", out var qth) && !string.IsNullOrWhiteSpace(qth.GetString()))
+                            {
+                                qThumb = qth.GetString()!;
+                                qIsVideo = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (qEl.TryGetProperty("card", out var qCardEl) && qCardEl.ValueKind == JsonValueKind.Object)
+                {
+                    string qcd = qCardEl.TryGetProperty("domain", out var dEl) ? (dEl.GetString() ?? "").Trim() : "";
+                    string qct = qCardEl.TryGetProperty("title", out var tEl) ? (tEl.GetString() ?? "").Trim() : "";
+                    qCardSummary = string.Join(" · ", new[] { qcd, qct }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                    if (string.IsNullOrWhiteSpace(qThumb) && qCardEl.TryGetProperty("image", out var qci) && qci.ValueKind == JsonValueKind.Object
+                        && qci.TryGetProperty("url", out var qciu) && !string.IsNullOrWhiteSpace(qciu.GetString()))
+                    {
+                        qThumb = qciu.GetString()!;
+                    }
+                }
+                else if (qEl.TryGetProperty("poll", out var qPollEl) && qPollEl.ValueKind == JsonValueKind.Object)
+                {
+                    long qVotes = LinkHttpHelper.ReadLong(qPollEl, "total_votes");
+                    qCardSummary = qVotes > 0 ? $"投票 · {qVotes:N0} 票" : "包含投票";
+                }
+                if (!string.IsNullOrWhiteSpace(qText) || !string.IsNullOrWhiteSpace(qAuthor))
+                {
+                    quotedPost = new QuotedLinkPost
+                    {
+                        Author = string.IsNullOrWhiteSpace(qAuthor) ? $"@{qHandle}" : qAuthor.Trim(),
+                        AuthorHandle = string.IsNullOrWhiteSpace(qHandle) ? "" : $"@{qHandle}",
+                        AuthorAvatarUrl = qAvatar,
+                        VerificationType = qVerify,
+                        Text = LinkHttpHelper.TruncatePreservingNewlines(qText, 1500),
+                        SourceLanguage = qLang,
+                        ThumbnailUrl = qThumb,
+                        IsVideo = qIsVideo,
+                        CardSummary = qCardSummary,
+                        PublishedAt = qPublished,
+                    };
+                }
             }
         }
 
@@ -226,7 +284,47 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
                     }
                 }
             }
+            if (images.Count == 0 && media.TryGetProperty("external", out var extEl) && extEl.ValueKind == JsonValueKind.Object)
+            {
+                string extThumb = extEl.TryGetProperty("thumbnail_url", out var et) ? (et.GetString() ?? "").Trim() : "";
+                if (!string.IsNullOrWhiteSpace(extThumb))
+                {
+                    images.Add(extThumb);
+                    mediaSlots.Add(new LinkMediaSlot { ThumbnailUrl = extThumb, IsVideo = true, DurationText = "外站视频" });
+                }
+            }
+            if (images.Count == 0 && media.TryGetProperty("broadcast", out var bcEl) && bcEl.ValueKind == JsonValueKind.Object)
+            {
+                string bcThumb = "";
+                if (bcEl.TryGetProperty("thumbnail", out var bth) && bth.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (string k in new[] { "original", "large", "x_large", "medium", "small" })
+                    {
+                        if (bth.TryGetProperty(k, out var sub) && sub.ValueKind == JsonValueKind.Object
+                            && sub.TryGetProperty("url", out var bu) && !string.IsNullOrWhiteSpace(bu.GetString()))
+                        {
+                            bcThumb = bu.GetString()!.Trim();
+                            break;
+                        }
+                    }
+                }
+                string bcState = bcEl.TryGetProperty("state", out var bs) ? (bs.GetString() ?? "") : "";
+                if (!string.IsNullOrWhiteSpace(bcThumb))
+                {
+                    images.Add(bcThumb);
+                    mediaSlots.Add(new LinkMediaSlot
+                    {
+                        ThumbnailUrl = bcThumb,
+                        IsVideo = true,
+                        DurationText = string.Equals(bcState, "RUNNING", StringComparison.OrdinalIgnoreCase) ? "LIVE" : "直播回放",
+                    });
+                }
+            }
         }
+
+        LinkPoll? poll = ParsePoll(tweet);
+        LinkArticle? article = ParseArticle(tweet);
+        string communityNote = ParseCommunityNote(tweet);
 
         EmbeddedLinkCard? linkCard = null;
         if (tweet.TryGetProperty("card", out var cardEl) && cardEl.ValueKind == JsonValueKind.Object)
@@ -264,29 +362,191 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
         }
 
         string displayAuthor = string.IsNullOrWhiteSpace(authorName) ? $"@{screenName}" : authorName.Trim();
+        string finalSummary = LinkHttpHelper.TruncatePreservingNewlines(text, 4000);
+        if (article is not null && (string.IsNullOrWhiteSpace(finalSummary) || finalSummary.StartsWith("https://x.com/i/article/", StringComparison.OrdinalIgnoreCase)))
+        {
+            finalSummary = "";
+        }
         return new LinkParseResult
         {
             Ok = true,
             InputUrl = uri.AbsoluteUri,
             CanonicalUrl = $"https://x.com/{screenName}/status/{id}",
             Site = SiteName,
+            Title = article?.Title ?? "",
             Author = displayAuthor,
             AuthorHandle = $"@{screenName}",
             AuthorAvatarUrl = avatarUrl,
+            VerificationType = verificationType,
+            ReplyingTo = replyingTo,
+            CommunityName = communityName,
+            PossiblySensitive = possiblySensitive,
             PublishedAt = publishedAt,
             PublishedAtMs = publishedAtMs,
             IsVideo = videos.Count > 0,
             MediaCount = Math.Max(images.Count, videos.Count),
             QuotedPost = quotedPost,
             LinkCard = linkCard,
+            Poll = poll,
+            Article = article,
+            CommunityNote = communityNote,
             MediaSlots = mediaSlots,
             Stats = stats,
-            Summary = LinkHttpHelper.TruncatePreservingNewlines(text, 4000),
+            Summary = finalSummary,
             SourceLanguage = srcLang,
             ImageUrls = images,
             VideoUrls = videos,
             FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
         };
+    }
+
+    private static string ReadVerificationType(JsonElement author)
+    {
+        if (!author.TryGetProperty("verification", out var vEl) || vEl.ValueKind != JsonValueKind.Object)
+        {
+            return "";
+        }
+        if (!vEl.TryGetProperty("verified", out var vf) || vf.ValueKind != JsonValueKind.True)
+        {
+            return "";
+        }
+        string rawType = vEl.TryGetProperty("type", out var vt) ? (vt.GetString() ?? "").Trim().ToLowerInvariant() : "";
+        return rawType is "organization" or "government" or "individual" ? rawType : "individual";
+    }
+
+    private static string ReadReplyingTo(JsonElement tweet)
+    {
+        if (!tweet.TryGetProperty("replying_to", out var rEl)) return "";
+        if (rEl.ValueKind == JsonValueKind.String)
+        {
+            string s = (rEl.GetString() ?? "").Trim().TrimStart('@');
+            return string.IsNullOrWhiteSpace(s) ? "" : $"@{s}";
+        }
+        if (rEl.ValueKind == JsonValueKind.Object && rEl.TryGetProperty("screen_name", out var sn))
+        {
+            string s = (sn.GetString() ?? "").Trim().TrimStart('@');
+            return string.IsNullOrWhiteSpace(s) ? "" : $"@{s}";
+        }
+        return "";
+    }
+
+    private static string ApplyFacetUrlDisplay(string text, JsonElement container)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return text;
+        JsonElement facets = default;
+        bool hasFacets = false;
+        if (container.TryGetProperty("raw_text", out var rt) && rt.ValueKind == JsonValueKind.Object
+            && rt.TryGetProperty("facets", out var f1) && f1.ValueKind == JsonValueKind.Array)
+        {
+            facets = f1;
+            hasFacets = true;
+        }
+        else if (container.TryGetProperty("facets", out var f2) && f2.ValueKind == JsonValueKind.Array)
+        {
+            facets = f2;
+            hasFacets = true;
+        }
+        if (!hasFacets) return text;
+
+        string result = text;
+        foreach (var f in facets.EnumerateArray())
+        {
+            string fType = f.TryGetProperty("type", out var ft) ? (ft.GetString() ?? "") : "";
+            if (!string.Equals(fType, "url", StringComparison.OrdinalIgnoreCase)) continue;
+            string display = f.TryGetProperty("display", out var fd) ? (fd.GetString() ?? "").Trim() : "";
+            if (string.IsNullOrWhiteSpace(display)) continue;
+            string replacement = f.TryGetProperty("replacement", out var fr) ? (fr.GetString() ?? "").Trim() : "";
+            string original = f.TryGetProperty("original", out var fo) ? (fo.GetString() ?? "").Trim() : "";
+            if (!string.IsNullOrWhiteSpace(replacement) && result.Contains(replacement, StringComparison.Ordinal))
+            {
+                result = result.Replace(replacement, display, StringComparison.Ordinal);
+            }
+            else if (!string.IsNullOrWhiteSpace(original) && result.Contains(original, StringComparison.Ordinal))
+            {
+                result = result.Replace(original, display, StringComparison.Ordinal);
+            }
+        }
+        return result;
+    }
+
+    private static LinkPoll? ParsePoll(JsonElement tweet)
+    {
+        if (!tweet.TryGetProperty("poll", out var pEl) || pEl.ValueKind != JsonValueKind.Object) return null;
+        if (!pEl.TryGetProperty("choices", out var chArr) || chArr.ValueKind != JsonValueKind.Array) return null;
+
+        var choices = new List<PollChoiceItem>();
+        foreach (var ch in chArr.EnumerateArray())
+        {
+            string label = ch.TryGetProperty("label", out var l) ? (l.GetString() ?? "").Trim() : "";
+            if (string.IsNullOrWhiteSpace(label)) continue;
+            long count = LinkHttpHelper.ReadLong(ch, "count");
+            double pct = ch.TryGetProperty("percentage", out var pctEl) && pctEl.TryGetDouble(out double d) ? d : 0;
+            choices.Add(new PollChoiceItem { Label = label, Count = count, Percentage = pct });
+        }
+        if (choices.Count == 0) return null;
+
+        long total = LinkHttpHelper.ReadLong(pEl, "total_votes");
+        string timeLeft = pEl.TryGetProperty("time_left_en", out var tl) ? (tl.GetString() ?? "").Trim() : "";
+        if (string.Equals(timeLeft, "Final results", StringComparison.OrdinalIgnoreCase)) timeLeft = "最终结果";
+        return new LinkPoll { Choices = choices, TotalVotes = total, TimeLeft = timeLeft };
+    }
+
+    private static LinkArticle? ParseArticle(JsonElement tweet)
+    {
+        if (!tweet.TryGetProperty("article", out var aEl) || aEl.ValueKind != JsonValueKind.Object) return null;
+        string title = aEl.TryGetProperty("title", out var tEl) ? (tEl.GetString() ?? "").Trim() : "";
+        string preview = aEl.TryGetProperty("preview_text", out var pEl) ? (pEl.GetString() ?? "").Trim() : "";
+
+        if (aEl.TryGetProperty("content", out var cEl) && cEl.ValueKind == JsonValueKind.Object
+            && cEl.TryGetProperty("blocks", out var blocks) && blocks.ValueKind == JsonValueKind.Array)
+        {
+            var sb = new StringBuilder();
+            foreach (var blk in blocks.EnumerateArray())
+            {
+                string bt = blk.TryGetProperty("text", out var btEl) ? (btEl.GetString() ?? "").Trim() : "";
+                if (string.IsNullOrWhiteSpace(bt)) continue;
+                if (sb.Length > 0) sb.Append('\n');
+                sb.Append(bt);
+                if (sb.Length >= 420) break;
+            }
+            if (sb.Length > preview.Length)
+            {
+                preview = LinkHttpHelper.TruncatePreservingNewlines(sb.ToString(), 420);
+            }
+        }
+
+        string coverUrl = "";
+        if (aEl.TryGetProperty("cover_media", out var cmEl) && cmEl.ValueKind == JsonValueKind.Object
+            && cmEl.TryGetProperty("media_info", out var miEl) && miEl.ValueKind == JsonValueKind.Object)
+        {
+            foreach (string k in new[] { "original_img_url", "media_url_https", "media_url" })
+            {
+                if (miEl.TryGetProperty(k, out var uEl) && !string.IsNullOrWhiteSpace(uEl.GetString()))
+                {
+                    coverUrl = uEl.GetString()!.Trim();
+                    break;
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(preview) && string.IsNullOrWhiteSpace(coverUrl))
+        {
+            return null;
+        }
+        return new LinkArticle
+        {
+            Title = title,
+            PreviewText = preview,
+            CoverImageUrl = coverUrl,
+        };
+    }
+
+    private static string ParseCommunityNote(JsonElement tweet)
+    {
+        if (!tweet.TryGetProperty("community_note", out var cnEl) || cnEl.ValueKind != JsonValueKind.Object) return "";
+        string note = cnEl.TryGetProperty("text", out var tEl) ? (tEl.GetString() ?? "").Trim() : "";
+        if (string.IsNullOrWhiteSpace(note)) return "";
+        return LinkHttpHelper.TruncatePreservingNewlines(ApplyFacetUrlDisplay(note, cnEl), 1200);
     }
 
     private static string MapLanguageName(string? code) => (code ?? "").Trim().ToLowerInvariant() switch

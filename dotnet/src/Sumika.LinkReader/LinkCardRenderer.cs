@@ -17,6 +17,7 @@ public sealed record CardRenderOptions
     public byte[]? QuoteAvatarBytes { get; init; }
     public byte[]? QuoteThumbBytes { get; init; }
     public byte[]? LinkCardImageBytes { get; init; }
+    public byte[]? ArticleCoverBytes { get; init; }
     public DateTimeOffset? LocalNowOverride { get; init; }
 }
 
@@ -78,6 +79,15 @@ public sealed class LinkCardRenderer
     private const string SvgEye =
         "M12 5C6.5 5 2 9.2 1 12c1 2.8 5.5 7 11 7s10-4.2 11-7c-1-2.8-5.5-7-11-7zm0 11.5A4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z";
 
+    private const string SvgVerifiedBadge =
+        "M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34zm-11.71 4.2L6.8 12.46l1.41-1.42 2.26 2.26 4.8-5.23 1.47 1.36-6.2 6.77z";
+
+    private const string SvgCommunityPeople =
+        "M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z";
+
+    private const string SvgInfoCircle =
+        "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z";
+
     private static readonly string[] PreferredFonts =
     [
         "Sarasa UI SC",
@@ -128,6 +138,7 @@ public sealed class LinkCardRenderer
         using SKBitmap? quoteAvatar = TryDecodeBitmap(opt.QuoteAvatarBytes);
         using SKBitmap? quoteThumb = TryDecodeBitmap(opt.QuoteThumbBytes);
         using SKBitmap? linkCardImg = TryDecodeBitmap(opt.LinkCardImageBytes);
+        using SKBitmap? articleCoverImg = TryDecodeBitmap(opt.ArticleCoverBytes);
 
         var bitmaps = new List<SKBitmap>();
         try
@@ -145,7 +156,7 @@ public sealed class LinkCardRenderer
             bool useClassicTwitter = !string.Equals(opt.XBrandStyle, "x", StringComparison.OrdinalIgnoreCase);
             return siteKey switch
             {
-                "x" or "twitter" => RenderXCard(result, avatar, bitmaps, quoteAvatar, quoteThumb, linkCardImg, width, isDark, useClassicTwitter, opt.TranslationDisplayMode, regular, bold),
+                "x" or "twitter" => RenderXCard(result, avatar, bitmaps, quoteAvatar, quoteThumb, linkCardImg, articleCoverImg, width, isDark, useClassicTwitter, opt.TranslationDisplayMode, regular, bold),
                 "bilibili" => RenderBilibiliCard(result, avatar, bitmaps, width, isDark, regular, bold),
                 "pixiv" => RenderPixivCard(result, bitmaps, width, isDark, regular, bold),
                 _ => RenderGenericCard(result, bitmaps, width, isDark, regular, bold),
@@ -166,6 +177,13 @@ public sealed class LinkCardRenderer
         return hour < 7 || hour >= 19;
     }
 
+    private static SKColor GetVerificationColor(string? type) => (type ?? "").Trim().ToLowerInvariant() switch
+    {
+        "organization" => new SKColor(226, 183, 25),
+        "government" => new SKColor(130, 154, 171),
+        _ => new SKColor(29, 155, 240),
+    };
+
     // -------------------------------------------------------------------------
     // 1. Twitter (Classic Blue Bird) / X Native Detail Card
     // -------------------------------------------------------------------------
@@ -176,6 +194,7 @@ public sealed class LinkCardRenderer
         SKBitmap? quoteAvatar,
         SKBitmap? quoteThumb,
         SKBitmap? linkCardImg,
+        SKBitmap? articleCoverImg,
         int width,
         bool isDark,
         bool useClassicTwitter,
@@ -272,7 +291,51 @@ public sealed class LinkCardRenderer
             }
         }
 
-        // Optional Quote Tweet box (unfolded + full-bleed bottom media matching native X/Twitter)
+        // Optional Community header & "Replying to @xxx" row
+        bool hasCommunity = !string.IsNullOrWhiteSpace(result.CommunityName);
+        bool hasReplyingTo = !string.IsNullOrWhiteSpace(result.ReplyingTo);
+        const float communityRowH = 20f;
+        const float replyingRowH = 20f;
+
+        // Optional X Article card
+        using var artTitleFont = new SKFont(bold, 17f);
+        using var artBodyFont = new SKFont(regular, 14.5f);
+        float articleCoverH = 0;
+        float articleBoxH = 0;
+        List<string> artTitleLines = [];
+        List<string> artBodyLines = [];
+        if (result.Article is not null)
+        {
+            const float aPad = 14f;
+            float aTextW = contentW - aPad * 2;
+            if (!string.IsNullOrWhiteSpace(result.Article.Title))
+                artTitleLines = WrapTextSmart(result.Article.Title, artTitleFont, aTextW, maxLines: 3);
+            if (!string.IsNullOrWhiteSpace(result.Article.PreviewText))
+                artBodyLines = WrapTextSmart(result.Article.PreviewText, artBodyFont, aTextW, maxLines: 6);
+            if (articleCoverImg is not null)
+            {
+                float aRatio = (float)articleCoverImg.Height / Math.Max(1, articleCoverImg.Width);
+                articleCoverH = Math.Clamp(MathF.Round(contentW * aRatio), 160f, 280f);
+            }
+            float aTextH = 20f // "文章" tag row
+                + (artTitleLines.Count > 0 ? 6f + artTitleLines.Count * 23f : 0f)
+                + (artBodyLines.Count > 0 ? 6f + artBodyLines.Count * 20f : 0f);
+            articleBoxH = articleCoverH + aPad * 2 + aTextH;
+        }
+
+        // Optional Poll block
+        using var pollLabelFont = new SKFont(regular, 14.5f);
+        using var pollBoldFont = new SKFont(bold, 14.5f);
+        float pollBoxH = 0;
+        if (result.Poll is { Choices.Count: > 0 })
+        {
+            const float rowH = 34f;
+            const float rowGap = 8f;
+            int n = Math.Min(result.Poll.Choices.Count, 6);
+            pollBoxH = n * rowH + Math.Max(0, n - 1) * rowGap + 10f + 18f;
+        }
+
+        // Optional Quote Tweet box (unfolded + full-bleed bottom media + tombstone support)
         List<string> quotePrimaryLines = [];
         List<string> quoteSecondaryLines = [];
         bool hasQuoteTrans = false;
@@ -280,37 +343,60 @@ public sealed class LinkCardRenderer
         float quoteBoxH = 0;
         if (result.QuotedPost is not null)
         {
-            const float qPad = 14f;
-            float qTextW = contentW - qPad * 2;
-            string qOrig = CleanPlaceholderSummary(result.QuotedPost.Text);
-            string qTrans = CleanPlaceholderSummary(result.QuotedPost.TranslatedText);
-            hasQuoteTrans = !string.IsNullOrWhiteSpace(qTrans);
-
-            var qPlan = PlanBilingualText(qOrig, qTrans, tMode, quoteBodyFont, quoteSubFont, qTextW, 22f, 20f, maxLines: 30);
-            quotePrimaryLines = qPlan.Primary;
-            quoteSecondaryLines = qPlan.Secondary;
-
-            float qTextTotalH = 22f;
-            if (!hasQuoteTrans)
+            if (result.QuotedPost.IsTombstone)
             {
-                if (quotePrimaryLines.Count > 0) qTextTotalH += 8f + quotePrimaryLines.Count * 22f;
+                quoteBoxH = 48f;
             }
             else
             {
-                float qSecLineH = tMode == "translated_first" ? 20f : 22f;
-                qTextTotalH += 8f + 20f + 4f + quotePrimaryLines.Count * 22f
-                    + (quotePrimaryLines.Count > 0 && quoteSecondaryLines.Count > 0 ? 14f : 0)
-                    + quoteSecondaryLines.Count * qSecLineH;
+                const float qPad = 14f;
+                float qTextW = contentW - qPad * 2;
+                string qOrig = CleanPlaceholderSummary(result.QuotedPost.Text);
+                string qTrans = CleanPlaceholderSummary(result.QuotedPost.TranslatedText);
+                hasQuoteTrans = !string.IsNullOrWhiteSpace(qTrans);
+
+                var qPlan = PlanBilingualText(qOrig, qTrans, tMode, quoteBodyFont, quoteSubFont, qTextW, 22f, 20f, maxLines: 30);
+                quotePrimaryLines = qPlan.Primary;
+                quoteSecondaryLines = qPlan.Secondary;
+
+                float qTextTotalH = 22f;
+                if (!hasQuoteTrans)
+                {
+                    if (quotePrimaryLines.Count > 0) qTextTotalH += 8f + quotePrimaryLines.Count * 22f;
+                }
+                else
+                {
+                    float qSecLineH = tMode == "translated_first" ? 20f : 22f;
+                    qTextTotalH += 8f + 20f + 4f + quotePrimaryLines.Count * 22f
+                        + (quotePrimaryLines.Count > 0 && quoteSecondaryLines.Count > 0 ? 14f : 0)
+                        + quoteSecondaryLines.Count * qSecLineH;
+                }
+                if (!string.IsNullOrWhiteSpace(result.QuotedPost.CardSummary))
+                {
+                    qTextTotalH += 8f + 18f;
+                }
+                if (quoteThumb is not null)
+                {
+                    float qRatio = (float)quoteThumb.Height / Math.Max(1, quoteThumb.Width);
+                    quoteMediaH = Math.Clamp(MathF.Round(contentW * qRatio), 140, 480);
+                    quoteBoxH = qPad + qTextTotalH + 12f + quoteMediaH;
+                }
+                else
+                {
+                    quoteBoxH = qPad * 2 + qTextTotalH;
+                }
             }
-            if (quoteThumb is not null)
+        }
+
+        // Optional Community Note block
+        List<string> noteLines = [];
+        float noteBoxH = 0;
+        if (!string.IsNullOrWhiteSpace(result.CommunityNote))
+        {
+            noteLines = WrapTextSmart(result.CommunityNote, quoteBodyFont, contentW - 28f, maxLines: 12);
+            if (noteLines.Count > 0)
             {
-                float qRatio = (float)quoteThumb.Height / Math.Max(1, quoteThumb.Width);
-                quoteMediaH = Math.Clamp(MathF.Round(contentW * qRatio), 140, 480);
-                quoteBoxH = qPad + qTextTotalH + 12f + quoteMediaH;
-            }
-            else
-            {
-                quoteBoxH = qPad * 2 + qTextTotalH;
+                noteBoxH = 34f + 10f + noteLines.Count * 21f + 12f;
             }
         }
 
@@ -320,11 +406,16 @@ public sealed class LinkCardRenderer
         var actionMetrics = BuildTwitterActionMetrics(result);
 
         float bodySectionH = pad
+            + (hasCommunity ? communityRowH + 8 : 0)
             + avatarSize
+            + (hasReplyingTo ? 10 + replyingRowH : 0)
             + (mainTextBlockH > 0 ? 14 + mainTextBlockH : 0)
             + (mediaH > 0 ? 14 + mediaH : 0)
+            + (articleBoxH > 0 ? 12 + articleBoxH : 0)
+            + (pollBoxH > 0 ? 12 + pollBoxH : 0)
             + (lcBlockH > 0 ? 12 + lcBlockH : 0)
             + (quoteBoxH > 0 ? 12 + quoteBoxH : 0)
+            + (noteBoxH > 0 ? 12 + noteBoxH : 0)
             + (hasTimeRow ? 16 + 22 : 0)
             + 14;
 
@@ -332,20 +423,35 @@ public sealed class LinkCardRenderer
         using var surface = CreateBaseSurface(width, h, p.CardBg, out var canvas);
         float y = pad;
 
-        string authorDisplay = !string.IsNullOrWhiteSpace(result.Author) ? result.Author : "Twitter User";
-        DrawCircleAvatar(canvas, avatar, pad, y, avatarSize, p.Accent, p.AvatarRing, authorDisplay, bold);
-
-        float nameX = pad + avatarSize + 12;
         using var primaryPaint = MakePaint(p.TextPrimary);
         using var secondaryPaint = MakePaint(p.TextSecondary);
         using var mutedPaint = MakePaint(p.TextMuted);
         using var accentPaint = MakePaint(p.Accent);
 
-        float nameMaxW = Math.Max(80, contentW - avatarSize - 12 - 26 - 12);
-        DrawTextWithEmoji(canvas, TruncateToWidth(authorDisplay, nameFont, nameMaxW), nameX, y + 20, nameFont, primaryPaint);
+        if (hasCommunity)
+        {
+            DrawSvgIcon(canvas, SvgCommunityPeople, pad, y + 2f, 16f, p.TextSecondary);
+            canvas.DrawText(TruncateToWidth(result.CommunityName, transNoteFont, contentW - 24f), pad + 22f, GetCenteredBaseline(y + communityRowH / 2f, transNoteFont), SKTextAlign.Left, transNoteFont, secondaryPaint);
+            y += communityRowH + 8f;
+        }
+
+        string authorDisplay = !string.IsNullOrWhiteSpace(result.Author) ? result.Author : "Twitter User";
+        DrawCircleAvatar(canvas, avatar, pad, y, avatarSize, p.Accent, p.AvatarRing, authorDisplay, bold);
+
+        float nameX = pad + avatarSize + 12;
+        bool hasVerify = !string.IsNullOrWhiteSpace(result.VerificationType);
+        float verifyReserve = hasVerify ? 23f : 0f;
+        float nameMaxW = Math.Max(80, contentW - avatarSize - 12 - 26 - 12 - verifyReserve);
+        string drawnAuthor = TruncateToWidth(authorDisplay, nameFont, nameMaxW);
+        DrawTextWithEmoji(canvas, drawnAuthor, nameX, y + 20, nameFont, primaryPaint);
+        if (hasVerify)
+        {
+            float vx = nameX + MeasureTextWithEmoji(drawnAuthor, nameFont) + 5f;
+            DrawSvgIcon(canvas, SvgVerifiedBadge, vx, y + 5f, 17f, GetVerificationColor(result.VerificationType));
+        }
         if (!string.IsNullOrWhiteSpace(result.AuthorHandle))
         {
-            canvas.DrawText(TruncateToWidth(result.AuthorHandle, handleFont, nameMaxW), nameX, y + 41, SKTextAlign.Left, handleFont, secondaryPaint);
+            canvas.DrawText(TruncateToWidth(result.AuthorHandle, handleFont, nameMaxW + verifyReserve), nameX, y + 41, SKTextAlign.Left, handleFont, secondaryPaint);
         }
 
         if (useClassicTwitter)
@@ -358,6 +464,17 @@ public sealed class LinkCardRenderer
         }
 
         y += avatarSize;
+
+        if (hasReplyingTo)
+        {
+            y += 10f;
+            float ry = GetCenteredBaseline(y + replyingRowH / 2f, handleFont);
+            const string replyPrefix = "回复 ";
+            canvas.DrawText(replyPrefix, pad, ry, SKTextAlign.Left, handleFont, secondaryPaint);
+            float prefW = handleFont.MeasureText(replyPrefix);
+            canvas.DrawText(TruncateToWidth(result.ReplyingTo, handleFont, Math.Max(60f, contentW - prefW)), pad + prefW, ry, SKTextAlign.Left, handleFont, accentPaint);
+            y += replyingRowH;
+        }
 
         // Main tweet body + fixed top translation attribution + Markdown-style bilingual divider
         if (mainTextBlockH > 0)
@@ -408,6 +525,116 @@ public sealed class LinkCardRenderer
             var mediaRect = new SKRect(pad, y, pad + mediaBoxW, y + mediaH);
             DrawMediaGrid(canvas, images, mediaRect, 16, p.MediaSlotBg, result.IsVideo, p.Accent, bold, gap: 2f, borderColor: mediaBorderColor, slots: result.MediaSlots, totalMediaCount: result.MediaCount);
             y += mediaH;
+        }
+
+        // X Article card (cover image + "文章" badge + bold title + preview)
+        if (articleBoxH > 0 && result.Article is not null)
+        {
+            y += 12;
+            const float aPad = 14f;
+            var aRect = new SKRect(pad, y, pad + contentW, y + articleBoxH);
+            if (articleCoverImg is not null && articleCoverH > 0)
+            {
+                var covRect = new SKRect(aRect.Left, aRect.Top, aRect.Right, aRect.Top + articleCoverH);
+                int cw = Math.Max(1, (int)MathF.Ceiling(covRect.Width));
+                int ch = Math.Max(1, (int)MathF.Ceiling(covRect.Height));
+                using var covSurf = SKSurface.Create(new SKImageInfo(cw, ch, SKColorType.Rgba8888, SKAlphaType.Premul));
+                if (covSurf is not null)
+                {
+                    var cc = covSurf.Canvas;
+                    var localR = new SKRect(0, 0, cw, ch);
+                    using var slotBg = MakePaint(p.MediaSlotBg);
+                    cc.DrawRect(localR, slotBg);
+                    DrawCenterCropped(cc, articleCoverImg, localR);
+                    using var snap = covSurf.Snapshot();
+                    using var shader = SKShader.CreateImage(snap, SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, SKMatrix.CreateTranslation(covRect.Left, covRect.Top));
+                    using var imgPaint = new SKPaint { IsAntialias = true, Shader = shader };
+                    using var topRr = new SKRoundRect();
+                    topRr.SetRectRadii(covRect, [new SKPoint(16, 16), new SKPoint(16, 16), new SKPoint(0, 0), new SKPoint(0, 0)]);
+                    canvas.DrawRoundRect(topRr, imgPaint);
+                }
+            }
+
+            float ay = aRect.Top + articleCoverH + aPad;
+            float ax = aRect.Left + aPad;
+            var tagRect = new SKRect(ax, ay, ax + 40f, ay + 20f);
+            using var artTagBg = MakePaint(p.TagBg);
+            using var artTagFg = MakePaint(p.TagText);
+            canvas.DrawRoundRect(new SKRoundRect(tagRect, 5f, 5f), artTagBg);
+            canvas.DrawText("文章", tagRect.MidX, GetCenteredBaseline(tagRect.MidY, transBadgeFont), SKTextAlign.Center, transBadgeFont, artTagFg);
+            ay += 20f;
+
+            if (artTitleLines.Count > 0)
+            {
+                ay += 6f;
+                foreach (string tl in artTitleLines)
+                {
+                    DrawTextWithEmoji(canvas, tl, ax, ay + 17f, artTitleFont, primaryPaint);
+                    ay += 23f;
+                }
+            }
+            if (artBodyLines.Count > 0)
+            {
+                ay += 6f;
+                foreach (string bl in artBodyLines)
+                {
+                    DrawTextWithEmoji(canvas, bl, ax, ay + 15f, artBodyFont, secondaryPaint);
+                    ay += 20f;
+                }
+            }
+
+            using var aBorder = new SKPaint { Color = mediaBorderColor, IsAntialias = true, IsStroke = true, StrokeWidth = 1f };
+            canvas.DrawRoundRect(new SKRoundRect(new SKRect(aRect.Left + 0.5f, aRect.Top + 0.5f, aRect.Right - 0.5f, aRect.Bottom - 0.5f), 15.5f, 15.5f), aBorder);
+            y += articleBoxH;
+        }
+
+        // Poll block (horizontal progress bars + vote count & remaining time)
+        if (pollBoxH > 0 && result.Poll is { Choices.Count: > 0 })
+        {
+            y += 12;
+            const float rowH = 34f;
+            const float rowGap = 8f;
+            var choices = result.Poll.Choices.Take(6).ToList();
+            double maxPct = choices.Max(c => c.Percentage);
+            SKColor winBar = isDark ? new SKColor(29, 155, 240, 88) : new SKColor(29, 155, 240, 56);
+            SKColor normBar = isDark ? new SKColor(255, 255, 255, 34) : new SKColor(15, 20, 25, 22);
+            SKColor trackBg = isDark ? new SKColor(255, 255, 255, 10) : new SKColor(15, 20, 25, 8);
+            using var trackPaint = MakePaint(trackBg);
+            using var winPaint = MakePaint(winBar);
+            using var normPaint = MakePaint(normBar);
+
+            float py = y;
+            foreach (var ch in choices)
+            {
+                var rowRect = new SKRect(pad, py, pad + contentW, py + rowH);
+                canvas.DrawRoundRect(new SKRoundRect(rowRect, 6f, 6f), trackPaint);
+                double clampedPct = Math.Clamp(ch.Percentage, 0, 100);
+                float fillW = Math.Max(clampedPct > 0 ? 6f : 0f, contentW * (float)(clampedPct / 100.0));
+                if (fillW > 0)
+                {
+                    bool isWinner = maxPct > 0 && Math.Abs(ch.Percentage - maxPct) < 0.05;
+                    canvas.DrawRoundRect(new SKRoundRect(new SKRect(pad, py, pad + fillW, py + rowH), 6f, 6f), isWinner ? winPaint : normPaint);
+                }
+                string pctText = $"{clampedPct:0.#}%";
+                float pctW = pollBoldFont.MeasureText(pctText);
+                bool boldRow = maxPct > 0 && Math.Abs(ch.Percentage - maxPct) < 0.05;
+                var lblFont = boldRow ? pollBoldFont : pollLabelFont;
+                float baseY = GetCenteredBaseline(rowRect.MidY, lblFont);
+                string lbl = TruncateToWidth(ch.Label, lblFont, Math.Max(80f, contentW - pctW - 32f));
+                DrawTextWithEmoji(canvas, lbl, pad + 12f, baseY, lblFont, primaryPaint);
+                canvas.DrawText(pctText, pad + contentW - 10f, GetCenteredBaseline(rowRect.MidY, pollBoldFont), SKTextAlign.Right, pollBoldFont, primaryPaint);
+                py += rowH + rowGap;
+            }
+            string pollMeta = string.Join(" · ", new[]
+            {
+                result.Poll.TotalVotes > 0 ? $"{result.Poll.TotalVotes:N0} 票" : "",
+                result.Poll.TimeLeft,
+            }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            if (!string.IsNullOrWhiteSpace(pollMeta))
+            {
+                canvas.DrawText(pollMeta, pad, GetCenteredBaseline(py + 10f, lcDomainFont), SKTextAlign.Left, lcDomainFont, secondaryPaint);
+            }
+            y += pollBoxH;
         }
 
         // Embedded Link Preview Card (native X summary_large_image with bottom-left title pill + "来自 domain")
@@ -516,100 +743,125 @@ public sealed class LinkCardRenderer
             y += lcBlockH;
         }
 
-        // Nested Quote Tweet card (native X/Twitter: full-width text + full-bleed bottom media)
+        // Nested Quote Tweet card (native X/Twitter: full-width text + full-bleed bottom media + tombstone)
         if (quoteBoxH > 0 && result.QuotedPost is not null)
         {
             y += 12;
             const float qPad = 14f;
             var qRect = new SKRect(pad, y, pad + contentW, y + quoteBoxH);
 
-            float qx = pad + qPad;
-            float qy = y + qPad;
-            DrawCircleAvatar(canvas, quoteAvatar, qx, qy, 20, p.Accent, p.AvatarRing, result.QuotedPost.Author, bold);
-            float qHeaderMaxW = contentW - qPad * 2 - 28;
-            string qAuthor = TruncateToWidth(result.QuotedPost.Author, quoteNameFont, qHeaderMaxW * 0.55f);
-            float qBaseY = GetCenteredBaseline(qy + 10, quoteNameFont);
-            DrawTextWithEmoji(canvas, qAuthor, qx + 26, qBaseY, quoteNameFont, primaryPaint);
-            float handleStartX = qx + 26 + MeasureTextWithEmoji(qAuthor, quoteNameFont) + 6;
-            float remainHandleW = (qx + 26 + qHeaderMaxW) - handleStartX;
-            string qMeta = string.Join(" · ", new[] { result.QuotedPost.AuthorHandle, result.QuotedPost.PublishedAt }.Where(s => !string.IsNullOrWhiteSpace(s)));
-            if (!string.IsNullOrWhiteSpace(qMeta) && remainHandleW > 30)
+            if (result.QuotedPost.IsTombstone)
             {
-                canvas.DrawText(TruncateToWidth(qMeta, handleFont, remainHandleW), handleStartX, qBaseY, SKTextAlign.Left, handleFont, secondaryPaint);
+                using var tombBg = MakePaint(p.MediaSlotBg);
+                canvas.DrawRoundRect(new SKRoundRect(qRect, 14f, 14f), tombBg);
+                string tombText = !string.IsNullOrWhiteSpace(result.QuotedPost.Text) ? result.QuotedPost.Text : "此帖子不可用";
+                canvas.DrawText(TruncateToWidth(tombText, quoteBodyFont, contentW - qPad * 2), pad + qPad, GetCenteredBaseline(qRect.MidY, quoteBodyFont), SKTextAlign.Left, quoteBodyFont, secondaryPaint);
             }
-
-            float qLineY = qy + 30;
-            float qDivW = contentW - qPad * 2;
-            string qEngine = !string.IsNullOrWhiteSpace(result.QuotedPost.TranslationEngine)
-                ? result.QuotedPost.TranslationEngine
-                : result.TranslationEngine;
-
-            if (hasQuoteTrans)
+            else
             {
-                DrawTranslationBadgeRow(canvas, qx, qLineY + 10f, qEngine, result.QuotedPost.SourceLanguage, "", transBadgeFont, transNoteFont, p);
-                qLineY += 24;
-            }
-            foreach (string ql in quotePrimaryLines)
-            {
-                DrawHighlightedLineWithEmoji(canvas, ql, qx, qLineY + 15, quoteBodyFont, primaryPaint, accentPaint);
-                qLineY += 22;
-            }
-            if (hasQuoteTrans && quoteSecondaryLines.Count > 0)
-            {
-                if (quotePrimaryLines.Count > 0)
+                float qx = pad + qPad;
+                float qy = y + qPad;
+                DrawCircleAvatar(canvas, quoteAvatar, qx, qy, 20, p.Accent, p.AvatarRing, result.QuotedPost.Author, bold);
+                float qHeaderMaxW = contentW - qPad * 2 - 28;
+                bool qHasVerify = !string.IsNullOrWhiteSpace(result.QuotedPost.VerificationType);
+                string qAuthor = TruncateToWidth(result.QuotedPost.Author, quoteNameFont, qHeaderMaxW * 0.52f);
+                float qBaseY = GetCenteredBaseline(qy + 10, quoteNameFont);
+                DrawTextWithEmoji(canvas, qAuthor, qx + 26, qBaseY, quoteNameFont, primaryPaint);
+                float nextX = qx + 26 + MeasureTextWithEmoji(qAuthor, quoteNameFont) + 4f;
+                if (qHasVerify)
                 {
-                    DrawFooterDivider(canvas, qx, qLineY + 7f, qDivW, p.Divider);
-                    qLineY += 14;
+                    DrawSvgIcon(canvas, SvgVerifiedBadge, nextX, qy + 3f, 14f, GetVerificationColor(result.QuotedPost.VerificationType));
+                    nextX += 18f;
                 }
-                bool qSecMuted = tMode == "translated_first";
-                var qSecFont = qSecMuted ? quoteSubFont : quoteBodyFont;
-                var qSecPaint = qSecMuted ? secondaryPaint : primaryPaint;
-                float qSecBaseline = qSecMuted ? 14f : 15f;
-                float qSecStep = qSecMuted ? 20f : 22f;
-                foreach (string qsl in quoteSecondaryLines)
+                else
                 {
-                    DrawHighlightedLineWithEmoji(canvas, qsl, qx, qLineY + qSecBaseline, qSecFont, qSecPaint, accentPaint);
-                    qLineY += qSecStep;
+                    nextX += 2f;
                 }
-            }
-
-            if (quoteThumb is not null && quoteMediaH > 0)
-            {
-                var qtRect = new SKRect(qRect.Left, qRect.Bottom - quoteMediaH, qRect.Right, qRect.Bottom);
-                int qw = Math.Max(1, (int)MathF.Ceiling(qtRect.Width));
-                int qh = Math.Max(1, (int)MathF.Ceiling(qtRect.Height));
-                using var qSurf = SKSurface.Create(new SKImageInfo(qw, qh, SKColorType.Rgba8888, SKAlphaType.Premul));
-                if (qSurf is not null)
+                float remainHandleW = (qx + 26 + qHeaderMaxW) - nextX;
+                string qMeta = string.Join(" · ", new[] { result.QuotedPost.AuthorHandle, result.QuotedPost.PublishedAt }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                if (!string.IsNullOrWhiteSpace(qMeta) && remainHandleW > 30)
                 {
-                    var qc = qSurf.Canvas;
-                    var localRect = new SKRect(0, 0, qw, qh);
-                    using var qSlotBg = MakePaint(p.MediaSlotBg);
-                    qc.DrawRect(localRect, qSlotBg);
-                    DrawCenterCropped(qc, quoteThumb, localRect);
-                    if (result.QuotedPost.IsVideo)
+                    canvas.DrawText(TruncateToWidth(qMeta, handleFont, remainHandleW), nextX, qBaseY, SKTextAlign.Left, handleFont, secondaryPaint);
+                }
+
+                float qLineY = qy + 30;
+                float qDivW = contentW - qPad * 2;
+                string qEngine = !string.IsNullOrWhiteSpace(result.QuotedPost.TranslationEngine)
+                    ? result.QuotedPost.TranslationEngine
+                    : result.TranslationEngine;
+
+                if (hasQuoteTrans)
+                {
+                    DrawTranslationBadgeRow(canvas, qx, qLineY + 10f, qEngine, result.QuotedPost.SourceLanguage, "", transBadgeFont, transNoteFont, p);
+                    qLineY += 24;
+                }
+                foreach (string ql in quotePrimaryLines)
+                {
+                    DrawHighlightedLineWithEmoji(canvas, ql, qx, qLineY + 15, quoteBodyFont, primaryPaint, accentPaint);
+                    qLineY += 22;
+                }
+                if (hasQuoteTrans && quoteSecondaryLines.Count > 0)
+                {
+                    if (quotePrimaryLines.Count > 0)
                     {
-                        const float vr = 26f;
-                        float vcx = localRect.MidX;
-                        float vcy = localRect.MidY;
-                        using var circleFill = MakePaint(p.Accent);
-                        using var circleStroke = new SKPaint { Color = SKColors.White, IsAntialias = true, IsStroke = true, StrokeWidth = 2.5f };
-                        qc.DrawCircle(vcx, vcy, vr, circleFill);
-                        qc.DrawCircle(vcx, vcy, vr, circleStroke);
-                        using var tri = MakePaint(SKColors.White);
-                        using var tb = new SKPathBuilder();
-                        tb.MoveTo(vcx - 7f, vcy - 10f);
-                        tb.LineTo(vcx + 12f, vcy);
-                        tb.LineTo(vcx - 7f, vcy + 10f);
-                        tb.Close();
-                        using var triPath = tb.Detach();
-                        qc.DrawPath(triPath, tri);
+                        DrawFooterDivider(canvas, qx, qLineY + 7f, qDivW, p.Divider);
+                        qLineY += 14;
                     }
-                    using var qImg = qSurf.Snapshot();
-                    using var qShader = SKShader.CreateImage(qImg, SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, SKMatrix.CreateTranslation(qtRect.Left, qtRect.Top));
-                    using var qPaint = new SKPaint { IsAntialias = true, Shader = qShader };
-                    using var qBottomRr = new SKRoundRect();
-                    qBottomRr.SetRectRadii(qtRect, [new SKPoint(0, 0), new SKPoint(0, 0), new SKPoint(14, 14), new SKPoint(14, 14)]);
-                    canvas.DrawRoundRect(qBottomRr, qPaint);
+                    bool qSecMuted = tMode == "translated_first";
+                    var qSecFont = qSecMuted ? quoteSubFont : quoteBodyFont;
+                    var qSecPaint = qSecMuted ? secondaryPaint : primaryPaint;
+                    float qSecBaseline = qSecMuted ? 14f : 15f;
+                    float qSecStep = qSecMuted ? 20f : 22f;
+                    foreach (string qsl in quoteSecondaryLines)
+                    {
+                        DrawHighlightedLineWithEmoji(canvas, qsl, qx, qLineY + qSecBaseline, qSecFont, qSecPaint, accentPaint);
+                        qLineY += qSecStep;
+                    }
+                }
+                if (!string.IsNullOrWhiteSpace(result.QuotedPost.CardSummary))
+                {
+                    qLineY += 8f;
+                    DrawTextWithEmoji(canvas, TruncateToWidth(result.QuotedPost.CardSummary, lcDomainFont, qDivW), qx, qLineY + 13f, lcDomainFont, secondaryPaint);
+                }
+
+                if (quoteThumb is not null && quoteMediaH > 0)
+                {
+                    var qtRect = new SKRect(qRect.Left, qRect.Bottom - quoteMediaH, qRect.Right, qRect.Bottom);
+                    int qw = Math.Max(1, (int)MathF.Ceiling(qtRect.Width));
+                    int qh = Math.Max(1, (int)MathF.Ceiling(qtRect.Height));
+                    using var qSurf = SKSurface.Create(new SKImageInfo(qw, qh, SKColorType.Rgba8888, SKAlphaType.Premul));
+                    if (qSurf is not null)
+                    {
+                        var qc = qSurf.Canvas;
+                        var localRect = new SKRect(0, 0, qw, qh);
+                        using var qSlotBg = MakePaint(p.MediaSlotBg);
+                        qc.DrawRect(localRect, qSlotBg);
+                        DrawCenterCropped(qc, quoteThumb, localRect);
+                        if (result.QuotedPost.IsVideo)
+                        {
+                            const float vr = 26f;
+                            float vcx = localRect.MidX;
+                            float vcy = localRect.MidY;
+                            using var circleFill = MakePaint(p.Accent);
+                            using var circleStroke = new SKPaint { Color = SKColors.White, IsAntialias = true, IsStroke = true, StrokeWidth = 2.5f };
+                            qc.DrawCircle(vcx, vcy, vr, circleFill);
+                            qc.DrawCircle(vcx, vcy, vr, circleStroke);
+                            using var tri = MakePaint(SKColors.White);
+                            using var tb = new SKPathBuilder();
+                            tb.MoveTo(vcx - 7f, vcy - 10f);
+                            tb.LineTo(vcx + 12f, vcy);
+                            tb.LineTo(vcx - 7f, vcy + 10f);
+                            tb.Close();
+                            using var triPath = tb.Detach();
+                            qc.DrawPath(triPath, tri);
+                        }
+                        using var qImg = qSurf.Snapshot();
+                        using var qShader = SKShader.CreateImage(qImg, SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, SKMatrix.CreateTranslation(qtRect.Left, qtRect.Top));
+                        using var qPaint = new SKPaint { IsAntialias = true, Shader = qShader };
+                        using var qBottomRr = new SKRoundRect();
+                        qBottomRr.SetRectRadii(qtRect, [new SKPoint(0, 0), new SKPoint(0, 0), new SKPoint(14, 14), new SKPoint(14, 14)]);
+                        canvas.DrawRoundRect(qBottomRr, qPaint);
+                    }
                 }
             }
 
@@ -617,6 +869,31 @@ public sealed class LinkCardRenderer
             canvas.DrawRoundRect(new SKRoundRect(new SKRect(qRect.Left + 0.5f, qRect.Top + 0.5f, qRect.Right - 0.5f, qRect.Bottom - 0.5f), 13.5f, 13.5f), qBorder);
 
             y += quoteBoxH;
+        }
+
+        // Community Note ("读者添加了背景信息")
+        if (noteBoxH > 0 && noteLines.Count > 0)
+        {
+            y += 12;
+            var nRect = new SKRect(pad, y, pad + contentW, y + noteBoxH);
+            var nHeaderRect = new SKRect(nRect.Left, nRect.Top, nRect.Right, nRect.Top + 34f);
+            using var nHeaderBg = MakePaint(p.MediaSlotBg);
+            using var nTopRr = new SKRoundRect();
+            nTopRr.SetRectRadii(nHeaderRect, [new SKPoint(14, 14), new SKPoint(14, 14), new SKPoint(0, 0), new SKPoint(0, 0)]);
+            canvas.DrawRoundRect(nTopRr, nHeaderBg);
+            DrawSvgIcon(canvas, SvgInfoCircle, nRect.Left + 12f, nRect.Top + 9f, 16f, p.Accent);
+            canvas.DrawText("读者添加了背景信息", nRect.Left + 34f, GetCenteredBaseline(nHeaderRect.MidY, quoteNameFont), SKTextAlign.Left, quoteNameFont, primaryPaint);
+
+            float ny = nHeaderRect.Bottom + 10f;
+            foreach (string nl in noteLines)
+            {
+                DrawHighlightedLineWithEmoji(canvas, nl, nRect.Left + 14f, ny + 15f, quoteBodyFont, primaryPaint, accentPaint);
+                ny += 21f;
+            }
+
+            using var nBorder = new SKPaint { Color = mediaBorderColor, IsAntialias = true, IsStroke = true, StrokeWidth = 1f };
+            canvas.DrawRoundRect(new SKRoundRect(new SKRect(nRect.Left + 0.5f, nRect.Top + 0.5f, nRect.Right - 0.5f, nRect.Bottom - 0.5f), 13.5f, 13.5f), nBorder);
+            y += noteBoxH;
         }
 
         // Signature Twitter/X detail timestamp row: "下午 2:20 · 2026年12月10日"

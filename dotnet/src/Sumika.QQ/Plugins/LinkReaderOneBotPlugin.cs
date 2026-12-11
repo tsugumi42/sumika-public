@@ -85,7 +85,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                     ? _translator.TranslateLinkResultAsync(parsed, ctx.Config.ToTranslationConfig(), ct)
                     : Task.FromResult(parsed);
 
-                Task<(byte[]? Avatar, List<byte[]> CardImages, List<byte[]> OriginalPhotos, byte[]? QuoteAvatar, byte[]? QuoteThumb, byte[]? LinkCardImage)>? assetsTask = ctx.Config.LinkSendCardImage
+                Task<(byte[]? Avatar, List<byte[]> CardImages, List<byte[]> OriginalPhotos, byte[]? QuoteAvatar, byte[]? QuoteThumb, byte[]? LinkCardImage, byte[]? ArticleCover)>? assetsTask = ctx.Config.LinkSendCardImage
                     ? FetchCardAssetsAsync(parsed, ct)
                     : null;
 
@@ -97,7 +97,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 {
                     await Task.WhenAll(translateTask, assetsTask);
                     parsed = translateTask.Result;
-                    var (avatarBytes, mediaImages, photoImages, quoteAvatarBytes, quoteThumbBytes, linkCardImageBytes) = assetsTask.Result;
+                    var (avatarBytes, mediaImages, photoImages, quoteAvatarBytes, quoteThumbBytes, linkCardImageBytes, articleCoverBytes) = assetsTask.Result;
                     cardPng = _cardRenderer.RenderPng(parsed, new CardRenderOptions
                     {
                         Theme = "auto",
@@ -108,6 +108,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                         QuoteAvatarBytes = quoteAvatarBytes,
                         QuoteThumbBytes = quoteThumbBytes,
                         LinkCardImageBytes = linkCardImageBytes,
+                        ArticleCoverBytes = articleCoverBytes,
                     });
                     if (ctx.Config.LinkAttachOriginalImages && photoImages.Count > 0)
                     {
@@ -447,15 +448,16 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
         return s is "x" or "twitter" or "pixiv";
     }
 
-    private async Task<(byte[]? Avatar, List<byte[]> CardImages, List<byte[]> OriginalPhotos, byte[]? QuoteAvatar, byte[]? QuoteThumb, byte[]? LinkCardImage)> FetchCardAssetsAsync(LinkParseResult parsed, CancellationToken ct)
+    private async Task<(byte[]? Avatar, List<byte[]> CardImages, List<byte[]> OriginalPhotos, byte[]? QuoteAvatar, byte[]? QuoteThumb, byte[]? LinkCardImage, byte[]? ArticleCover)> FetchCardAssetsAsync(LinkParseResult parsed, CancellationToken ct)
     {
         Task<byte[]?> avatarTask = TryFetchBytesAsync(parsed.AuthorAvatarUrl, ct);
         Task<byte[]?> qAvatarTask = TryFetchBytesAsync(parsed.QuotedPost?.AuthorAvatarUrl, ct);
         Task<byte[]?> qThumbTask = TryFetchBytesAsync(parsed.QuotedPost?.ThumbnailUrl, ct);
         Task<byte[]?> lcImgTask = TryFetchBytesAsync(parsed.LinkCard?.ImageUrl, ct);
+        Task<byte[]?> artCoverTask = TryFetchBytesAsync(parsed.Article?.CoverImageUrl, ct);
         var imageTasks = parsed.ImageUrls.Take(9).Select(u => TryFetchBytesAsync(u, ct)).ToArray();
 
-        await Task.WhenAll(imageTasks.Concat([avatarTask, qAvatarTask, qThumbTask, lcImgTask]));
+        await Task.WhenAll(imageTasks.Concat([avatarTask, qAvatarTask, qThumbTask, lcImgTask, artCoverTask]));
 
         var cardImages = new List<byte[]>();
         var originalPhotos = new List<byte[]>();
@@ -482,7 +484,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
                 originalPhotos.Add(bytes);
             }
         }
-        return (avatarTask.Result, cardImages, originalPhotos, qAvatarTask.Result, qThumbTask.Result, lcImgTask.Result);
+        return (avatarTask.Result, cardImages, originalPhotos, qAvatarTask.Result, qThumbTask.Result, lcImgTask.Result, artCoverTask.Result);
     }
 
     private async Task<byte[]?> TryFetchBytesAsync(string? url, CancellationToken ct)

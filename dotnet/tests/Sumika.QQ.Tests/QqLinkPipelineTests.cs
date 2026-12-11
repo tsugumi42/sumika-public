@@ -1256,6 +1256,108 @@ public sealed class QqLinkPipelineTests
     }
 
     [Fact]
+    public async Task XTwitterSiteParser_And_Renderer_HandleAllExtendedFields()
+    {
+        string fxJson = """
+            {
+              "code": 200,
+              "message": "OK",
+              "tweet": {
+                "url": "https://x.com/rustlang/status/2000000099",
+                "id": "2000000099",
+                "text": "Check https://example.com/very/long/release/notes for details!",
+                "raw_text": {
+                  "text": "Check https://t.co/abc for details!",
+                  "facets": [
+                    { "type": "url", "original": "https://t.co/abc", "replacement": "https://example.com/very/long/release/notes", "display": "example.com/very/long…" }
+                  ]
+                },
+                "lang": "en",
+                "possibly_sensitive": true,
+                "replying_to": { "screen_name": "someone", "status": "1999999999" },
+                "community": { "id": "1", "name": "Rust Developers" },
+                "author": {
+                  "name": "Rust Language",
+                  "screen_name": "rustlang",
+                  "avatar_url": "",
+                  "verification": { "verified": true, "type": "organization" }
+                },
+                "poll": {
+                  "choices": [
+                    { "label": "Rust 2027", "count": 720, "percentage": 72.0 },
+                    { "label": "Wait longer", "count": 280, "percentage": 28.0 }
+                  ],
+                  "total_votes": 1000,
+                  "time_left_en": "Final results"
+                },
+                "article": {
+                  "title": "Inside the New Compiler Pipeline",
+                  "preview_text": "Short preview",
+                  "cover_media": { "media_info": { "original_img_url": "https://img.test/cover.jpg" } },
+                  "content": { "blocks": [{ "text": "Detailed paragraph one." }, { "text": "Detailed paragraph two." }] }
+                },
+                "community_note": {
+                  "text": "Context: the benchmark compared debug vs release builds.",
+                  "facets": []
+                },
+                "quote": {
+                  "type": "tombstone",
+                  "reason": "deleted",
+                  "message": ""
+                },
+                "replies": 12, "retweets": 34, "likes": 567, "views": 8901,
+                "created_timestamp": 1794105480
+              }
+            }
+            """;
+
+        using var stubHttp = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(fxJson, Encoding.UTF8, "application/json"),
+        });
+        using var reader = new LinkReaderService(new LinkReaderOptions(), stubHttp);
+        var parsed = await reader.ParseAsync("https://x.com/rustlang/status/2000000099", CancellationToken.None);
+
+        Assert.True(parsed.Ok);
+        Assert.Equal("organization", parsed.VerificationType);
+        Assert.Equal("@someone", parsed.ReplyingTo);
+        Assert.Equal("Rust Developers", parsed.CommunityName);
+        Assert.True(parsed.PossiblySensitive);
+        Assert.Contains("example.com/very/long…", parsed.Summary);
+        Assert.NotNull(parsed.Poll);
+        Assert.Equal(2, parsed.Poll!.Choices.Count);
+        Assert.Equal("最终结果", parsed.Poll.TimeLeft);
+        Assert.NotNull(parsed.Article);
+        Assert.Equal("Inside the New Compiler Pipeline", parsed.Article!.Title);
+        Assert.Contains("Detailed paragraph one.", parsed.Article.PreviewText);
+        Assert.Equal("https://img.test/cover.jpg", parsed.Article.CoverImageUrl);
+        Assert.Contains("debug vs release", parsed.CommunityNote);
+        Assert.NotNull(parsed.QuotedPost);
+        Assert.True(parsed.QuotedPost!.IsTombstone);
+        Assert.Equal("此帖子已被作者删除", parsed.QuotedPost.Text);
+
+        var renderer = new LinkCardRenderer();
+        byte[] lightPng = renderer.RenderPng(parsed, new CardRenderOptions
+        {
+            Theme = "light",
+            XBrandStyle = "x",
+            ArticleCoverBytes = CreateSamplePng(800, 400),
+        });
+        byte[] darkPng = renderer.RenderPng(parsed, new CardRenderOptions
+        {
+            Theme = "dark",
+            XBrandStyle = "twitter",
+            ArticleCoverBytes = CreateSamplePng(800, 400),
+        });
+        using var bmpLight = SKBitmap.Decode(lightPng);
+        using var bmpDark = SKBitmap.Decode(darkPng);
+        Assert.NotNull(bmpLight);
+        Assert.NotNull(bmpDark);
+        Assert.True(bmpLight!.Height > 650);
+        Assert.Equal(bmpLight.Height, bmpDark!.Height);
+    }
+
+    [Fact]
     public async Task LinkReaderPlugin_RetryCleanAndRotate_NeverMutatesCardImage()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-retry-card-{Guid.NewGuid():N}");

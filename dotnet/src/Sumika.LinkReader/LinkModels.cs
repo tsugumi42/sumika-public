@@ -22,12 +22,15 @@ public sealed record QuotedLinkPost
     public string Author { get; init; } = "";
     public string AuthorHandle { get; init; } = "";
     public string AuthorAvatarUrl { get; init; } = "";
+    public string VerificationType { get; init; } = "";
     public string Text { get; init; } = "";
     public string TranslatedText { get; init; } = "";
     public string SourceLanguage { get; init; } = "";
     public string TranslationEngine { get; init; } = "";
     public string ThumbnailUrl { get; init; } = "";
     public bool IsVideo { get; init; }
+    public bool IsTombstone { get; init; }
+    public string CardSummary { get; init; } = "";
     public string PublishedAt { get; init; } = "";
 }
 
@@ -42,6 +45,27 @@ public sealed record EmbeddedLinkCard
     public int ImageHeight { get; init; }
 }
 
+public sealed record PollChoiceItem
+{
+    public string Label { get; init; } = "";
+    public long Count { get; init; }
+    public double Percentage { get; init; }
+}
+
+public sealed record LinkPoll
+{
+    public List<PollChoiceItem> Choices { get; init; } = [];
+    public long TotalVotes { get; init; }
+    public string TimeLeft { get; init; } = "";
+}
+
+public sealed record LinkArticle
+{
+    public string Title { get; init; } = "";
+    public string PreviewText { get; init; } = "";
+    public string CoverImageUrl { get; init; } = "";
+}
+
 public sealed record LinkParseResult
 {
     public bool Ok { get; init; }
@@ -52,6 +76,10 @@ public sealed record LinkParseResult
     public string Author { get; init; } = "";
     public string AuthorHandle { get; init; } = "";
     public string AuthorAvatarUrl { get; init; } = "";
+    public string VerificationType { get; init; } = "";
+    public string ReplyingTo { get; init; } = "";
+    public string CommunityName { get; init; } = "";
+    public bool PossiblySensitive { get; init; }
     public string Summary { get; init; } = "";
     public string TranslatedSummary { get; init; } = "";
     public string SourceLanguage { get; init; } = "";
@@ -64,6 +92,9 @@ public sealed record LinkParseResult
     public int MediaCount { get; init; }
     public QuotedLinkPost? QuotedPost { get; init; }
     public EmbeddedLinkCard? LinkCard { get; init; }
+    public LinkPoll? Poll { get; init; }
+    public LinkArticle? Article { get; init; }
+    public string CommunityNote { get; init; } = "";
     public List<LinkMediaSlot> MediaSlots { get; init; } = [];
     public Dictionary<string, string> Stats { get; init; } = [];
     public List<string> ImageUrls { get; init; } = [];
