@@ -23,6 +23,7 @@ var linkReader = new LinkReaderService(new LinkReaderOptions
 {
     CacheTtl = TimeSpan.FromSeconds(Math.Max(5, initialCfg.LinkCacheTtlSec)),
     ProxyUrl = string.IsNullOrWhiteSpace(initialCfg.ProxyUrl) ? null : initialCfg.ProxyUrl,
+    AuthProvider = () => store.GetConfig().ToPlatformAuth(),
 });
 string mediaCacheDir = Path.Combine(store.DataDir, "media-cache");
 var mediaCache = new MediaCacheService(new MediaCacheOptions
@@ -209,6 +210,22 @@ app.MapPost("/api/config", async (HttpRequest req, CancellationToken ct) =>
         if (incoming.LinkTranslationGoogleHtmlKey == "***")
         {
             incoming = incoming with { LinkTranslationGoogleHtmlKey = cur.LinkTranslationGoogleHtmlKey };
+        }
+        if (incoming.LinkXAuthToken == "***")
+        {
+            incoming = incoming with { LinkXAuthToken = cur.LinkXAuthToken };
+        }
+        if (incoming.LinkXCt0 == "***")
+        {
+            incoming = incoming with { LinkXCt0 = cur.LinkXCt0 };
+        }
+        if (incoming.LinkBilibiliCookie == "***")
+        {
+            incoming = incoming with { LinkBilibiliCookie = cur.LinkBilibiliCookie };
+        }
+        if (incoming.LinkPixivCookie == "***")
+        {
+            incoming = incoming with { LinkPixivCookie = cur.LinkPixivCookie };
         }
         var saved = store.SaveConfig(incoming);
         return Results.Json(new
@@ -539,6 +556,10 @@ static QqHostConfig RedactSecrets(QqHostConfig cfg) => cfg with
     AccessToken = string.IsNullOrWhiteSpace(cfg.AccessToken) ? "" : "***",
     LinkTranslationAiApiKey = string.IsNullOrWhiteSpace(cfg.LinkTranslationAiApiKey) ? "" : "***",
     LinkTranslationGoogleHtmlKey = string.IsNullOrWhiteSpace(cfg.LinkTranslationGoogleHtmlKey) ? "" : "***",
+    LinkXAuthToken = string.IsNullOrWhiteSpace(cfg.LinkXAuthToken) ? "" : "***",
+    LinkXCt0 = string.IsNullOrWhiteSpace(cfg.LinkXCt0) ? "" : "***",
+    LinkBilibiliCookie = string.IsNullOrWhiteSpace(cfg.LinkBilibiliCookie) ? "" : "***",
+    LinkPixivCookie = string.IsNullOrWhiteSpace(cfg.LinkPixivCookie) ? "" : "***",
 };
 
 static int ResolvePort(string[] cliArgs)

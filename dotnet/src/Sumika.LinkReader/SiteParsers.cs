@@ -42,14 +42,14 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
         using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!resp.IsSuccessStatusCode)
         {
-            return null;
+            return await HandleFxTwitterMissAsync(uri, user, id, http, options, ct);
         }
 
         string json = await LinkHttpHelper.ReadBoundedStringAsync(resp.Content, options.MaxResponseBytes, ct);
         using var doc = JsonDocument.Parse(json);
         if (!doc.RootElement.TryGetProperty("tweet", out var tweet) || tweet.ValueKind != JsonValueKind.Object)
         {
-            return null;
+            return await HandleFxTwitterMissAsync(uri, user, id, http, options, ct);
         }
 
         string authorName = "";
@@ -549,6 +549,296 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
         return LinkHttpHelper.TruncatePreservingNewlines(ApplyFacetUrlDisplay(note, cnEl), 1200);
     }
 
+    private static string _cachedXWebBearer = "";
+    private static readonly SemaphoreSlim _bearerLock = new(1, 1);
+
+    private const string XGraphQlTweetQueryId = "U8lc5aomF5krJzZ9vJ9wxg";
+    private const string XGraphQlFeaturesJson =
+        "{\"creator_subscriptions_tweet_preview_api_enabled\":true,\"communities_web_enable_tweet_community_results_fetch\":true,\"c9s_tweet_anatomy_moderator_badge_enabled\":true,\"articles_preview_enabled\":true,\"responsive_web_edit_tweet_api_enabled\":true,\"graphql_is_translatable_rweb_tweet_is_translatable_enabled\":true,\"view_counts_everywhere_api_enabled\":true,\"longform_notetweets_consumption_enabled\":true,\"responsive_web_twitter_article_tweet_consumption_enabled\":true,\"tweet_awards_web_tipping_enabled\":false,\"freedom_of_speech_not_reach_fetch_enabled\":true,\"standardized_nudges_misinfo\":true,\"tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled\":true,\"longform_notetweets_rich_text_read_enabled\":true,\"longform_notetweets_inline_media_enabled\":true,\"responsive_web_enhance_cards_enabled\":false}";
+
+    private async Task<LinkParseResult> HandleFxTwitterMissAsync(Uri uri, string user, string id, HttpClient http, LinkReaderOptions options, CancellationToken ct)
+    {
+        var auth = options.ResolveAuth();
+        if (auth.HasXAuth)
+        {
+            var authed = await TryParseViaAuthenticatedGraphQlAsync(uri, user, id, http, options, auth, ct);
+            if (authed is not null) return authed;
+        }
+
+        string notice = auth.HasXAuth
+            ? "该推文无法读取（可能已删除、账号受保护，或当前 X 登录态已过期）。"
+            : "该推文受年龄限制或需要登录 X 查看。\n可在 Hub「平台登录态管理」中填写 X Cookie（auth_token / ct0）以自动解析。";
+        return new LinkParseResult
+        {
+            Ok = true,
+            InputUrl = uri.AbsoluteUri,
+            CanonicalUrl = $"https://x.com/{user}/status/{id}",
+            Site = SiteName,
+            Author = $"@{user}",
+            AuthorHandle = $"@{user}",
+            Summary = notice,
+            SourceLanguage = "中文",
+            FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        };
+    }
+
+    private async Task<LinkParseResult?> TryParseViaAuthenticatedGraphQlAsync(
+        Uri uri,
+        string fallbackUser,
+        string id,
+        HttpClient http,
+        LinkReaderOptions options,
+        PlatformAuthCredentials auth,
+        CancellationToken ct)
+    {
+        try
+        {
+            string bearer = await ResolveXWebBearerAsync(http, ct);
+            if (string.IsNullOrWhiteSpace(bearer)) return null;
+
+            string variables = JsonSerializer.Serialize(new
+            {
+                tweetId = id,
+                withCommunity = true,
+                includePromotedContent = false,
+                withVoice = false,
+            });
+            string gqlUrl = $"https://x.com/i/api/graphql/{XGraphQlTweetQueryId}/TweetResultByRestId?variables={Uri.EscapeDataString(variables)}&features={Uri.EscapeDataString(XGraphQlFeaturesJson)}";
+
+            using var req = new HttpRequestMessage(HttpMethod.Get, gqlUrl);
+            req.Headers.TryAddWithoutValidation("Authorization", $"Bearer {bearer}");
+            req.Headers.TryAddWithoutValidation("Cookie", $"auth_token={auth.XAuthToken.Trim()}; ct0={auth.XCt0.Trim()}");
+            req.Headers.TryAddWithoutValidation("x-csrf-token", auth.XCt0.Trim());
+            req.Headers.TryAddWithoutValidation("x-twitter-auth-type", "OAuth2Session");
+            req.Headers.TryAddWithoutValidation("x-twitter-active-user", "yes");
+            req.Headers.TryAddWithoutValidation("Accept", "application/json");
+            req.Headers.Referrer = new Uri($"https://x.com/{fallbackUser}/status/{id}");
+
+            using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+
+            string json = await LinkHttpHelper.ReadBoundedStringAsync(resp.Content, options.MaxResponseBytes, ct);
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
+                || !data.TryGetProperty("tweetResult", out var tr) || tr.ValueKind != JsonValueKind.Object
+                || !tr.TryGetProperty("result", out var resultEl) || resultEl.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            return ParseGraphQlTweetResult(resultEl, uri, fallbackUser, id);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<string> ResolveXWebBearerAsync(HttpClient http, CancellationToken ct)
+    {
+        if (!string.IsNullOrEmpty(_cachedXWebBearer)) return _cachedXWebBearer;
+        await _bearerLock.WaitAsync(ct);
+        try
+        {
+            if (!string.IsNullOrEmpty(_cachedXWebBearer)) return _cachedXWebBearer;
+            using var homeReq = new HttpRequestMessage(HttpMethod.Get, "https://x.com/");
+            homeReq.Headers.TryAddWithoutValidation("Accept", "text/html");
+            using var homeResp = await http.SendAsync(homeReq, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!homeResp.IsSuccessStatusCode) return "";
+            string html = await LinkHttpHelper.ReadBoundedStringAsync(homeResp.Content, 512 * 1024, ct);
+            var jsMatch = Regex.Match(html, @"https://abs\.twimg\.com/responsive-web/client-web[^""']+/main\.[^""']+\.js", RegexOptions.IgnoreCase);
+            if (!jsMatch.Success) return "";
+
+            using var jsResp = await http.GetAsync(jsMatch.Value, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!jsResp.IsSuccessStatusCode) return "";
+            string js = await LinkHttpHelper.ReadBoundedStringAsync(jsResp.Content, 4 * 1024 * 1024, ct);
+            var bMatch = Regex.Match(js, @"Bearer\s+(A{10,}[A-Za-z0-9%\-_=]+)");
+            if (bMatch.Success)
+            {
+                _cachedXWebBearer = bMatch.Groups[1].Value;
+            }
+            return _cachedXWebBearer;
+        }
+        catch
+        {
+            return "";
+        }
+        finally
+        {
+            _bearerLock.Release();
+        }
+    }
+
+    public static LinkParseResult? ParseGraphQlTweetResult(JsonElement resultEl, Uri uri, string fallbackUser, string id)
+    {
+        var tw = resultEl;
+        if (tw.TryGetProperty("__typename", out var tn) && string.Equals(tn.GetString(), "TweetWithVisibilityResults", StringComparison.OrdinalIgnoreCase)
+            && tw.TryGetProperty("tweet", out var inner) && inner.ValueKind == JsonValueKind.Object)
+        {
+            tw = inner;
+        }
+        if (!tw.TryGetProperty("legacy", out var legacy) || legacy.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        string authorName = "";
+        string screenName = fallbackUser;
+        string avatarUrl = "";
+        string verifyType = "";
+        if (tw.TryGetProperty("core", out var core) && core.ValueKind == JsonValueKind.Object
+            && core.TryGetProperty("user_results", out var ur) && ur.ValueKind == JsonValueKind.Object
+            && ur.TryGetProperty("result", out var uRes) && uRes.ValueKind == JsonValueKind.Object)
+        {
+            if (uRes.TryGetProperty("is_blue_verified", out var bv) && bv.ValueKind == JsonValueKind.True)
+            {
+                verifyType = "individual";
+            }
+            if (uRes.TryGetProperty("legacy", out var uLeg) && uLeg.ValueKind == JsonValueKind.Object)
+            {
+                authorName = LinkHttpHelper.ReadString(uLeg, "name");
+                string sn = LinkHttpHelper.ReadString(uLeg, "screen_name");
+                if (!string.IsNullOrWhiteSpace(sn)) screenName = sn;
+                avatarUrl = LinkHttpHelper.ReadString(uLeg, "profile_image_url_https").Replace("_normal", "_200x200", StringComparison.Ordinal);
+                string vRaw = LinkHttpHelper.ReadString(uLeg, "verified_type");
+                if (string.Equals(vRaw, "Business", StringComparison.OrdinalIgnoreCase)) verifyType = "organization";
+                else if (string.Equals(vRaw, "Government", StringComparison.OrdinalIgnoreCase)) verifyType = "government";
+            }
+        }
+
+        string text = LinkHttpHelper.ReadString(legacy, "full_text");
+        if (tw.TryGetProperty("note_tweet", out var nt) && nt.ValueKind == JsonValueKind.Object
+            && nt.TryGetProperty("note_tweet_results", out var ntr) && ntr.ValueKind == JsonValueKind.Object
+            && ntr.TryGetProperty("result", out var ntRes) && ntRes.ValueKind == JsonValueKind.Object)
+        {
+            string noteText = LinkHttpHelper.ReadString(ntRes, "text");
+            if (!string.IsNullOrWhiteSpace(noteText)) text = noteText;
+        }
+        text = WebUtility.HtmlDecode(text);
+
+        // Strip trailing media t.co shortlink
+        if (legacy.TryGetProperty("entities", out var ent) && ent.ValueKind == JsonValueKind.Object
+            && ent.TryGetProperty("urls", out var urlArr) && urlArr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var u in urlArr.EnumerateArray())
+            {
+                string shortUrl = LinkHttpHelper.ReadString(u, "url");
+                string displayUrl = LinkHttpHelper.ReadString(u, "display_url");
+                if (!string.IsNullOrWhiteSpace(shortUrl) && !string.IsNullOrWhiteSpace(displayUrl))
+                {
+                    text = text.Replace(shortUrl, displayUrl, StringComparison.Ordinal);
+                }
+            }
+        }
+
+        var images = new List<string>();
+        var videos = new List<string>();
+        var mediaSlots = new List<LinkMediaSlot>();
+        if (legacy.TryGetProperty("extended_entities", out var extEnt) && extEnt.ValueKind == JsonValueKind.Object
+            && extEnt.TryGetProperty("media", out var mediaArr) && mediaArr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var mItem in mediaArr.EnumerateArray())
+            {
+                string shortUrl = LinkHttpHelper.ReadString(mItem, "url");
+                if (!string.IsNullOrWhiteSpace(shortUrl))
+                {
+                    text = text.Replace(shortUrl, "", StringComparison.Ordinal).Trim();
+                }
+                string mType = LinkHttpHelper.ReadString(mItem, "type");
+                string mUrl = LinkHttpHelper.ReadString(mItem, "media_url_https");
+                if (mType is "video" or "animated_gif")
+                {
+                    string bestMp4 = "";
+                    long bestBr = -1;
+                    long durMs = 0;
+                    if (mItem.TryGetProperty("video_info", out var vi) && vi.ValueKind == JsonValueKind.Object)
+                    {
+                        durMs = LinkHttpHelper.ReadLong(vi, "duration_millis");
+                        if (vi.TryGetProperty("variants", out var vars) && vars.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var v in vars.EnumerateArray())
+                            {
+                                if (!string.Equals(LinkHttpHelper.ReadString(v, "content_type"), "video/mp4", StringComparison.OrdinalIgnoreCase)) continue;
+                                long br = LinkHttpHelper.ReadLong(v, "bitrate");
+                                string vu = LinkHttpHelper.ReadString(v, "url");
+                                if (!string.IsNullOrWhiteSpace(vu) && br >= bestBr)
+                                {
+                                    bestBr = br;
+                                    bestMp4 = vu;
+                                }
+                            }
+                        }
+                    }
+                    if (!string.IsNullOrWhiteSpace(bestMp4)) videos.Add(bestMp4);
+                    if (!string.IsNullOrWhiteSpace(mUrl))
+                    {
+                        images.Add(mUrl);
+                        mediaSlots.Add(new LinkMediaSlot
+                        {
+                            ThumbnailUrl = mUrl,
+                            IsVideo = true,
+                            DurationText = mType == "animated_gif" ? "GIF" : LinkHttpHelper.FormatDuration((long)Math.Round(durMs / 1000.0)),
+                        });
+                    }
+                }
+                else if (!string.IsNullOrWhiteSpace(mUrl))
+                {
+                    images.Add(mUrl);
+                    mediaSlots.Add(new LinkMediaSlot { ThumbnailUrl = mUrl, IsVideo = false });
+                }
+            }
+        }
+
+        string publishedAt = "";
+        long publishedAtMs = 0;
+        string createdStr = LinkHttpHelper.ReadString(legacy, "created_at");
+        if (DateTimeOffset.TryParseExact(createdStr, "ddd MMM dd HH:mm:ss zzz yyyy", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var dto)
+            || DateTimeOffset.TryParse(createdStr, out dto))
+        {
+            publishedAtMs = dto.ToUnixTimeMilliseconds();
+            publishedAt = dto.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+        }
+
+        var stats = new Dictionary<string, string>(StringComparer.Ordinal);
+        LinkHttpHelper.AddStatCount(stats, "replies", LinkHttpHelper.ReadLong(legacy, "reply_count"));
+        LinkHttpHelper.AddStatCount(stats, "retweets", LinkHttpHelper.ReadLong(legacy, "retweet_count"));
+        LinkHttpHelper.AddStatCount(stats, "likes", LinkHttpHelper.ReadLong(legacy, "favorite_count"));
+        if (tw.TryGetProperty("views", out var vEl) && vEl.ValueKind == JsonValueKind.Object)
+        {
+            LinkHttpHelper.AddStatCount(stats, "views", LinkHttpHelper.ReadLong(vEl, "count"));
+        }
+
+        string replyingTo = LinkHttpHelper.ReadString(legacy, "in_reply_to_screen_name");
+        if (!string.IsNullOrWhiteSpace(replyingTo)) replyingTo = $"@{replyingTo.TrimStart('@')}";
+        bool sensitive = legacy.TryGetProperty("possibly_sensitive", out var ps) && ps.ValueKind == JsonValueKind.True;
+        string srcLang = MapLanguageName(LinkHttpHelper.ReadString(legacy, "lang"));
+
+        return new LinkParseResult
+        {
+            Ok = true,
+            InputUrl = uri.AbsoluteUri,
+            CanonicalUrl = $"https://x.com/{screenName}/status/{id}",
+            Site = "X",
+            Author = string.IsNullOrWhiteSpace(authorName) ? $"@{screenName}" : authorName.Trim(),
+            AuthorHandle = $"@{screenName}",
+            AuthorAvatarUrl = avatarUrl,
+            VerificationType = verifyType,
+            ReplyingTo = replyingTo,
+            PossiblySensitive = sensitive,
+            PublishedAt = publishedAt,
+            PublishedAtMs = publishedAtMs,
+            IsVideo = videos.Count > 0,
+            MediaCount = Math.Max(images.Count, videos.Count),
+            MediaSlots = mediaSlots,
+            Stats = stats,
+            Summary = LinkHttpHelper.TruncatePreservingNewlines(text, 4000),
+            SourceLanguage = srcLang,
+            ImageUrls = images,
+            VideoUrls = videos,
+            FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        };
+    }
+
     private static string MapLanguageName(string? code) => (code ?? "").Trim().ToLowerInvariant() switch
     {
         "ja" => "日语",
@@ -589,7 +879,10 @@ public sealed partial class BilibiliSiteParser : ILinkSiteParser
 
         string bvid = m.Groups["bvid"].Value;
         string apiUrl = $"https://api.bilibili.com/x/web-interface/view?bvid={Uri.EscapeDataString(bvid)}";
-        using var resp = await http.GetAsync(apiUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var req = new HttpRequestMessage(HttpMethod.Get, apiUrl);
+        string biliCookie = LinkHttpHelper.FormatCookie(options.ResolveAuth().BilibiliCookie, "SESSDATA");
+        if (!string.IsNullOrEmpty(biliCookie)) req.Headers.TryAddWithoutValidation("Cookie", biliCookie);
+        using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!resp.IsSuccessStatusCode)
         {
             return null;
@@ -714,9 +1007,11 @@ public sealed partial class PixivSiteParser : ILinkSiteParser
 
         string id = m.Groups["id"].Value;
         string apiUrl = $"https://www.pixiv.net/ajax/illust/{id}";
+        string pixivCookie = LinkHttpHelper.FormatCookie(options.ResolveAuth().PixivCookie, "PHPSESSID");
         using var req = new HttpRequestMessage(HttpMethod.Get, apiUrl);
         req.Headers.Referrer = new Uri($"https://www.pixiv.net/artworks/{id}");
         req.Headers.TryAddWithoutValidation("Accept", "application/json");
+        if (!string.IsNullOrEmpty(pixivCookie)) req.Headers.TryAddWithoutValidation("Cookie", pixivCookie);
 
         using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!resp.IsSuccessStatusCode)
@@ -1052,11 +1347,16 @@ internal static class LinkHttpHelper
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
-    public static async Task<string?> GetStringAsync(HttpClient http, string url, CancellationToken ct, int maxBytes = 512 * 1024)
+    public static async Task<string?> GetStringAsync(HttpClient http, string url, CancellationToken ct, int maxBytes = 512 * 1024, string? cookie = null)
     {
         try
         {
-            using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            if (!string.IsNullOrWhiteSpace(cookie))
+            {
+                req.Headers.TryAddWithoutValidation("Cookie", cookie);
+            }
+            using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!resp.IsSuccessStatusCode) return null;
             return await ReadBoundedStringAsync(resp.Content, maxBytes, ct);
         }
@@ -1064,6 +1364,13 @@ internal static class LinkHttpHelper
         {
             return null;
         }
+    }
+
+    public static string FormatCookie(string? raw, string defaultKey)
+    {
+        string s = (raw ?? "").Trim();
+        if (string.IsNullOrEmpty(s)) return "";
+        return s.Contains('=') ? s : $"{defaultKey}={s}";
     }
 
     public static string ReadString(JsonElement obj, string prop)

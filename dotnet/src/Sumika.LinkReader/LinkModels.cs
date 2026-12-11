@@ -1,5 +1,15 @@
 namespace Sumika.LinkReader;
 
+public sealed record PlatformAuthCredentials
+{
+    public string XAuthToken { get; init; } = "";
+    public string XCt0 { get; init; } = "";
+    public string BilibiliCookie { get; init; } = "";
+    public string PixivCookie { get; init; } = "";
+
+    public bool HasXAuth => !string.IsNullOrWhiteSpace(XAuthToken) && !string.IsNullOrWhiteSpace(XCt0);
+}
+
 public sealed record LinkReaderOptions
 {
     public TimeSpan CacheTtl { get; init; } = TimeSpan.FromSeconds(60);
@@ -8,6 +18,10 @@ public sealed record LinkReaderOptions
     public int MaxSummaryChars { get; init; } = 320;
     public string? ProxyUrl { get; init; }
     public bool AllowLoopbackForTesting { get; init; }
+    public PlatformAuthCredentials? Auth { get; init; }
+    public Func<PlatformAuthCredentials>? AuthProvider { get; init; }
+
+    public PlatformAuthCredentials ResolveAuth() => AuthProvider?.Invoke() ?? Auth ?? new PlatformAuthCredentials();
 }
 
 public sealed record LinkMediaSlot

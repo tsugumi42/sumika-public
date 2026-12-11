@@ -1226,7 +1226,7 @@ public sealed class LinkCardRenderer
             y += origBoxH;
         }
 
-        // Bilibili Dynamic 3-column footer: Forward / Comment / Like
+        // Bilibili Dynamic 3-column footer: Forward (left) / Comment (center) / Like (right) justify-between
         float footerTop = h - FooterHeight;
         DrawFooterDivider(canvas, pad, footerTop, contentW, p.Divider);
         float footerCenterY = footerTop + FooterHeight / 2f;
@@ -1236,10 +1236,15 @@ public sealed class LinkCardRenderer
             new(SvgReply, result.Stats.TryGetValue("replies", out var cm) && !string.IsNullOrWhiteSpace(cm) ? cm : "评论"),
             new(SvgThumbUp, result.Stats.TryGetValue("likes", out var lk) && !string.IsNullOrWhiteSpace(lk) ? lk : "点赞"),
         };
-        float colW = contentW / 3f;
         for (int i = 0; i < dynMetrics.Count; i++)
         {
-            float cx = pad + i * colW;
+            float itemW = MetricIconSize + 7f + statFont.MeasureText(dynMetrics[i].Value);
+            float cx = i switch
+            {
+                0 => pad,
+                1 => pad + (contentW - itemW) / 2f,
+                _ => pad + contentW - itemW,
+            };
             DrawSvgIcon(canvas, dynMetrics[i].SvgPath, cx, footerCenterY - MetricIconSize / 2f, MetricIconSize, p.TextSecondary);
             canvas.DrawText(dynMetrics[i].Value, cx + MetricIconSize + 7f, GetCenteredBaseline(footerCenterY, statFont), SKTextAlign.Left, statFont, secondaryPaint);
         }

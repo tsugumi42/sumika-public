@@ -101,7 +101,8 @@ public sealed partial class BilibiliDynamicSiteParser : ILinkSiteParser
         if (!m.Success) return null;
 
         string id = m.Groups["id"].Value;
-        string? json = await LinkHttpHelper.GetStringAsync(http, $"https://api.bilibili.com/x/polymer/web-dynamic/v1/detail?id={id}", ct);
+        string biliCookie = LinkHttpHelper.FormatCookie(options.ResolveAuth().BilibiliCookie, "SESSDATA");
+        string? json = await LinkHttpHelper.GetStringAsync(http, $"https://api.bilibili.com/x/polymer/web-dynamic/v1/detail?id={id}", ct, cookie: biliCookie);
         if (string.IsNullOrWhiteSpace(json)) return null;
 
         using var doc = JsonDocument.Parse(json);

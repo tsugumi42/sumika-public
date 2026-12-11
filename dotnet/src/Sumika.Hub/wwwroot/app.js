@@ -1438,6 +1438,44 @@ function renderQqCsTab() {
   });
   aiPromptInput.value = cfg.linkTranslationAiPrompt || "";
 
+  const xAuthTokenInput = h("input", {
+    type: "password",
+    value: cfg.linkXAuthToken || "",
+    placeholder: cfg.linkXAuthToken === "***" ? "已保存（留 *** 保持不变，清空保存即移除）" : "输入 X auth_token（用于年龄限制/NSFW 推文）",
+  });
+  const xCt0Input = h("input", {
+    type: "password",
+    value: cfg.linkXCt0 || "",
+    placeholder: cfg.linkXCt0 === "***" ? "已保存（留 *** 保持不变，清空保存即移除）" : "输入 X ct0（与 auth_token 成对使用）",
+  });
+  const biliCookieInput = h("input", {
+    type: "password",
+    value: cfg.linkBilibiliCookie || "",
+    placeholder: cfg.linkBilibiliCookie === "***" ? "已保存（留 *** 保持不变，清空保存即移除）" : "输入 B站 SESSDATA 或完整 Cookie（可选）",
+  });
+  const pixivCookieInput = h("input", {
+    type: "password",
+    value: cfg.linkPixivCookie || "",
+    placeholder: cfg.linkPixivCookie === "***" ? "已保存（留 *** 保持不变，清空保存即移除）" : "输入 Pixiv PHPSESSID 或完整 Cookie（用于 R-18）",
+  });
+  const platformAuthBox = h(
+    "div",
+    { class: "hub-subbox", style: "margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;gap:8px;" },
+    el("div", "hub-card-id", "平台登录态管理（仅存本地并自动脱敏 ***，清空保存即移除）"),
+    h(
+      "div",
+      { class: "hub-field-row" },
+      h("div", { class: "hub-field" }, el("label", "", "X / Twitter auth_token"), xAuthTokenInput),
+      h("div", { class: "hub-field" }, el("label", "", "X / Twitter ct0"), xCt0Input)
+    ),
+    h(
+      "div",
+      { class: "hub-field-row" },
+      h("div", { class: "hub-field" }, el("label", "", "Bilibili SESSDATA / Cookie"), biliCookieInput),
+      h("div", { class: "hub-field" }, el("label", "", "Pixiv PHPSESSID / Cookie"), pixivCookieInput)
+    )
+  );
+
   const aiConfigBox = el("div", "hub-col-stack");
   aiConfigBox.style.display = engineVal === "ai" ? "" : "none";
   aiConfigBox.append(
@@ -1535,6 +1573,10 @@ function renderQqCsTab() {
             linkTranslationAiModel: aiModelInput.value.trim(),
             linkTranslationAiApiKey: aiApiKeyInput.value.trim(),
             linkTranslationAiPrompt: aiPromptInput.value.trim(),
+            linkXAuthToken: xAuthTokenInput.value.trim(),
+            linkXCt0: xCt0Input.value.trim(),
+            linkBilibiliCookie: biliCookieInput.value.trim(),
+            linkPixivCookie: pixivCookieInput.value.trim(),
           };
           await api.post("/n/sumika-qq-cs/api/config", nextCfg);
           showToast("链接解析与翻译配置已保存并立即生效", "ok");
@@ -1586,6 +1628,7 @@ function renderQqCsTab() {
       h("div", { class: "hub-field" }, el("label", "", "译文排版模式"), transModeSelect.el)
     ),
     aiConfigBox,
+    platformAuthBox,
     h("div", { class: "hub-actions" }, saveLinkCfgBtn)
   );
 

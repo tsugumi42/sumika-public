@@ -1467,6 +1467,73 @@ public sealed class QqLinkPipelineTests
     }
 
     [Fact]
+    public async Task XTwitterSiteParser_ReturnsCleanNoticeOn404_AndParsesGraphQlVisibilityTweet()
+    {
+        // 1. Without X cookies, 404 from FxTwitter returns a clean native X notice card (never falls back to GenericHtml).
+        using var stub404 = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)
+        {
+            Content = new StringContent("""{"code":404,"message":"NOT_FOUND","tweet":null}""", Encoding.UTF8, "application/json"),
+        });
+        using var reader = new LinkReaderService(new LinkReaderOptions(), stub404);
+        var notice = await reader.ParseAsync("https://x.com/Azalanz/status/2130887768184422471", CancellationToken.None);
+        Assert.True(notice.Ok);
+        Assert.Equal("X", notice.Site);
+        Assert.Equal("@Azalanz", notice.AuthorHandle);
+        Assert.Contains("年龄限制", notice.Summary);
+
+        // 2. Authenticated GraphQL TweetWithVisibilityResults payload parses cleanly.
+        string gqlJson = """
+            {
+              "__typename": "TweetWithVisibilityResults",
+              "tweet": {
+                "core": {
+                  "user_results": {
+                    "result": {
+                      "is_blue_verified": true,
+                      "legacy": {
+                        "name": "TiltSHIFT",
+                        "screen_name": "Azalanz",
+                        "profile_image_url_https": "https://pbs.twimg.com/profile_images/1/a_normal.jpg"
+                      }
+                    }
+                  }
+                },
+                "views": { "count": "12345" },
+                "legacy": {
+                  "full_text": "Age gated artwork https://t.co/xyz",
+                  "lang": "en",
+                  "possibly_sensitive": true,
+                  "reply_count": 5,
+                  "retweet_count": 10,
+                  "favorite_count": 200,
+                  "created_at": "Thu Dec 10 12:00:00 +0000 2026",
+                  "extended_entities": {
+                    "media": [
+                      { "type": "photo", "url": "https://t.co/xyz", "media_url_https": "https://pbs.twimg.com/media/art1.jpg" }
+                    ]
+                  }
+                }
+              }
+            }
+            """;
+        using var doc = JsonDocument.Parse(gqlJson);
+        var parsed = XTwitterSiteParser.ParseGraphQlTweetResult(
+            doc.RootElement,
+            new Uri("https://x.com/Azalanz/status/2130887768184422471"),
+            "Azalanz",
+            "2130887768184422471");
+
+        Assert.NotNull(parsed);
+        Assert.Equal("TiltSHIFT", parsed!.Author);
+        Assert.Equal("individual", parsed.VerificationType);
+        Assert.True(parsed.PossiblySensitive);
+        Assert.Equal("Age gated artwork", parsed.Summary);
+        Assert.Single(parsed.ImageUrls);
+        Assert.Equal("https://pbs.twimg.com/media/art1.jpg", parsed.ImageUrls[0]);
+        Assert.Equal("1.2万", parsed.Stats["views"]);
+    }
+
+    [Fact]
     public async Task LinkReaderPlugin_RetryCleanAndRotate_NeverMutatesCardImage()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-retry-card-{Guid.NewGuid():N}");

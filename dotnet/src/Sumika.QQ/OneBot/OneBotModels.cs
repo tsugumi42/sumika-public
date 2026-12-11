@@ -26,6 +26,11 @@ public sealed record QqHostConfig
     public string LinkTranslationAiModel { get; init; } = "";
     public string LinkTranslationAiPrompt { get; init; } = "";
     public string LinkTranslationGoogleHtmlKey { get; init; } = "";
+    /// <summary>Optional per-platform session cookies stored locally (never committed). Used for age-restricted X tweets, Bilibili, and Pixiv R-18.</summary>
+    public string LinkXAuthToken { get; init; } = "";
+    public string LinkXCt0 { get; init; } = "";
+    public string LinkBilibiliCookie { get; init; } = "";
+    public string LinkPixivCookie { get; init; } = "";
     public bool LinkAttachOriginalImages { get; init; } = true;
     public bool LinkSendVideo { get; init; } = true;
     /// <summary>When QQ rejects an image/card, rotate 180 degrees and retry via forward message.</summary>
@@ -74,6 +79,14 @@ public sealed record QqHostConfig
         AiSystemPrompt = LinkTranslationAiPrompt,
         GoogleHtmlApiKey = LinkTranslationGoogleHtmlKey,
         ProxyUrl = string.IsNullOrWhiteSpace(ProxyUrl) ? null : ProxyUrl,
+    };
+
+    public PlatformAuthCredentials ToPlatformAuth() => new()
+    {
+        XAuthToken = LinkXAuthToken.Trim(),
+        XCt0 = LinkXCt0.Trim(),
+        BilibiliCookie = LinkBilibiliCookie.Trim(),
+        PixivCookie = LinkPixivCookie.Trim(),
     };
 }
 
