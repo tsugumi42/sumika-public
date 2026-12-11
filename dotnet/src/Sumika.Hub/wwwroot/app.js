@@ -319,9 +319,13 @@ function renderNodeCard(n) {
             : ""
         }
         ${
-          n.webUrl
-            ? `<a class="hud-btn sm" href="${esc(n.webUrl)}" target="_blank" rel="noopener">打开面板</a>`
-            : ""
+          n.id === "sumika-qq-cs"
+            ? `<button type="button" class="hud-btn sm" data-node-id="${esc(n.id)}" data-node-action="open-qqcs">打开面板</button>`
+            : n.id === "auto-source"
+              ? `<button type="button" class="hud-btn sm" data-node-id="${esc(n.id)}" data-node-action="open-autosource">打开面板</button>`
+              : n.webUrl
+                ? `<a class="hud-btn sm" href="${esc(n.webUrl)}" target="_blank" rel="noopener">打开面板</a>`
+                : ""
         }
         <button type="button" class="hud-btn sm" data-node-id="${esc(n.id)}" data-node-action="logs">日志</button>
         <button type="button" class="hud-btn sm" data-node-id="${esc(n.id)}" data-node-action="edit">编辑</button>
@@ -331,6 +335,14 @@ function renderNodeCard(n) {
 }
 
 async function handleNodeAction(nodeId, action) {
+  if (action === "open-qqcs") {
+    switchTab("qqcs");
+    return;
+  }
+  if (action === "open-autosource") {
+    switchTab("autosource");
+    return;
+  }
   if (action === "logs") {
     state.logNodeFilter = nodeId;
     switchTab("logs");
