@@ -2164,19 +2164,27 @@ public sealed class LinkCardRenderer
         if (items.Count == 0) return;
         float baselineY = GetCenteredBaseline(centerY, font);
         using var paint = MakePaint(color);
-        float colW = totalWidth / items.Count;
 
+        float[] widths = new float[items.Count];
+        float sumW = 0;
+        for (int i = 0; i < items.Count; i++)
+        {
+            float textW = string.IsNullOrEmpty(items[i].Value) ? 0 : (6f + font.MeasureText(items[i].Value));
+            widths[i] = iconSize + textW;
+            sumW += widths[i];
+        }
+
+        float gap = items.Count > 1 ? Math.Max(8f, (totalWidth - sumW) / (items.Count - 1)) : 0f;
+        float x = startX;
         for (int i = 0; i < items.Count; i++)
         {
             var item = items[i];
-            float textW = string.IsNullOrEmpty(item.Value) ? 0 : (6f + font.MeasureText(item.Value));
-            float itemW = iconSize + textW;
-            float x = startX + i * colW + Math.Max(0, (colW - itemW) / 2f);
             DrawSvgIcon(canvas, item.SvgPath, x, centerY - iconSize / 2f, iconSize, color);
             if (!string.IsNullOrEmpty(item.Value))
             {
                 canvas.DrawText(item.Value, x + iconSize + 6f, baselineY, SKTextAlign.Left, font, paint);
             }
+            x += widths[i] + gap;
         }
     }
 
