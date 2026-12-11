@@ -1534,6 +1534,16 @@ public sealed class QqLinkPipelineTests
     }
 
     [Fact]
+    public void LinkTranslationService_SkipsEmojiPunctuationAndHashtagOnlyPosts()
+    {
+        Assert.False(LinkTranslationService.NeedsTranslation("✨🎨❤️!!! ...", ""));
+        Assert.False(LinkTranslationService.NeedsTranslation("#ブルアカ #早瀬ユウカ ＃イラスト #블루아카이브", "日语"));
+        Assert.False(LinkTranslationService.NeedsTranslation("@alice https://example.com/a example.com/b… 🔥", "英语"));
+        Assert.True(LinkTranslationService.NeedsTranslation("おはよう！ #ブルアカ", "日语"));
+        Assert.True(LinkTranslationService.NeedsTranslation("New artwork! #illustration", "英语"));
+    }
+
+    [Fact]
     public async Task LinkReaderPlugin_RetryCleanAndRotate_NeverMutatesCardImage()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-retry-card-{Guid.NewGuid():N}");

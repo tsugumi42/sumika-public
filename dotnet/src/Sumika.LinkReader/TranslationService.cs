@@ -740,7 +740,9 @@ public sealed partial class LinkTranslationService : IDisposable
 
     private static string StripNonProseForLangDetect(string text)
     {
-        return SocialEntityRegex().Replace(text, " ");
+        string s = SocialEntityRegex().Replace(text, " ");
+        s = ExtraNonProseRegex().Replace(s, " ");
+        return s;
     }
 
     private static string MapEdgeLanguage(string targetLang) => (targetLang ?? "zh-CN").Trim().ToLowerInvariant() switch
@@ -784,6 +786,10 @@ public sealed partial class LinkTranslationService : IDisposable
     // Preserves URLs, inline code spans, @handles, and #hashtags across free MT engines.
     [GeneratedRegex(@"https?://[^\s<>""'`\])]+|`[^`\r\n]+`|(?<![A-Za-z0-9_])@[A-Za-z0-9_]{1,30}|(?<![A-Za-z0-9_])#[A-Za-z0-9_\u3040-\u30FF\u4E00-\u9FFF]{1,40}")]
     private static partial Regex SocialEntityRegex();
+
+    // Extra stripping used only for language detection: fullwidth/unicode hashtags and shortened display URLs.
+    [GeneratedRegex(@"[#＃][^\s#＃]+|\b[A-Za-z0-9-]+\.(?:com|org|net|io|dev|jp|cn|tv|me|gg|co|ai|app|xyz|net|uk|de|fr)(?:/[^\s]*)?", RegexOptions.IgnoreCase)]
+    private static partial Regex ExtraNonProseRegex();
 
     [GeneratedRegex(@"(?:\{|｛)\s*(?:\{|｛)\s*([0-9\uFF10-\uFF19]+)\s*(?:\}|｝)\s*(?:\}|｝)")]
     private static partial Regex PlaceholderRestoreRegex();

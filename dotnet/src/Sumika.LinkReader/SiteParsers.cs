@@ -955,6 +955,38 @@ public sealed partial class BilibiliSiteParser : ILinkSiteParser
         string tname = data.TryGetProperty("tname", out var tn) ? (tn.GetString() ?? "") : "";
         long durationSec = LinkHttpHelper.ReadLong(data, "duration");
         long pubdate = LinkHttpHelper.ReadLong(data, "pubdate");
+
+        int totalPages = (int)Math.Max(1, LinkHttpHelper.ReadLong(data, "videos"));
+        int currentPage = 1;
+        string currentPageTitle = "";
+        if (totalPages > 1)
+        {
+            var pMatch = Regex.Match(uri.Query ?? "", @"(?:^|[?&])p=(\d+)", RegexOptions.IgnoreCase);
+            if (pMatch.Success && int.TryParse(pMatch.Groups[1].Value, out int parsedP) && parsedP >= 1)
+            {
+                currentPage = Math.Min(parsedP, totalPages);
+            }
+            if (data.TryGetProperty("pages", out var pagesArr) && pagesArr.ValueKind == JsonValueKind.Array)
+            {
+                int idx = 0;
+                foreach (var pg in pagesArr.EnumerateArray())
+                {
+                    idx++;
+                    int pgNum = (int)LinkHttpHelper.ReadLong(pg, "page");
+                    if (pgNum == currentPage || (pgNum == 0 && idx == currentPage))
+                    {
+                        string part = LinkHttpHelper.ReadString(pg, "part").Trim();
+                        if (!string.IsNullOrWhiteSpace(part) && !string.Equals(part, title.Trim(), StringComparison.OrdinalIgnoreCase))
+                        {
+                            currentPageTitle = part;
+                        }
+                        long pgDur = LinkHttpHelper.ReadLong(pg, "duration");
+                        if (pgDur > 0) durationSec = pgDur;
+                        break;
+                    }
+                }
+            }
+        }
         string owner = "";
         string ownerFace = "";
         if (data.TryGetProperty("owner", out var o) && o.ValueKind == JsonValueKind.Object)
@@ -986,13 +1018,18 @@ public sealed partial class BilibiliSiteParser : ILinkSiteParser
         {
             Ok = true,
             InputUrl = uri.AbsoluteUri,
-            CanonicalUrl = $"https://www.bilibili.com/video/{bvid}",
+            CanonicalUrl = totalPages > 1 && currentPage > 1
+                ? $"https://www.bilibili.com/video/{bvid}?p={currentPage}"
+                : $"https://www.bilibili.com/video/{bvid}",
             Site = SiteName,
             Title = title.Trim(),
             Author = owner.Trim(),
             AuthorAvatarUrl = ownerFace.StartsWith("//", StringComparison.Ordinal) ? $"https:{ownerFace}" : ownerFace,
             PublishedAt = pubdate > 0 ? DateTimeOffset.FromUnixTimeSeconds(pubdate).ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "",
             DurationText = LinkHttpHelper.FormatDuration(durationSec),
+            CurrentPage = totalPages > 1 ? currentPage : 0,
+            TotalPages = totalPages > 1 ? totalPages : 0,
+            CurrentPageTitle = currentPageTitle,
             IsVideo = true,
             MediaCount = images.Count,
             Stats = stats,

@@ -1276,13 +1276,17 @@ public sealed class LinkCardRenderer
 
         string displayTitle = !string.IsNullOrWhiteSpace(result.Title) ? result.Title : result.CanonicalUrl;
         string cleanSummary = CleanPlaceholderSummary(result.Summary);
+        bool isLiveCard = result.Tags.Count > 0 && result.Tags[0] is "直播中" or "轮播中" or "未开播";
+        bool hasMultiP = !isLiveCard && result.TotalPages > 1;
+        bool hasPageSubtitle = hasMultiP && !string.IsNullOrWhiteSpace(result.CurrentPageTitle);
         var titleLines = WrapTextSmart(displayTitle, titleFont, contentW, maxLines: 3);
         var descLines = WrapTextSmart(cleanSummary, bodyFont, contentW, maxLines: 2);
         var stats = BuildBilibiliStats(result);
 
         float infoAboveFooter = pad
             + titleLines.Count * 30
-            + 12 + 32 // UP row
+            + (hasPageSubtitle ? 8 + 22 : 0)
+            + 12 + 32 // UP / Anchor row
             + (descLines.Count > 0 ? 10 + descLines.Count * 22 : 0)
             + 16;
 
@@ -1306,23 +1310,63 @@ public sealed class LinkCardRenderer
             };
             canvas.DrawRect(scrimRect, scrimPaint);
 
-            // Cover bottom-left: play & danmaku icons
+            // Cover top badges: Live status (top-left) or Multi-P "P3 / 12" (top-right)
+            if (isLiveCard)
+            {
+                string liveState = result.Tags[0];
+                bool isLiveNow = liveState == "直播中";
+                string badgeText = isLiveNow ? "LIVE 直播中" : liveState;
+                float dotSpace = isLiveNow ? 13f : 0f;
+                float bw = pillFont.MeasureText(badgeText) + 18f + dotSpace;
+                var liveRect = new SKRect(pad, 12f, pad + bw, 36f);
+                using var liveBg = MakePaint(isLiveNow ? p.Accent : new SKColor(0, 0, 0, 175));
+                using var white = MakePaint(SKColors.White);
+                canvas.DrawRoundRect(new SKRoundRect(liveRect, 6f, 6f), liveBg);
+                if (isLiveNow)
+                {
+                    canvas.DrawCircle(liveRect.Left + 11f, liveRect.MidY, 3.5f, white);
+                }
+                canvas.DrawText(badgeText, liveRect.Left + 9f + dotSpace, GetCenteredBaseline(liveRect.MidY, pillFont), SKTextAlign.Left, pillFont, white);
+            }
+            else if (hasMultiP)
+            {
+                string pBadge = $"P{Math.Max(1, result.CurrentPage)} / {result.TotalPages}";
+                float pw = pillFont.MeasureText(pBadge) + 16f;
+                var pRect = new SKRect(width - pad - pw, 12f, width - pad, 36f);
+                using var pBg = MakePaint(new SKColor(0, 0, 0, 185));
+                using var white = MakePaint(SKColors.White);
+                canvas.DrawRoundRect(new SKRoundRect(pRect, 6f, 6f), pBg);
+                canvas.DrawText(pBadge, pRect.MidX, GetCenteredBaseline(pRect.MidY, pillFont), SKTextAlign.Center, pillFont, white);
+            }
+
+            // Cover bottom-left: live online viewers OR video play & danmaku icons
             var overlayStats = new List<MetricItem>();
-            if (result.Stats.TryGetValue("views", out string? vw)) overlayStats.Add(new MetricItem(SvgPlayBox, vw));
-            if (result.Stats.TryGetValue("danmaku", out string? dm)) overlayStats.Add(new MetricItem(SvgDanmaku, dm));
+            if (isLiveCard)
+            {
+                if (result.Stats.TryGetValue("views", out string? liveViews)) overlayStats.Add(new MetricItem(SvgEye, liveViews));
+            }
+            else
+            {
+                if (result.Stats.TryGetValue("views", out string? vw)) overlayStats.Add(new MetricItem(SvgPlayBox, vw));
+                if (result.Stats.TryGetValue("danmaku", out string? dm)) overlayStats.Add(new MetricItem(SvgDanmaku, dm));
+            }
             if (overlayStats.Count > 0)
             {
                 DrawMetricRow(canvas, overlayStats, pad, coverH - 22, statFont, SKColors.White, iconSize: MetricIconSize, gap: 18f);
             }
 
-            if (!string.IsNullOrWhiteSpace(result.DurationText))
+            // Cover bottom-right: live area pill OR video duration pill
+            string bottomRightPill = isLiveCard
+                ? (result.Tags.Count > 1 ? result.Tags[1] : "")
+                : result.DurationText;
+            if (!string.IsNullOrWhiteSpace(bottomRightPill))
             {
-                float durW = pillFont.MeasureText(result.DurationText) + 16;
+                float durW = pillFont.MeasureText(bottomRightPill) + 16;
                 var durRect = new SKRect(width - pad - durW, coverH - 34, width - pad, coverH - 10);
                 using var durBg = MakePaint(new SKColor(0, 0, 0, 190));
                 using var white = MakePaint(SKColors.White);
                 canvas.DrawRoundRect(new SKRoundRect(durRect, 6, 6), durBg);
-                canvas.DrawText(result.DurationText, durRect.MidX, GetCenteredBaseline(durRect.MidY, pillFont), SKTextAlign.Center, pillFont, white);
+                canvas.DrawText(bottomRightPill, durRect.MidX, GetCenteredBaseline(durRect.MidY, pillFont), SKTextAlign.Center, pillFont, white);
             }
 
             y = coverH;
@@ -1340,7 +1384,19 @@ public sealed class LinkCardRenderer
             y += 30;
         }
 
-        // UP row (true flex layout: left fixed avatar+UP pill, right fixed tag pill, middle flex UP name)
+        if (hasPageSubtitle)
+        {
+            y += 8;
+            float subCenterY = y + 11f;
+            string pTag = $"P{Math.Max(1, result.CurrentPage)}";
+            DrawPillCentered(canvas, pTag, pad, subCenterY, pillFont, p.TagBg, p.Accent, out float pTagW);
+            float partX = pad + pTagW + 8f;
+            float partMaxW = Math.Max(80f, contentW - pTagW - 8f);
+            DrawTextWithEmoji(canvas, TruncateToWidth(result.CurrentPageTitle, bodyFont, partMaxW), partX, GetCenteredBaseline(subCenterY, bodyFont), bodyFont, secondaryPaint);
+            y += 22;
+        }
+
+        // UP / Anchor row (true flex layout: left fixed avatar+pill, right fixed tag/room, middle flex name)
         y += 12;
         const float upAv = 32;
         string upName = !string.IsNullOrWhiteSpace(result.Author) ? result.Author : "bilibili";
@@ -1348,11 +1404,20 @@ public sealed class LinkCardRenderer
 
         float upCenterY = y + upAv / 2f;
         float ux = pad + upAv + 10;
-        DrawPillCentered(canvas, "UP", ux, upCenterY, pillFont, p.TagBg, p.Accent, out float upPillW);
+        DrawPillCentered(canvas, isLiveCard ? "主播" : "UP", ux, upCenterY, pillFont, p.TagBg, p.Accent, out float upPillW);
         ux += upPillW + 8;
 
         float rightReserved = 0;
-        if (result.Tags.Count > 0)
+        if (isLiveCard)
+        {
+            if (!string.IsNullOrWhiteSpace(result.CommunityName))
+            {
+                float rw = metaFont.MeasureText(result.CommunityName);
+                canvas.DrawText(result.CommunityName, pad + contentW, GetCenteredBaseline(upCenterY, metaFont), SKTextAlign.Right, metaFont, mutedPaint);
+                rightReserved = rw + 12f;
+            }
+        }
+        else if (result.Tags.Count > 0)
         {
             string tname = TruncateToWidth(result.Tags[0], pillFont, 140);
             float tw = pillFont.MeasureText(tname) + 16;
@@ -1387,6 +1452,12 @@ public sealed class LinkCardRenderer
         float dateW = string.IsNullOrWhiteSpace(pubText) ? 0 : metaFont.MeasureText(pubText);
         float statsStartX = pad + logoSize + 14;
         float statsEndX = statsStartX;
+        if (isLiveCard)
+        {
+            string liveFooter = result.Tags[0] == "直播中" ? "正在直播" : (result.Tags[0] == "轮播中" ? "正在轮播" : "当前未开播");
+            canvas.DrawText(liveFooter, statsStartX, GetCenteredBaseline(centerY, statFont), SKTextAlign.Left, statFont, secondaryPaint);
+            statsEndX = statsStartX + statFont.MeasureText(liveFooter);
+        }
 
         if (stats.Count > 0)
         {

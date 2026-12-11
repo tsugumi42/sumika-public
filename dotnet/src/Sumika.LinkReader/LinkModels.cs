@@ -103,6 +103,9 @@ public sealed record LinkParseResult
     public string PublishedAt { get; init; } = "";
     public long PublishedAtMs { get; init; }
     public string DurationText { get; init; } = "";
+    public int CurrentPage { get; init; }
+    public int TotalPages { get; init; }
+    public string CurrentPageTitle { get; init; } = "";
     public bool IsVideo { get; init; }
     public int MediaCount { get; init; }
     public QuotedLinkPost? QuotedPost { get; init; }

@@ -27,12 +27,21 @@ public sealed partial class BilibiliLiveSiteParser : ILinkSiteParser
         if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object) return null;
 
         string title = LinkHttpHelper.ReadString(data, "title");
-        string cover = LinkHttpHelper.ReadString(data, "user_cover");
-        if (string.IsNullOrWhiteSpace(cover)) cover = LinkHttpHelper.ReadString(data, "keyframe");
+        long liveStatus = LinkHttpHelper.ReadLong(data, "live_status");
+        string keyframe = LinkHttpHelper.ReadString(data, "keyframe");
+        string userCover = LinkHttpHelper.ReadString(data, "user_cover");
+        // When live, prefer the real-time stream keyframe thumbnail; otherwise fall back to static room cover.
+        string cover = liveStatus == 1
+            ? (!string.IsNullOrWhiteSpace(keyframe) ? keyframe : userCover)
+            : (!string.IsNullOrWhiteSpace(userCover) ? userCover : keyframe);
+        if (cover.StartsWith("//", StringComparison.Ordinal)) cover = "https:" + cover;
+        else if (cover.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) cover = "https://" + cover[7..];
         string area = LinkHttpHelper.ReadString(data, "area_name");
+        string liveTime = LinkHttpHelper.ReadString(data, "live_time");
+        if (liveTime.StartsWith("0000-00-00", StringComparison.Ordinal)) liveTime = "";
+        else if (liveTime.Length >= 16) liveTime = liveTime[..16] + " 开播";
         long uid = LinkHttpHelper.ReadLong(data, "uid");
         long online = LinkHttpHelper.ReadLong(data, "online");
-        long liveStatus = LinkHttpHelper.ReadLong(data, "live_status");
 
         string anchorName = "";
         string anchorAvatar = "";
@@ -70,7 +79,9 @@ public sealed partial class BilibiliLiveSiteParser : ILinkSiteParser
             Site = SiteName,
             Title = string.IsNullOrWhiteSpace(title) ? $"B站直播间 {roomId}" : title.Trim(),
             Author = anchorName.Trim(),
-            AuthorAvatarUrl = anchorAvatar,
+            AuthorAvatarUrl = anchorAvatar.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? "https://" + anchorAvatar[7..] : anchorAvatar,
+            CommunityName = $"房间 {roomId}",
+            PublishedAt = liveStatus == 1 ? liveTime : "",
             IsVideo = liveStatus == 1,
             Stats = stats,
             Tags = tags,
