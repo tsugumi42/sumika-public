@@ -10,7 +10,7 @@ namespace Sumika.LinkReader;
 public sealed record TranslationConfig
 {
     public bool Enabled { get; init; } = false;
-    /// <summary>"google" | "edge" | "ai"</summary>
+    /// <summary>"google" | "edge" | "fxtwitter" | "ai"</summary>
     public string Engine { get; init; } = "google";
     public string TargetLanguage { get; init; } = "zh-CN";
     public string AiBaseUrl { get; init; } = "";
@@ -97,7 +97,7 @@ public sealed partial class LinkTranslationService : IDisposable
         if (!result.Ok || !config.Enabled) return result;
 
         bool needMain = NeedsTranslation(result.Summary, result.SourceLanguage);
-        bool needQuote = result.QuotedPost is not null && NeedsTranslation(result.QuotedPost.Text, result.QuotedPost.SourceLanguage);
+        bool needQuote = result.QuotedPost is not null && !result.QuotedPost.IsTombstone && NeedsTranslation(result.QuotedPost.Text, result.QuotedPost.SourceLanguage);
         if (!needMain && !needQuote) return result;
 
         string engineKey = (config.Engine ?? "google").Trim().ToLowerInvariant();
@@ -138,11 +138,13 @@ public sealed partial class LinkTranslationService : IDisposable
         }
 
         Task<TranslationOutput?> mainTask = needMain
-            ? TranslateAsync(result.Summary, config, ct)
+            ? (engineKey == "fxtwitter"
+                ? TranslateMainViaFxTwitterOrFallbackAsync(result, config, ct)
+                : TranslateAsync(result.Summary, config, ct))
             : Task.FromResult<TranslationOutput?>(null);
 
         Task<TranslationOutput?> quoteTask = needQuote && result.QuotedPost is not null
-            ? TranslateAsync(result.QuotedPost.Text, config, ct)
+            ? TranslateAsync(result.QuotedPost.Text, engineKey == "fxtwitter" ? config with { Engine = "google" } : config, ct)
             : Task.FromResult<TranslationOutput?>(null);
 
         await Task.WhenAll(mainTask, quoteTask);
@@ -168,6 +170,61 @@ public sealed partial class LinkTranslationService : IDisposable
             };
         }
         return updated;
+    }
+
+    [GeneratedRegex(@"/(?<user>[A-Za-z0-9_]+)/status/(?<id>\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex FxStatusRegex();
+
+    private async Task<TranslationOutput?> TranslateMainViaFxTwitterOrFallbackAsync(LinkParseResult result, TranslationConfig config, CancellationToken ct)
+    {
+        string site = (result.Site ?? "").Trim().ToLowerInvariant();
+        if (site is "x" or "twitter" && !string.IsNullOrWhiteSpace(result.CanonicalUrl))
+        {
+            var m = FxStatusRegex().Match(result.CanonicalUrl);
+            if (m.Success)
+            {
+                string fxLang = MapFxTwitterLang(config.TargetLanguage);
+                string apiUrl = $"https://api.fxtwitter.com/{m.Groups["user"].Value}/status/{m.Groups["id"].Value}/{fxLang}";
+                try
+                {
+                    using var req = new HttpRequestMessage(HttpMethod.Get, apiUrl);
+                    req.Headers.TryAddWithoutValidation("Accept", "application/json");
+                    using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        string json = await resp.Content.ReadAsStringAsync(ct);
+                        using var doc = JsonDocument.Parse(json);
+                        if (doc.RootElement.TryGetProperty("tweet", out var tw) && tw.ValueKind == JsonValueKind.Object
+                            && tw.TryGetProperty("translation", out var tr) && tr.ValueKind == JsonValueKind.Object)
+                        {
+                            string trText = tr.TryGetProperty("text", out var tt) ? (tt.GetString() ?? "").Trim() : "";
+                            if (!string.IsNullOrWhiteSpace(trText))
+                            {
+                                string prov = tr.TryGetProperty("provider", out var pr) ? (pr.GetString() ?? "").Trim().ToLowerInvariant() : "";
+                                string label = prov == "grok" ? "Grok" : "FxTwitter";
+                                return new TranslationOutput(trText, label);
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // Fall through to free Google/Edge chain on transient FxTwitter translation failures.
+                }
+            }
+        }
+        return await TranslateAsync(result.Summary, config with { Engine = "google" }, ct);
+    }
+
+    private static string MapFxTwitterLang(string? targetLang)
+    {
+        string t = (targetLang ?? "zh-CN").Trim().ToLowerInvariant();
+        return t switch
+        {
+            "zh-cn" or "zh" or "zh-hans" => "zh",
+            "zh-tw" or "zh-hk" or "zh-hant" => "zh-tw",
+            _ => t.Length > 0 ? t : "zh",
+        };
     }
 
     public async Task<TranslationOutput?> TranslateAsync(string text, TranslationConfig config, CancellationToken ct = default)

@@ -1358,6 +1358,50 @@ public sealed class QqLinkPipelineTests
     }
 
     [Fact]
+    public async Task LinkTranslationService_FxTwitterEngine_UsesGrokProvider()
+    {
+        using var stub = new StubHttpHandler(req =>
+        {
+            Assert.Contains("api.fxtwitter.com/alice/status/42/zh", req.RequestUri!.AbsoluteUri);
+            string json = """
+                {
+                  "code": 200,
+                  "tweet": {
+                    "translation": {
+                      "text": "来自 Grok 的中文译文",
+                      "provider": "grok"
+                    }
+                  }
+                }
+                """;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+                RequestMessage = req,
+            };
+        });
+
+        using var svc = new LinkTranslationService(handler: stub);
+        var input = new LinkParseResult
+        {
+            Ok = true,
+            Site = "X",
+            CanonicalUrl = "https://x.com/alice/status/42",
+            Summary = "Hello from X!",
+            SourceLanguage = "英语",
+        };
+        var translated = await svc.TranslateLinkResultAsync(input, new TranslationConfig
+        {
+            Enabled = true,
+            Engine = "fxtwitter",
+            TargetLanguage = "zh-CN",
+        });
+
+        Assert.Equal("来自 Grok 的中文译文", translated.TranslatedSummary);
+        Assert.Equal("Grok", translated.TranslationEngine);
+    }
+
+    [Fact]
     public async Task LinkReaderPlugin_RetryCleanAndRotate_NeverMutatesCardImage()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-retry-card-{Guid.NewGuid():N}");

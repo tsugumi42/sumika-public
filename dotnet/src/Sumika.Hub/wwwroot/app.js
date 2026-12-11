@@ -1456,6 +1456,7 @@ function renderQqCsTab() {
     options: [
       { value: "google", label: "Google（Chrome 扩展渠道 + Edge 兜底）" },
       { value: "edge", label: "Microsoft Edge 免费翻译" },
+      { value: "fxtwitter", label: "FxTwitter（X 官方 Grok 优先）" },
       { value: "ai", label: "AI 模型（JSON 结构化输出）" },
     ],
     ariaLabel: "翻译引擎",
