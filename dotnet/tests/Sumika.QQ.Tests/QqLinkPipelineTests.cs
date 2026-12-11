@@ -1402,6 +1402,71 @@ public sealed class QqLinkPipelineTests
     }
 
     [Fact]
+    public async Task BilibiliDynamicSiteParser_And_Renderer_HandleArchiveAndOrigWithNullDraw()
+    {
+        string dynJson = """
+            {
+              "code": 0,
+              "data": {
+                "item": {
+                  "type": "DYNAMIC_TYPE_AV",
+                  "modules": {
+                    "module_author": { "name": "IGN中国", "face": "http://i0.hdslb.com/a.jpg", "pub_time": "2026年12月11日 12:12", "pub_action": "投稿了视频" },
+                    "module_dynamic": {
+                      "topic": { "name": "TGA2026" },
+                      "desc": { "text": "首个扩展包公布！" },
+                      "major": {
+                        "type": "MAJOR_TYPE_ARCHIVE",
+                        "draw": null,
+                        "opus": null,
+                        "archive": {
+                          "title": "扩展包预告",
+                          "desc": "详细简介",
+                          "cover": "http://i2.hdslb.com/bfs/archive/cover.jpg",
+                          "duration_text": "01:04",
+                          "stat": { "play": "1万", "danmaku": "6" }
+                        }
+                      }
+                    },
+                    "module_stat": {
+                      "forward": { "count": 2 },
+                      "comment": { "count": 38 },
+                      "like": { "count": 257 }
+                    }
+                  }
+                }
+              }
+            }
+            """;
+
+        using var stub = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(dynJson, Encoding.UTF8, "application/json"),
+        });
+        using var reader = new LinkReaderService(new LinkReaderOptions(), stub);
+        var parsed = await reader.ParseAsync("https://t.bilibili.com/1280432636899098647", CancellationToken.None);
+
+        Assert.True(parsed.Ok);
+        Assert.True(parsed.IsVideo);
+        Assert.Equal("扩展包预告", parsed.Title);
+        Assert.Equal("TGA2026", parsed.CommunityName);
+        Assert.Equal("01:04", parsed.DurationText);
+        Assert.Contains("动态", parsed.Tags);
+        Assert.Single(parsed.ImageUrls);
+        Assert.StartsWith("https://", parsed.ImageUrls[0]);
+
+        var renderer = new LinkCardRenderer();
+        byte[] png = renderer.RenderPng(parsed, new CardRenderOptions
+        {
+            Theme = "light",
+            MediaImages = [CreateSamplePng(640, 360)],
+        });
+        using var bmp = SKBitmap.Decode(png);
+        Assert.NotNull(bmp);
+        Assert.True(bmp!.Height > 450);
+    }
+
+    [Fact]
     public async Task LinkReaderPlugin_RetryCleanAndRotate_NeverMutatesCardImage()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"sumika-retry-card-{Guid.NewGuid():N}");

@@ -157,7 +157,9 @@ public sealed class LinkCardRenderer
             return siteKey switch
             {
                 "x" or "twitter" => RenderXCard(result, avatar, bitmaps, quoteAvatar, quoteThumb, linkCardImg, articleCoverImg, width, isDark, useClassicTwitter, opt.TranslationDisplayMode, regular, bold),
-                "bilibili" => RenderBilibiliCard(result, avatar, bitmaps, width, isDark, regular, bold),
+                "bilibili" => result.Tags.Contains("动态")
+                    ? RenderBilibiliDynamicCard(result, avatar, bitmaps, quoteAvatar, quoteThumb, width, isDark, regular, bold)
+                    : RenderBilibiliCard(result, avatar, bitmaps, width, isDark, regular, bold),
                 "pixiv" => RenderPixivCard(result, bitmaps, width, isDark, regular, bold),
                 _ => RenderGenericCard(result, bitmaps, width, isDark, regular, bold),
             };
@@ -924,6 +926,327 @@ public sealed class LinkCardRenderer
     // -------------------------------------------------------------------------
     // 2. Bilibili Native Card (official Simple Icons TV logo + triple icons)
     // -------------------------------------------------------------------------
+    private byte[] RenderBilibiliDynamicCard(
+        LinkParseResult result,
+        SKBitmap? avatar,
+        List<SKBitmap> images,
+        SKBitmap? quoteAvatar,
+        SKBitmap? quoteThumb,
+        int width,
+        bool isDark,
+        SKTypeface regular,
+        SKTypeface bold)
+    {
+        var p = GetPalette("bilibili", isDark);
+        SKColor biliBlue = new(0, 174, 236);
+        SKColor borderColor = isDark ? new SKColor(52, 56, 62) : new SKColor(227, 229, 231);
+        SKColor origBoxBg = isDark ? new SKColor(34, 36, 40) : new SKColor(246, 247, 248);
+
+        float pad = EqualPad;
+        const float avatarSize = 46f;
+        float contentW = width - pad * 2;
+
+        using var nameFont = new SKFont(bold, 17.5f);
+        using var subFont = new SKFont(regular, 13.5f);
+        using var tagFont = new SKFont(bold, 12.5f);
+        using var titleFont = new SKFont(bold, 19f);
+        using var bodyFont = new SKFont(regular, 17f);
+        using var videoTitleFont = new SKFont(bold, 16f);
+        using var pillFont = new SKFont(bold, 12.5f);
+        using var quoteNameFont = new SKFont(bold, 14.5f);
+        using var quoteBodyFont = new SKFont(regular, 14.5f);
+        using var statFont = new SKFont(regular, 14.5f);
+
+        bool hasTopic = !string.IsNullOrWhiteSpace(result.CommunityName);
+        bool isVideoArchive = result.IsVideo && images.Count > 0;
+        bool hasOpusTitle = !isVideoArchive && !string.IsNullOrWhiteSpace(result.Title);
+        string cleanSummary = CleanPlaceholderSummary(result.Summary);
+
+        var opusTitleLines = hasOpusTitle ? WrapTextSmart(result.Title, titleFont, contentW, maxLines: 3) : [];
+        var bodyLines = !string.IsNullOrWhiteSpace(cleanSummary) ? WrapTextSmart(cleanSummary, bodyFont, contentW, maxLines: 40) : [];
+
+        // Embedded video card (MAJOR_TYPE_ARCHIVE) or photo grid (DRAW/OPUS)
+        float videoCardH = 0;
+        float videoCoverH = 0;
+        List<string> videoTitleLines = [];
+        float mediaH = 0;
+        if (isVideoArchive)
+        {
+            videoCoverH = MathF.Round(contentW * 9f / 16f);
+            string vTitle = !string.IsNullOrWhiteSpace(result.Title) ? result.Title : "哔哩哔哩视频";
+            videoTitleLines = WrapTextSmart(vTitle, videoTitleFont, contentW - 28f, maxLines: 2);
+            videoCardH = videoCoverH + 12f + videoTitleLines.Count * 22f + 12f;
+        }
+        else if (images.Count > 0)
+        {
+            mediaH = ComputeMediaGridHeight(images, contentW, maxSingleHeight: 1200);
+        }
+
+        // Forwarded original dynamic box (item.orig)
+        List<string> origLines = [];
+        float origMediaH = 0;
+        float origBoxH = 0;
+        if (result.QuotedPost is not null)
+        {
+            const float oPad = 14f;
+            float oTextW = contentW - oPad * 2;
+            string oText = CleanPlaceholderSummary(result.QuotedPost.Text);
+            if (!string.IsNullOrWhiteSpace(oText))
+                origLines = WrapTextSmart(oText, quoteBodyFont, oTextW, maxLines: 14);
+            float oTextH = 22f + (origLines.Count > 0 ? 8f + origLines.Count * 21f : 0f);
+            if (quoteThumb is not null)
+            {
+                float oRatio = (float)quoteThumb.Height / Math.Max(1, quoteThumb.Width);
+                origMediaH = Math.Clamp(MathF.Round(contentW * oRatio), 140f, 380f);
+                origBoxH = oPad + oTextH + 10f + origMediaH;
+            }
+            else
+            {
+                origBoxH = oPad * 2 + oTextH;
+            }
+        }
+
+        float bodySectionH = pad
+            + avatarSize
+            + (hasTopic ? 10f + 24f : 0f)
+            + (opusTitleLines.Count > 0 ? 12f + opusTitleLines.Count * 26f : 0f)
+            + (bodyLines.Count > 0 ? 10f + bodyLines.Count * 25f : 0f)
+            + (videoCardH > 0 ? 12f + videoCardH : 0f)
+            + (mediaH > 0 ? 12f + mediaH : 0f)
+            + (origBoxH > 0 ? 12f + origBoxH : 0f)
+            + 16f;
+
+        int h = (int)Math.Ceiling(bodySectionH + FooterHeight);
+        using var surface = CreateBaseSurface(width, h, p.CardBg, out var canvas);
+        float y = pad;
+
+        using var primaryPaint = MakePaint(p.TextPrimary);
+        using var secondaryPaint = MakePaint(p.TextSecondary);
+        using var accentPaint = MakePaint(p.Accent);
+        using var bluePaint = MakePaint(biliBlue);
+
+        string authorDisplay = !string.IsNullOrWhiteSpace(result.Author) ? result.Author : "哔哩哔哩用户";
+        DrawCircleAvatar(canvas, avatar, pad, y, avatarSize, p.Accent, p.AvatarRing, authorDisplay, bold);
+
+        float nameX = pad + avatarSize + 12f;
+        float nameMaxW = Math.Max(80f, contentW - avatarSize - 12f - 30f - 44f);
+        string drawnAuthor = TruncateToWidth(authorDisplay, nameFont, nameMaxW);
+        DrawTextWithEmoji(canvas, drawnAuthor, nameX, y + 19f, nameFont, primaryPaint);
+
+        float badgeX = nameX + MeasureTextWithEmoji(drawnAuthor, nameFont) + 8f;
+        var upRect = new SKRect(badgeX, y + 4f, badgeX + 30f, y + 22f);
+        using var upBg = MakePaint(p.TagBg);
+        using var upFg = MakePaint(p.TagText);
+        canvas.DrawRoundRect(new SKRoundRect(upRect, 4f, 4f), upBg);
+        canvas.DrawText("UP", upRect.MidX, GetCenteredBaseline(upRect.MidY, tagFont), SKTextAlign.Center, tagFont, upFg);
+
+        if (!string.IsNullOrWhiteSpace(result.PublishedAt))
+        {
+            canvas.DrawText(TruncateToWidth(result.PublishedAt, subFont, contentW - avatarSize - 48f), nameX, y + 40f, SKTextAlign.Left, subFont, secondaryPaint);
+        }
+
+        DrawSvgIcon(canvas, SvgBilibiliLogo, width - pad - 24f, y + 10f, 24f, p.Accent);
+        y += avatarSize;
+
+        if (hasTopic)
+        {
+            y += 10f;
+            string tLabel = $"# {result.CommunityName}";
+            float tw = Math.Min(contentW, MeasureTextWithEmoji(tLabel, tagFont) + 18f);
+            var tRect = new SKRect(pad, y, pad + tw, y + 24f);
+            using var tBg = MakePaint(isDark ? new SKColor(0, 174, 236, 36) : new SKColor(0, 174, 236, 22));
+            canvas.DrawRoundRect(new SKRoundRect(tRect, 12f, 12f), tBg);
+            DrawTextWithEmoji(canvas, TruncateToWidth(tLabel, tagFont, tw - 16f), pad + 9f, GetCenteredBaseline(tRect.MidY, tagFont), tagFont, bluePaint);
+            y += 24f;
+        }
+
+        if (opusTitleLines.Count > 0)
+        {
+            y += 12f;
+            foreach (string tl in opusTitleLines)
+            {
+                DrawTextWithEmoji(canvas, tl, pad, y + 19f, titleFont, primaryPaint);
+                y += 26f;
+            }
+        }
+
+        if (bodyLines.Count > 0)
+        {
+            y += 10f;
+            foreach (string bl in bodyLines)
+            {
+                DrawHighlightedLineWithEmoji(canvas, bl, pad, y + 18f, bodyFont, primaryPaint, bluePaint);
+                y += 25f;
+            }
+        }
+
+        if (isVideoArchive && videoCardH > 0)
+        {
+            y += 12f;
+            var vRect = new SKRect(pad, y, pad + contentW, y + videoCardH);
+            var covRect = new SKRect(vRect.Left, vRect.Top, vRect.Right, vRect.Top + videoCoverH);
+            int cw = Math.Max(1, (int)MathF.Ceiling(covRect.Width));
+            int ch = Math.Max(1, (int)MathF.Ceiling(covRect.Height));
+            using var vSurf = SKSurface.Create(new SKImageInfo(cw, ch, SKColorType.Rgba8888, SKAlphaType.Premul));
+            if (vSurf is not null)
+            {
+                var vc = vSurf.Canvas;
+                var lr = new SKRect(0, 0, cw, ch);
+                using var slotBg = MakePaint(p.MediaSlotBg);
+                vc.DrawRect(lr, slotBg);
+                DrawCenterCropped(vc, images[0], lr);
+
+                var scrimR = new SKRect(0, ch - 68f, cw, ch);
+                using var scrimShader = SKShader.CreateLinearGradient(
+                    new SKPoint(0, scrimR.Top), new SKPoint(0, scrimR.Bottom),
+                    [new SKColor(0, 0, 0, 0), new SKColor(0, 0, 0, 190)], SKShaderTileMode.Clamp);
+                using var scrimPaint = new SKPaint { Shader = scrimShader, IsAntialias = true };
+                vc.DrawRect(scrimR, scrimPaint);
+
+                // Center play circle
+                const float vr = 26f;
+                using var circleFill = MakePaint(new SKColor(0, 0, 0, 130));
+                using var circleStroke = new SKPaint { Color = SKColors.White, IsAntialias = true, IsStroke = true, StrokeWidth = 2.2f };
+                vc.DrawCircle(lr.MidX, lr.MidY, vr, circleFill);
+                vc.DrawCircle(lr.MidX, lr.MidY, vr, circleStroke);
+                using var tri = MakePaint(SKColors.White);
+                using var tb = new SKPathBuilder();
+                tb.MoveTo(lr.MidX - 7f, lr.MidY - 10f);
+                tb.LineTo(lr.MidX + 12f, lr.MidY);
+                tb.LineTo(lr.MidX - 7f, lr.MidY + 10f);
+                tb.Close();
+                using var triPath = tb.Detach();
+                vc.DrawPath(triPath, tri);
+
+                // Bottom-left plays/danmaku + bottom-right duration
+                using var whitePaint = MakePaint(SKColors.White);
+                float ox = 12f;
+                float oy = ch - 18f;
+                if (result.Stats.TryGetValue("plays", out var plays) && !string.IsNullOrWhiteSpace(plays))
+                {
+                    DrawSvgIcon(vc, SvgPlayBox, ox, oy - 7.5f, 15f, SKColors.White);
+                    ox += 19f;
+                    vc.DrawText(plays, ox, GetCenteredBaseline(oy, pillFont), SKTextAlign.Left, pillFont, whitePaint);
+                    ox += pillFont.MeasureText(plays) + 14f;
+                }
+                if (result.Stats.TryGetValue("danmaku", out var dm) && !string.IsNullOrWhiteSpace(dm))
+                {
+                    DrawSvgIcon(vc, SvgDanmaku, ox, oy - 7.5f, 15f, SKColors.White);
+                    ox += 19f;
+                    vc.DrawText(dm, ox, GetCenteredBaseline(oy, pillFont), SKTextAlign.Left, pillFont, whitePaint);
+                }
+                if (!string.IsNullOrWhiteSpace(result.DurationText))
+                {
+                    float dw = pillFont.MeasureText(result.DurationText) + 14f;
+                    var dr = new SKRect(cw - dw - 10f, ch - 29f, cw - 10f, ch - 7f);
+                    using var dBg = MakePaint(new SKColor(0, 0, 0, 175));
+                    vc.DrawRoundRect(new SKRoundRect(dr, 5f, 5f), dBg);
+                    vc.DrawText(result.DurationText, dr.MidX, GetCenteredBaseline(dr.MidY, pillFont), SKTextAlign.Center, pillFont, whitePaint);
+                }
+
+                using var snap = vSurf.Snapshot();
+                using var shader = SKShader.CreateImage(snap, SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, SKMatrix.CreateTranslation(covRect.Left, covRect.Top));
+                using var imgPaint = new SKPaint { IsAntialias = true, Shader = shader };
+                using var topRr = new SKRoundRect();
+                topRr.SetRectRadii(covRect, [new SKPoint(12, 12), new SKPoint(12, 12), new SKPoint(0, 0), new SKPoint(0, 0)]);
+                canvas.DrawRoundRect(topRr, imgPaint);
+            }
+
+            float vty = covRect.Bottom + 12f;
+            foreach (string vtl in videoTitleLines)
+            {
+                DrawTextWithEmoji(canvas, vtl, vRect.Left + 14f, vty + 16f, videoTitleFont, primaryPaint);
+                vty += 22f;
+            }
+            using var vBorder = new SKPaint { Color = borderColor, IsAntialias = true, IsStroke = true, StrokeWidth = 1f };
+            canvas.DrawRoundRect(new SKRoundRect(new SKRect(vRect.Left + 0.5f, vRect.Top + 0.5f, vRect.Right - 0.5f, vRect.Bottom - 0.5f), 11.5f, 11.5f), vBorder);
+            y += videoCardH;
+        }
+        else if (mediaH > 0)
+        {
+            y += 12f;
+            float mediaBoxW = contentW;
+            if (images.Count == 1)
+            {
+                float natRatio = (float)images[0].Height / Math.Max(1, images[0].Width);
+                if (contentW * natRatio > mediaH + 1f)
+                {
+                    mediaBoxW = Math.Clamp(MathF.Round(mediaH / natRatio), 240f, contentW);
+                }
+            }
+            var mediaRect = new SKRect(pad, y, pad + mediaBoxW, y + mediaH);
+            DrawMediaGrid(canvas, images, mediaRect, 12, p.MediaSlotBg, false, p.Accent, bold, gap: 4f, borderColor: borderColor, slots: result.MediaSlots, totalMediaCount: result.MediaCount);
+            y += mediaH;
+        }
+
+        if (origBoxH > 0 && result.QuotedPost is not null)
+        {
+            y += 12f;
+            const float oPad = 14f;
+            var oRect = new SKRect(pad, y, pad + contentW, y + origBoxH);
+            using var oBg = MakePaint(origBoxBg);
+            canvas.DrawRoundRect(new SKRoundRect(oRect, 12f, 12f), oBg);
+
+            float ox = pad + oPad;
+            float oy = y + oPad;
+            DrawCircleAvatar(canvas, quoteAvatar, ox, oy, 20f, p.Accent, p.AvatarRing, result.QuotedPost.Author, bold);
+            string oAuthor = $"@{result.QuotedPost.Author}";
+            float oBaseY = GetCenteredBaseline(oy + 10f, quoteNameFont);
+            DrawTextWithEmoji(canvas, TruncateToWidth(oAuthor, quoteNameFont, contentW - oPad * 2 - 28f), ox + 26f, oBaseY, quoteNameFont, bluePaint);
+
+            float oLineY = oy + 30f;
+            foreach (string ol in origLines)
+            {
+                DrawHighlightedLineWithEmoji(canvas, ol, ox, oLineY + 15f, quoteBodyFont, primaryPaint, bluePaint);
+                oLineY += 21f;
+            }
+            if (quoteThumb is not null && origMediaH > 0)
+            {
+                var otRect = new SKRect(oRect.Left, oRect.Bottom - origMediaH, oRect.Right, oRect.Bottom);
+                int ow = Math.Max(1, (int)MathF.Ceiling(otRect.Width));
+                int oh = Math.Max(1, (int)MathF.Ceiling(otRect.Height));
+                using var oSurf = SKSurface.Create(new SKImageInfo(ow, oh, SKColorType.Rgba8888, SKAlphaType.Premul));
+                if (oSurf is not null)
+                {
+                    var oc = oSurf.Canvas;
+                    var lr = new SKRect(0, 0, ow, oh);
+                    using var slotBg = MakePaint(p.MediaSlotBg);
+                    oc.DrawRect(lr, slotBg);
+                    DrawCenterCropped(oc, quoteThumb, lr);
+                    using var snap = oSurf.Snapshot();
+                    using var shader = SKShader.CreateImage(snap, SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, SKMatrix.CreateTranslation(otRect.Left, otRect.Top));
+                    using var imgPaint = new SKPaint { IsAntialias = true, Shader = shader };
+                    using var botRr = new SKRoundRect();
+                    botRr.SetRectRadii(otRect, [new SKPoint(0, 0), new SKPoint(0, 0), new SKPoint(12, 12), new SKPoint(12, 12)]);
+                    canvas.DrawRoundRect(botRr, imgPaint);
+                }
+            }
+            using var oBorder = new SKPaint { Color = borderColor, IsAntialias = true, IsStroke = true, StrokeWidth = 1f };
+            canvas.DrawRoundRect(new SKRoundRect(new SKRect(oRect.Left + 0.5f, oRect.Top + 0.5f, oRect.Right - 0.5f, oRect.Bottom - 0.5f), 11.5f, 11.5f), oBorder);
+            y += origBoxH;
+        }
+
+        // Bilibili Dynamic 3-column footer: Forward / Comment / Like
+        float footerTop = h - FooterHeight;
+        DrawFooterDivider(canvas, pad, footerTop, contentW, p.Divider);
+        float footerCenterY = footerTop + FooterHeight / 2f;
+        var dynMetrics = new List<MetricItem>
+        {
+            new(SvgRetweet, result.Stats.TryGetValue("retweets", out var fw) && !string.IsNullOrWhiteSpace(fw) ? fw : "转发"),
+            new(SvgReply, result.Stats.TryGetValue("replies", out var cm) && !string.IsNullOrWhiteSpace(cm) ? cm : "评论"),
+            new(SvgThumbUp, result.Stats.TryGetValue("likes", out var lk) && !string.IsNullOrWhiteSpace(lk) ? lk : "点赞"),
+        };
+        float colW = contentW / 3f;
+        for (int i = 0; i < dynMetrics.Count; i++)
+        {
+            float cx = pad + i * colW;
+            DrawSvgIcon(canvas, dynMetrics[i].SvgPath, cx, footerCenterY - MetricIconSize / 2f, MetricIconSize, p.TextSecondary);
+            canvas.DrawText(dynMetrics[i].Value, cx + MetricIconSize + 7f, GetCenteredBaseline(footerCenterY, statFont), SKTextAlign.Left, statFont, secondaryPaint);
+        }
+
+        return FinalizeRoundedPng(surface, width, h);
+    }
+
     private byte[] RenderBilibiliCard(
         LinkParseResult result,
         SKBitmap? avatar,
@@ -948,7 +1271,7 @@ public sealed class LinkCardRenderer
 
         string displayTitle = !string.IsNullOrWhiteSpace(result.Title) ? result.Title : result.CanonicalUrl;
         string cleanSummary = CleanPlaceholderSummary(result.Summary);
-        var titleLines = WrapTextSmart(displayTitle, titleFont, contentW, maxLines: 2);
+        var titleLines = WrapTextSmart(displayTitle, titleFont, contentW, maxLines: 3);
         var descLines = WrapTextSmart(cleanSummary, bodyFont, contentW, maxLines: 2);
         var stats = BuildBilibiliStats(result);
 

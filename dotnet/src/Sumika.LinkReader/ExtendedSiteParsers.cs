@@ -105,9 +105,9 @@ public sealed partial class BilibiliDynamicSiteParser : ILinkSiteParser
         if (string.IsNullOrWhiteSpace(json)) return null;
 
         using var doc = JsonDocument.Parse(json);
-        if (!doc.RootElement.TryGetProperty("data", out var data)
-            || !data.TryGetProperty("item", out var item)
-            || !item.TryGetProperty("modules", out var mods))
+        if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
+            || !data.TryGetProperty("item", out var item) || item.ValueKind != JsonValueKind.Object
+            || !item.TryGetProperty("modules", out var mods) || mods.ValueKind != JsonValueKind.Object)
         {
             return null;
         }
@@ -115,18 +115,31 @@ public sealed partial class BilibiliDynamicSiteParser : ILinkSiteParser
         string author = "";
         string avatar = "";
         string pubTime = "";
+        string pubAction = "";
         if (mods.TryGetProperty("module_author", out var ma) && ma.ValueKind == JsonValueKind.Object)
         {
             author = LinkHttpHelper.ReadString(ma, "name");
             avatar = LinkHttpHelper.ReadString(ma, "face");
             pubTime = LinkHttpHelper.ReadString(ma, "pub_time");
+            pubAction = LinkHttpHelper.ReadString(ma, "pub_action");
         }
+        string pubDisplay = string.Join(" · ", new[] { pubTime, pubAction }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
         string title = "";
         string summary = "";
+        string topicName = "";
+        string durationText = "";
+        bool isVideo = false;
         var images = new List<string>();
+        var mediaSlots = new List<LinkMediaSlot>();
+        var stats = new Dictionary<string, string>(StringComparer.Ordinal);
+
         if (mods.TryGetProperty("module_dynamic", out var md) && md.ValueKind == JsonValueKind.Object)
         {
+            if (md.TryGetProperty("topic", out var tp) && tp.ValueKind == JsonValueKind.Object)
+            {
+                topicName = LinkHttpHelper.ReadString(tp, "name");
+            }
             if (md.TryGetProperty("desc", out var desc) && desc.ValueKind == JsonValueKind.Object)
             {
                 summary = LinkHttpHelper.ReadString(desc, "text");
@@ -145,27 +158,143 @@ public sealed partial class BilibiliDynamicSiteParser : ILinkSiteParser
                         foreach (var pic in pics.EnumerateArray().Take(9))
                         {
                             string u = LinkHttpHelper.ReadString(pic, "url");
-                            if (!string.IsNullOrWhiteSpace(u)) images.Add(u);
+                            if (!string.IsNullOrWhiteSpace(u))
+                            {
+                                string norm = NormalizeBiliUrl(u);
+                                images.Add(norm);
+                                mediaSlots.Add(new LinkMediaSlot { ThumbnailUrl = norm, IsVideo = false });
+                            }
                         }
                     }
                 }
-                else if (major.TryGetProperty("draw", out var draw) && draw.TryGetProperty("items", out var dItems) && dItems.ValueKind == JsonValueKind.Array)
+                else if (major.TryGetProperty("draw", out var draw) && draw.ValueKind == JsonValueKind.Object && draw.TryGetProperty("items", out var dItems) && dItems.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var di in dItems.EnumerateArray().Take(9))
                     {
                         string u = LinkHttpHelper.ReadString(di, "src");
-                        if (!string.IsNullOrWhiteSpace(u)) images.Add(u);
+                        if (!string.IsNullOrWhiteSpace(u))
+                        {
+                            string norm = NormalizeBiliUrl(u);
+                            images.Add(norm);
+                            mediaSlots.Add(new LinkMediaSlot { ThumbnailUrl = norm, IsVideo = false });
+                        }
+                    }
+                }
+                else if (major.TryGetProperty("archive", out var arc) && arc.ValueKind == JsonValueKind.Object)
+                {
+                    isVideo = true;
+                    title = LinkHttpHelper.ReadString(arc, "title");
+                    durationText = LinkHttpHelper.ReadString(arc, "duration_text");
+                    if (string.IsNullOrWhiteSpace(summary))
+                    {
+                        summary = LinkHttpHelper.ReadString(arc, "desc");
+                    }
+                    string cover = NormalizeBiliUrl(LinkHttpHelper.ReadString(arc, "cover"));
+                    if (!string.IsNullOrWhiteSpace(cover))
+                    {
+                        images.Add(cover);
+                        mediaSlots.Add(new LinkMediaSlot { ThumbnailUrl = cover, IsVideo = true, DurationText = durationText });
+                    }
+                    if (arc.TryGetProperty("stat", out var aStat) && aStat.ValueKind == JsonValueKind.Object)
+                    {
+                        string playStr = LinkHttpHelper.ReadString(aStat, "play");
+                        string dmStr = LinkHttpHelper.ReadString(aStat, "danmaku");
+                        if (!string.IsNullOrWhiteSpace(playStr)) stats["plays"] = playStr;
+                        if (!string.IsNullOrWhiteSpace(dmStr)) stats["danmaku"] = dmStr;
+                    }
+                }
+                else if (major.TryGetProperty("article", out var art) && art.ValueKind == JsonValueKind.Object)
+                {
+                    title = LinkHttpHelper.ReadString(art, "title");
+                    if (string.IsNullOrWhiteSpace(summary)) summary = LinkHttpHelper.ReadString(art, "desc");
+                    if (art.TryGetProperty("covers", out var covs) && covs.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var c in covs.EnumerateArray().Take(3))
+                        {
+                            string u = c.GetString() ?? "";
+                            if (!string.IsNullOrWhiteSpace(u))
+                            {
+                                string norm = NormalizeBiliUrl(u);
+                                images.Add(norm);
+                                mediaSlots.Add(new LinkMediaSlot { ThumbnailUrl = norm, IsVideo = false });
+                            }
+                        }
                     }
                 }
             }
         }
 
-        var stats = new Dictionary<string, string>(StringComparer.Ordinal);
+        QuotedLinkPost? origPost = null;
+        if (item.TryGetProperty("orig", out var origEl) && origEl.ValueKind == JsonValueKind.Object
+            && origEl.TryGetProperty("modules", out var oMods) && oMods.ValueKind == JsonValueKind.Object)
+        {
+            string oAuthor = "";
+            string oAvatar = "";
+            string oPub = "";
+            if (oMods.TryGetProperty("module_author", out var oma) && oma.ValueKind == JsonValueKind.Object)
+            {
+                oAuthor = LinkHttpHelper.ReadString(oma, "name");
+                oAvatar = NormalizeBiliUrl(LinkHttpHelper.ReadString(oma, "face"));
+                oPub = LinkHttpHelper.ReadString(oma, "pub_time");
+            }
+            string oText = "";
+            string oThumb = "";
+            bool oIsVideo = false;
+            if (oMods.TryGetProperty("module_dynamic", out var omd) && omd.ValueKind == JsonValueKind.Object)
+            {
+                if (omd.TryGetProperty("desc", out var od) && od.ValueKind == JsonValueKind.Object)
+                    oText = LinkHttpHelper.ReadString(od, "text");
+                if (omd.TryGetProperty("major", out var omj) && omj.ValueKind == JsonValueKind.Object)
+                {
+                    if (omj.TryGetProperty("archive", out var oarc) && oarc.ValueKind == JsonValueKind.Object)
+                    {
+                        oIsVideo = true;
+                        string ot = LinkHttpHelper.ReadString(oarc, "title");
+                        if (!string.IsNullOrWhiteSpace(ot)) oText = string.IsNullOrWhiteSpace(oText) ? ot : $"{ot}\n{oText}";
+                        oThumb = NormalizeBiliUrl(LinkHttpHelper.ReadString(oarc, "cover"));
+                    }
+                    else if (omj.TryGetProperty("opus", out var oop) && oop.ValueKind == JsonValueKind.Object)
+                    {
+                        if (string.IsNullOrWhiteSpace(oText) && oop.TryGetProperty("summary", out var oos))
+                            oText = LinkHttpHelper.ReadString(oos, "text");
+                        if (oop.TryGetProperty("pics", out var opics) && opics.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var p in opics.EnumerateArray())
+                            {
+                                string u = LinkHttpHelper.ReadString(p, "url");
+                                if (!string.IsNullOrWhiteSpace(u)) { oThumb = NormalizeBiliUrl(u); break; }
+                            }
+                        }
+                    }
+                    else if (omj.TryGetProperty("draw", out var odr) && odr.ValueKind == JsonValueKind.Object && odr.TryGetProperty("items", out var odi) && odi.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var p in odi.EnumerateArray())
+                        {
+                            string u = LinkHttpHelper.ReadString(p, "src");
+                            if (!string.IsNullOrWhiteSpace(u)) { oThumb = NormalizeBiliUrl(u); break; }
+                        }
+                    }
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(oAuthor) || !string.IsNullOrWhiteSpace(oText) || !string.IsNullOrWhiteSpace(oThumb))
+            {
+                origPost = new QuotedLinkPost
+                {
+                    Author = oAuthor.Trim(),
+                    AuthorAvatarUrl = oAvatar,
+                    Text = LinkHttpHelper.TruncatePreservingNewlines(oText, 800),
+                    ThumbnailUrl = oThumb,
+                    IsVideo = oIsVideo,
+                    PublishedAt = oPub,
+                };
+            }
+        }
+
         if (mods.TryGetProperty("module_stat", out var ms) && ms.ValueKind == JsonValueKind.Object)
         {
-            if (ms.TryGetProperty("like", out var lk)) LinkHttpHelper.AddStatCount(stats, "likes", LinkHttpHelper.ReadLong(lk, "count"));
-            if (ms.TryGetProperty("comment", out var cm)) LinkHttpHelper.AddStatCount(stats, "replies", LinkHttpHelper.ReadLong(cm, "count"));
-            if (ms.TryGetProperty("forward", out var fw)) LinkHttpHelper.AddStatCount(stats, "retweets", LinkHttpHelper.ReadLong(fw, "count"));
+            if (ms.TryGetProperty("like", out var lk) && lk.ValueKind == JsonValueKind.Object) LinkHttpHelper.AddStatCount(stats, "likes", LinkHttpHelper.ReadLong(lk, "count"));
+            if (ms.TryGetProperty("comment", out var cm) && cm.ValueKind == JsonValueKind.Object) LinkHttpHelper.AddStatCount(stats, "replies", LinkHttpHelper.ReadLong(cm, "count"));
+            if (ms.TryGetProperty("forward", out var fw) && fw.ValueKind == JsonValueKind.Object) LinkHttpHelper.AddStatCount(stats, "retweets", LinkHttpHelper.ReadLong(fw, "count"));
         }
 
         return new LinkParseResult
@@ -174,17 +303,31 @@ public sealed partial class BilibiliDynamicSiteParser : ILinkSiteParser
             InputUrl = uri.AbsoluteUri,
             CanonicalUrl = $"https://t.bilibili.com/{id}",
             Site = SiteName,
-            Title = !string.IsNullOrWhiteSpace(title) ? title.Trim() : (!string.IsNullOrWhiteSpace(author) ? $"{author} 的动态" : $"B站动态 {id}"),
+            Title = title.Trim(),
             Author = author.Trim(),
-            AuthorAvatarUrl = avatar,
-            PublishedAt = pubTime,
-            Summary = LinkHttpHelper.TruncatePreservingNewlines(summary, options.MaxSummaryChars),
+            AuthorAvatarUrl = NormalizeBiliUrl(avatar),
+            CommunityName = topicName.Trim(),
+            PublishedAt = pubDisplay,
+            DurationText = durationText,
+            IsVideo = isVideo,
+            Summary = LinkHttpHelper.TruncatePreservingNewlines(summary, 2000),
+            QuotedPost = origPost,
             Stats = stats,
             Tags = ["动态"],
             ImageUrls = images,
+            MediaSlots = mediaSlots,
             MediaCount = images.Count,
             FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
         };
+    }
+
+    private static string NormalizeBiliUrl(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return "";
+        string u = url.Trim();
+        if (u.StartsWith("//", StringComparison.Ordinal)) return "https:" + u;
+        if (u.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) return "https://" + u[7..];
+        return u;
     }
 }
 

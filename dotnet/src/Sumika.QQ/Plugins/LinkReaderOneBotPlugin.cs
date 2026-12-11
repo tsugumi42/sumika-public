@@ -445,7 +445,8 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
     private static bool IsImageCentricSite(LinkParseResult parsed)
     {
         string s = (parsed.Site ?? "").Trim().ToLowerInvariant();
-        return s is "x" or "twitter" or "pixiv";
+        if (s is "x" or "twitter" or "pixiv") return true;
+        return s == "bilibili" && parsed.Tags.Contains("动态") && !parsed.IsVideo;
     }
 
     private async Task<(byte[]? Avatar, List<byte[]> CardImages, List<byte[]> OriginalPhotos, byte[]? QuoteAvatar, byte[]? QuoteThumb, byte[]? LinkCardImage, byte[]? ArticleCover)> FetchCardAssetsAsync(LinkParseResult parsed, CancellationToken ct)
