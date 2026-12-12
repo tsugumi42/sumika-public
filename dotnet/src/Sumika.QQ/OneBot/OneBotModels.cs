@@ -279,7 +279,7 @@ public static class OneBotEventParser
 
         var textParts = new List<string>();
         var images = new List<string>();
-        var extraUrlSources = new List<string>();
+        var jsonCardUrls = new List<string>();
 
         if (root.TryGetProperty("message", out var msgEl))
         {
@@ -308,7 +308,7 @@ public static class OneBotEventParser
                             string cardJson = ReadString(data, "data");
                             if (!string.IsNullOrWhiteSpace(cardJson))
                             {
-                                extraUrlSources.Add(cardJson.Replace("\\/", "/"));
+                                jsonCardUrls.AddRange(ExtractUrlsFromQqJsonCard(cardJson));
                             }
                             break;
                     }
@@ -323,7 +323,7 @@ public static class OneBotEventParser
         string plain = string.Join("", textParts).Trim();
         if (string.IsNullOrWhiteSpace(plain)
             && images.Count == 0
-            && extraUrlSources.Count == 0
+            && jsonCardUrls.Count == 0
             && root.TryGetProperty("raw_message", out var rawEl)
             && rawEl.ValueKind == JsonValueKind.String)
         {
@@ -332,18 +332,18 @@ public static class OneBotEventParser
 
         var urlBag = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        void AddFilteredUrls(string source)
+        void AddFilteredUrl(string u)
         {
-            foreach (string u in UrlExtractor.ExtractUrls(source))
-            {
-                if (IsInternalQqMediaUrl(u)) continue;
-                if (seen.Add(u)) urlBag.Add(u);
-            }
+            if (IsInternalQqMediaUrl(u)) return;
+            if (seen.Add(u)) urlBag.Add(u);
         }
-        AddFilteredUrls(plain);
-        foreach (string extra in extraUrlSources)
+        foreach (string u in UrlExtractor.ExtractUrls(plain))
         {
-            AddFilteredUrls(extra);
+            AddFilteredUrl(u);
+        }
+        foreach (string cardUrl in jsonCardUrls)
+        {
+            AddFilteredUrl(cardUrl);
         }
 
         return new OneBotMessageEvent
@@ -364,14 +364,128 @@ public static class OneBotEventParser
         };
     }
 
+    private static readonly HashSet<string> IgnoredQqCardApps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "com.tencent.multimsg",
+        "com.tencent.mannounce",
+        "com.tencent.qun.invite",
+        "com.tencent.troopsharecard",
+        "com.tencent.cmshow",
+        "com.tencent.map",
+        "com.tencent.contact.lua",
+        "com.tencent.mobileqq.reading",
+    };
+
+    private static readonly string[] PrimaryCardUrlKeys =
+    [
+        "qqdocurl",
+        "jumpUrl",
+        "jump_url",
+        "pcJumpUrl",
+        "targetUrl",
+        "shareUrl",
+    ];
+
+    private static List<string> ExtractUrlsFromQqJsonCard(string cardJson)
+    {
+        var results = new List<string>();
+        try
+        {
+            using var doc = JsonDocument.Parse(cardJson);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return results;
+
+            string app = ReadString(root, "app");
+            if (!string.IsNullOrWhiteSpace(app) && IgnoredQqCardApps.Contains(app))
+            {
+                return results;
+            }
+
+            if (!root.TryGetProperty("meta", out var meta) || meta.ValueKind != JsonValueKind.Object)
+            {
+                return results;
+            }
+
+            var primary = new List<string>();
+            var fallback = new List<string>();
+            CollectCardTargetUrls(meta, primary, fallback, depth: 0);
+
+            foreach (string u in primary.Count > 0 ? primary : fallback)
+            {
+                if (IsQqMiniappRedirectHost(u)) continue;
+                results.Add(u);
+            }
+        }
+        catch (JsonException)
+        {
+            // Malformed QQ JSON card: ignore rather than regex-scraping icon/preview CDN URLs.
+        }
+        return results;
+    }
+
+    private static void CollectCardTargetUrls(JsonElement el, List<string> primary, List<string> fallback, int depth)
+    {
+        if (depth > 5) return;
+        if (el.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in el.EnumerateObject())
+            {
+                if (prop.Value.ValueKind == JsonValueKind.String)
+                {
+                    string raw = System.Net.WebUtility.HtmlDecode(prop.Value.GetString() ?? "").Trim();
+                    if (string.IsNullOrWhiteSpace(raw)) continue;
+
+                    if (Array.Exists(PrimaryCardUrlKeys, k => k.Equals(prop.Name, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        if (UrlExtractor.TryNormalizeUrl(raw, out string canonical))
+                        {
+                            primary.Add(canonical);
+                        }
+                    }
+                    else if (prop.Name.Equals("url", StringComparison.OrdinalIgnoreCase)
+                        || prop.Name.Equals("link", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (UrlExtractor.TryNormalizeUrl(raw, out string canonical))
+                        {
+                            fallback.Add(canonical);
+                        }
+                    }
+                }
+                else if (prop.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                {
+                    CollectCardTargetUrls(prop.Value, primary, fallback, depth + 1);
+                }
+            }
+        }
+        else if (el.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in el.EnumerateArray())
+            {
+                CollectCardTargetUrls(item, primary, fallback, depth + 1);
+            }
+        }
+    }
+
+    private static bool IsQqMiniappRedirectHost(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        string host = uri.Host.ToLowerInvariant();
+        return host == "m.q.qq.com" || host.EndsWith(".q.qq.com", StringComparison.Ordinal);
+    }
+
     private static bool IsInternalQqMediaUrl(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
         string host = uri.Host.ToLowerInvariant();
         return host == "multimedia.nt.qq.com.cn"
+            || host == "qq.ugcimg.cn"
+            || host.EndsWith(".ugcimg.cn", StringComparison.Ordinal)
+            || host == "gtimg.cn"
+            || host.EndsWith(".gtimg.cn", StringComparison.Ordinal)
             || host.EndsWith(".qpic.cn", StringComparison.Ordinal)
             || host == "qpic.cn"
-            || host.EndsWith(".qlogo.cn", StringComparison.Ordinal);
+            || host.EndsWith(".qlogo.cn", StringComparison.Ordinal)
+            || host == "qlogo.cn";
     }
 
     private static string ReadString(JsonElement obj, string prop)

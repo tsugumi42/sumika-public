@@ -44,21 +44,53 @@ public sealed class LinkReaderService : IDisposable
         }
 
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
-        _parsers = customParsers?.ToList() ??
-        [
-            new XTwitterSiteParser(),
-            new B23ShortLinkParser(),
-            new BilibiliSiteParser(),
-            new BilibiliLiveSiteParser(),
-            new BilibiliDynamicSiteParser(),
-            new PixivSiteParser(),
-            new BoothSiteParser(),
-            new SteamStoreSiteParser(),
-            new YouTubeSiteParser(),
-            new AfdianSiteParser(),
-            new TelegramSiteParser(),
-            new GenericHtmlSiteParser(),
-        ];
+        if (customParsers is not null)
+        {
+            _parsers = customParsers.ToList();
+        }
+        else
+        {
+            var list = new List<ILinkSiteParser>
+            {
+                new XTwitterSiteParser(),
+                new B23ShortLinkParser(),
+                new BilibiliSiteParser(),
+                new BilibiliLiveSiteParser(),
+                new BilibiliDynamicSiteParser(),
+                new PixivSiteParser(),
+                new BoothSiteParser(),
+                new SteamStoreSiteParser(),
+                new YouTubeSiteParser(),
+                new AfdianSiteParser(),
+                new TelegramSiteParser(),
+            };
+            if (_options.EnableGenericWebFallback)
+            {
+                list.Add(new GenericHtmlSiteParser());
+            }
+            _parsers = list;
+        }
+    }
+
+    public bool CanHandle(string? rawUrl)
+    {
+        if (!UrlExtractor.TryNormalizeUrl(rawUrl, out string canonical)
+            || !Uri.TryCreate(canonical, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+        if (!UrlExtractor.IsSafePublicTarget(uri, _options.AllowLoopbackForTesting, out _))
+        {
+            return false;
+        }
+        foreach (var parser in _parsers)
+        {
+            if (parser.CanHandle(uri))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public async Task<LinkParseResult> ParseAsync(string rawUrl, CancellationToken ct = default)

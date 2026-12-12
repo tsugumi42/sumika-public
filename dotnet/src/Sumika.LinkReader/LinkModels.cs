@@ -18,6 +18,8 @@ public sealed record LinkReaderOptions
     public int MaxSummaryChars { get; init; } = 320;
     public string? ProxyUrl { get; init; }
     public bool AllowLoopbackForTesting { get; init; }
+    /// <summary>When false (default), only dedicated site parsers handle URLs; arbitrary web/payment links are ignored.</summary>
+    public bool EnableGenericWebFallback { get; init; } = false;
     public PlatformAuthCredentials? Auth { get; init; }
     public Func<PlatformAuthCredentials>? AuthProvider { get; init; }
 

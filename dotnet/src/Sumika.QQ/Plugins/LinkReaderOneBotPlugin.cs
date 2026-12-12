@@ -41,6 +41,13 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
             return;
         }
 
+        // Ignore unsupported sites silently (no network request, no emoji reaction).
+        var targetUrls = ev.Urls.Where(u => _reader.CanHandle(u)).Take(3).ToList();
+        if (targetUrls.Count == 0)
+        {
+            return;
+        }
+
         bool canReplyHere = ctx.Guard.CanSendLinkReply(ev, ctx.Config, out string primaryDenyReason);
         var crossTargets = ctx.Guard.ResolveCrossForwardTargets(ev, ctx.Config);
         bool canSendGroupEmoji = ev.MessageType == "group" && ev.GroupId.HasValue && (canReplyHere || crossTargets.Count > 0);
@@ -56,7 +63,7 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
 
         try
         {
-        foreach (string url in ev.Urls.Take(3))
+        foreach (string url in targetUrls)
         {
             var parsed = await _reader.ParseAsync(url, ct);
             bool replied = false;

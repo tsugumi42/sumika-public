@@ -78,7 +78,7 @@ public sealed class QqLinkPipelineTests
         });
 
         using var reader = new LinkReaderService(
-            new LinkReaderOptions { CacheTtl = TimeSpan.FromSeconds(60) },
+            new LinkReaderOptions { CacheTtl = TimeSpan.FromSeconds(60), EnableGenericWebFallback = true },
             handler);
 
         // 1. SSRF / loopback protection by default
@@ -298,7 +298,7 @@ public sealed class QqLinkPipelineTests
                 RequestMessage = req,
             };
         });
-        using var linkReader = new LinkReaderService(new LinkReaderOptions { CacheTtl = TimeSpan.FromSeconds(60) }, stubHttp);
+        using var linkReader = new LinkReaderService(new LinkReaderOptions { CacheTtl = TimeSpan.FromSeconds(60), EnableGenericWebFallback = true }, stubHttp);
         using var mediaCache = new MediaCacheService(new MediaCacheOptions { Ttl = TimeSpan.FromSeconds(60) }, stubHttp);
         var cardRenderer = new LinkCardRenderer();
 
@@ -1738,6 +1738,93 @@ public sealed class QqLinkPipelineTests
         using var l = new TcpListener(IPAddress.Loopback, 0);
         l.Start();
         return ((IPEndPoint)l.LocalEndpoint).Port;
+    }
+
+    [Fact]
+    public async Task QqJsonCard_ExtractsOnlyTargetUrl_AndUnsupportedSitesAreIgnored()
+    {
+        // 1. Bilibili miniapp JSON card with qq.ugcimg.cn preview, gtimg appicon, m.q.qq.com redirect, and real qqdocurl.
+        string miniappCard = """
+        {
+          "app": "com.tencent.miniapp_01",
+          "meta": {
+            "detail_1": {
+              "icon": "http:\/\/miniapp.gtimg.cn\/public\/appicon\/432b76be3a548fc128acaa6c1ec90131_200.jpg",
+              "preview": "https:\/\/qq.ugcimg.cn\/v1\/abc123\/def456",
+              "url": "https:\/\/m.q.qq.com\/a\/s\/abcdef",
+              "qqdocurl": "https:\/\/bili2233.cn\/h6zZnsM?share_source=qq\u0026amp;ts=123"
+            }
+          }
+        }
+        """;
+        string rawEvent = JsonSerializer.Serialize(new
+        {
+            post_type = "message",
+            message_type = "group",
+            self_id = 10001,
+            user_id = 20001,
+            group_id = 30001,
+            message_id = 40001,
+            message = new object[]
+            {
+                new { type = "json", data = new { data = miniappCard } }
+            },
+            sender = new { nickname = "tester" },
+        });
+
+        var ev = OneBotEventParser.TryParseMessage(rawEvent);
+        Assert.NotNull(ev);
+        Assert.Single(ev!.Urls);
+        Assert.Equal("https://bili2233.cn/h6zZnsM?share_source=qq&ts=123", ev.Urls[0]);
+
+        // 2. Default LinkReaderService ignores arbitrary web/payment links (e.g., alipay shortlink) cleanly.
+        using var defaultReader = new LinkReaderService(new LinkReaderOptions());
+        Assert.True(defaultReader.CanHandle("https://bili2233.cn/h6zZnsM"));
+        Assert.True(defaultReader.CanHandle("https://x.com/user/status/123456"));
+        Assert.False(defaultReader.CanHandle("https://www.wmslz.com/s/crmGmdl76sW"));
+        Assert.False(defaultReader.CanHandle("https://render.alipay.com/p/s/i/?scheme=alipays"));
+        Assert.False(defaultReader.CanHandle("https://qq.ugcimg.cn/v1/abc/def"));
+
+        // 3. GenericHtmlSiteParser rejects non-HTML image responses even when enabled.
+        var imgStub = new StubHttpHandler(req => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent([0xFF, 0xD8, 0xFF, 0xE0])
+            {
+                Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg") }
+            },
+            RequestMessage = req,
+        });
+        using var genericReader = new LinkReaderService(new LinkReaderOptions { EnableGenericWebFallback = true }, imgStub);
+        var imgRes = await genericReader.ParseAsync("https://example.org/icon.jpg");
+        Assert.False(imgRes.Ok);
+        Assert.Contains("non-html", imgRes.Error ?? "", StringComparison.OrdinalIgnoreCase);
+
+        // 4. B23ShortLinkParser follows redirect to Bilibili Live as well as Video.
+        var b23Stub = new StubHttpHandler(req =>
+        {
+            string url = req.RequestUri!.AbsoluteUri;
+            if (url.Contains("bili2233.cn/live123", StringComparison.Ordinal))
+            {
+                var redirected = new HttpRequestMessage(HttpMethod.Get, "https://live.bilibili.com/5050");
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("", Encoding.UTF8, "text/html"),
+                    RequestMessage = redirected,
+                };
+            }
+            if (url.Contains("get_info?room_id=5050", StringComparison.Ordinal))
+            {
+                string liveJson = """{"code":0,"data":{"room_id":5050,"uid":123,"title":"Live Shortlink Test","live_status":1,"online":999,"area_name":"Games","keyframe":"https://i0.hdslb.com/kf.jpg"}}""";
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(liveJson, Encoding.UTF8, "application/json"), RequestMessage = req };
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = req };
+        });
+        using var b23Reader = new LinkReaderService(new LinkReaderOptions(), b23Stub);
+        var liveRes = await b23Reader.ParseAsync("https://bili2233.cn/live123");
+        Assert.True(liveRes.Ok);
+        Assert.Equal("Bilibili", liveRes.Site);
+        Assert.Equal("Live Shortlink Test", liveRes.Title);
+        Assert.Equal("https://live.bilibili.com/5050", liveRes.CanonicalUrl);
     }
 
     private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

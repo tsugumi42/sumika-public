@@ -1043,7 +1043,12 @@ public sealed partial class BilibiliSiteParser : ILinkSiteParser
 
 public sealed class B23ShortLinkParser : ILinkSiteParser
 {
-    private readonly BilibiliSiteParser _bili = new();
+    private readonly ILinkSiteParser[] _targets =
+    [
+        new BilibiliSiteParser(),
+        new BilibiliLiveSiteParser(),
+        new BilibiliDynamicSiteParser(),
+    ];
 
     public string SiteName => "Bilibili";
 
@@ -1066,9 +1071,12 @@ public sealed class B23ShortLinkParser : ILinkSiteParser
         {
             return null;
         }
-        if (_bili.CanHandle(finalUri))
+        foreach (var target in _targets)
         {
-            return await _bili.ParseAsync(finalUri, http, options, ct);
+            if (target.CanHandle(finalUri))
+            {
+                return await target.ParseAsync(finalUri, http, options, ct);
+            }
         }
         return null;
     }
@@ -1325,6 +1333,22 @@ public sealed partial class GenericHtmlSiteParser : ILinkSiteParser
             };
         }
 
+        string? mediaType = resp.Content.Headers.ContentType?.MediaType;
+        if (!string.IsNullOrWhiteSpace(mediaType)
+            && !mediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase)
+            && !mediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase))
+        {
+            return new LinkParseResult
+            {
+                Ok = false,
+                InputUrl = uri.AbsoluteUri,
+                CanonicalUrl = resp.RequestMessage?.RequestUri?.AbsoluteUri ?? uri.AbsoluteUri,
+                Site = uri.Host,
+                Error = $"non-html content: {mediaType}",
+                FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            };
+        }
+
         string html = await LinkHttpHelper.ReadHeadOrBoundedStringAsync(resp.Content, Math.Min(options.MaxResponseBytes, 256 * 1024), ct);
         var meta = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -1356,6 +1380,19 @@ public sealed partial class GenericHtmlSiteParser : ILinkSiteParser
             {
                 images.Add(imgUri.AbsoluteUri);
             }
+        }
+
+        if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(summary))
+        {
+            return new LinkParseResult
+            {
+                Ok = false,
+                InputUrl = uri.AbsoluteUri,
+                CanonicalUrl = resp.RequestMessage?.RequestUri?.AbsoluteUri ?? uri.AbsoluteUri,
+                Site = uri.Host,
+                Error = "empty html metadata",
+                FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            };
         }
 
         return new LinkParseResult
