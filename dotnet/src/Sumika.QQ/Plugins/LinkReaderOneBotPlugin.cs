@@ -72,7 +72,10 @@ public sealed class LinkReaderOneBotPlugin : IOneBotPlugin
             if (!parsed.Ok)
             {
                 decision = $"parse_failed:{parsed.Error}";
-                anyFailed = true;
+                if (!string.Equals(parsed.Error, "no parser matched", StringComparison.OrdinalIgnoreCase))
+                {
+                    anyFailed = true;
+                }
             }
             else if (!canReplyHere && crossTargets.Count == 0)
             {

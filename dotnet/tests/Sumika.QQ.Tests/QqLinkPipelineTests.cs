@@ -1777,10 +1777,20 @@ public sealed class QqLinkPipelineTests
         Assert.Single(ev!.Urls);
         Assert.Equal("https://bili2233.cn/h6zZnsM?share_source=qq&ts=123", ev.Urls[0]);
 
-        // 2. Default LinkReaderService ignores arbitrary web/payment links (e.g., alipay shortlink) cleanly.
+        // 2. Default LinkReaderService ignores arbitrary web/payment links and non-content profile/home pages.
         using var defaultReader = new LinkReaderService(new LinkReaderOptions());
         Assert.True(defaultReader.CanHandle("https://bili2233.cn/h6zZnsM"));
         Assert.True(defaultReader.CanHandle("https://x.com/user/status/123456"));
+        Assert.True(defaultReader.CanHandle("https://fixupx.com/i/web/status/123456"));
+        Assert.True(defaultReader.CanHandle("https://m.bilibili.com/dynamic/1280432636899098647"));
+        Assert.True(defaultReader.CanHandle("https://touch.pixiv.net/i/123456"));
+        Assert.True(defaultReader.CanHandle("https://www.pixiv.net/member_illust.php?mode=medium&illust_id=123456"));
+        Assert.False(defaultReader.CanHandle("https://x.com/home"));
+        Assert.False(defaultReader.CanHandle("https://x.com/someuser"));
+        Assert.False(defaultReader.CanHandle("https://www.bilibili.com/"));
+        Assert.False(defaultReader.CanHandle("https://www.pixiv.net/users/12345"));
+        Assert.False(defaultReader.CanHandle("https://www.youtube.com/@channel"));
+        Assert.False(defaultReader.CanHandle("https://t.me/somechannel"));
         Assert.False(defaultReader.CanHandle("https://www.wmslz.com/s/crmGmdl76sW"));
         Assert.False(defaultReader.CanHandle("https://render.alipay.com/p/s/i/?scheme=alipays"));
         Assert.False(defaultReader.CanHandle("https://qq.ugcimg.cn/v1/abc/def"));

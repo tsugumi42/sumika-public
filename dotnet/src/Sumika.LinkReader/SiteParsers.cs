@@ -16,13 +16,19 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
 {
     public string SiteName => "X";
 
-    [GeneratedRegex(@"^/(?<user>[A-Za-z0-9_]+)/status/(?<id>\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    [GeneratedRegex(@"^/(?:i/web|(?<user>[A-Za-z0-9_]+))/status/(?<id>\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex StatusPathRegex();
 
     public bool CanHandle(Uri uri)
     {
         string h = uri.Host.ToLowerInvariant();
-        return h is "x.com" or "www.x.com" or "twitter.com" or "www.twitter.com" or "mobile.twitter.com" or "fxtwitter.com" or "vxtwitter.com";
+        bool hostOk = h is "x.com" or "www.x.com" or "mobile.x.com"
+            or "twitter.com" or "www.twitter.com" or "mobile.twitter.com"
+            or "fxtwitter.com" or "www.fxtwitter.com"
+            or "vxtwitter.com" or "www.vxtwitter.com"
+            or "fixupx.com" or "www.fixupx.com"
+            or "fixvx.com" or "www.fixvx.com";
+        return hostOk && StatusPathRegex().IsMatch(uri.AbsolutePath);
     }
 
     public async Task<LinkParseResult?> ParseAsync(Uri uri, HttpClient http, LinkReaderOptions options, CancellationToken ct)
@@ -33,7 +39,9 @@ public sealed partial class XTwitterSiteParser : ILinkSiteParser
             return null;
         }
 
-        string user = m.Groups["user"].Value;
+        string user = m.Groups["user"].Success && !string.IsNullOrWhiteSpace(m.Groups["user"].Value)
+            ? m.Groups["user"].Value
+            : "i";
         string id = m.Groups["id"].Value;
         string apiUrl = $"https://api.fxtwitter.com/{user}/status/{id}";
 
@@ -919,7 +927,8 @@ public sealed partial class BilibiliSiteParser : ILinkSiteParser
     public bool CanHandle(Uri uri)
     {
         string h = uri.Host.ToLowerInvariant();
-        return h is "www.bilibili.com" or "bilibili.com" or "m.bilibili.com";
+        return (h is "www.bilibili.com" or "bilibili.com" or "m.bilibili.com")
+            && BvidRegex().IsMatch(uri.AbsolutePath);
     }
 
     public async Task<LinkParseResult?> ParseAsync(Uri uri, HttpClient http, LinkReaderOptions options, CancellationToken ct)
@@ -1086,24 +1095,34 @@ public sealed partial class PixivSiteParser : ILinkSiteParser
 {
     public string SiteName => "Pixiv";
 
-    [GeneratedRegex(@"/(?:en/)?artworks/(?<id>\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    [GeneratedRegex(@"/(?:(?:en/)?artworks|i)/(?<id>\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex ArtworkRegex();
+
+    [GeneratedRegex(@"[?&]illust_id=(?<id>\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex LegacyIllustQueryRegex();
+
+    private static string? ExtractArtworkId(Uri uri)
+    {
+        var m = ArtworkRegex().Match(uri.AbsolutePath);
+        if (m.Success) return m.Groups["id"].Value;
+        var qm = LegacyIllustQueryRegex().Match(uri.Query);
+        return qm.Success ? qm.Groups["id"].Value : null;
+    }
 
     public bool CanHandle(Uri uri)
     {
         string h = uri.Host.ToLowerInvariant();
-        return h is "www.pixiv.net" or "pixiv.net";
+        bool hostOk = h is "www.pixiv.net" or "pixiv.net" or "touch.pixiv.net" or "phixiv.net" or "www.phixiv.net";
+        return hostOk && ExtractArtworkId(uri) is not null;
     }
 
     public async Task<LinkParseResult?> ParseAsync(Uri uri, HttpClient http, LinkReaderOptions options, CancellationToken ct)
     {
-        var m = ArtworkRegex().Match(uri.AbsolutePath);
-        if (!m.Success)
+        string? id = ExtractArtworkId(uri);
+        if (string.IsNullOrEmpty(id))
         {
             return null;
         }
-
-        string id = m.Groups["id"].Value;
         string apiUrl = $"https://www.pixiv.net/ajax/illust/{id}";
         string pixivCookie = LinkHttpHelper.FormatCookie(options.ResolveAuth().PixivCookie, "PHPSESSID");
         using var req = new HttpRequestMessage(HttpMethod.Get, apiUrl);
@@ -1235,7 +1254,8 @@ public sealed partial class BoothSiteParser : ILinkSiteParser
     public bool CanHandle(Uri uri)
     {
         string h = uri.Host.ToLowerInvariant();
-        return h == "booth.pm" || h.EndsWith(".booth.pm", StringComparison.OrdinalIgnoreCase);
+        return (h == "booth.pm" || h.EndsWith(".booth.pm", StringComparison.OrdinalIgnoreCase))
+            && ItemRegex().IsMatch(uri.AbsolutePath);
     }
 
     public async Task<LinkParseResult?> ParseAsync(Uri uri, HttpClient http, LinkReaderOptions options, CancellationToken ct)

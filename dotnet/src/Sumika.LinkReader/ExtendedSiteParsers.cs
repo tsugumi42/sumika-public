@@ -12,7 +12,8 @@ public sealed partial class BilibiliLiveSiteParser : ILinkSiteParser
     private static partial Regex RoomRegex();
 
     public bool CanHandle(Uri uri) =>
-        uri.Host.Equals("live.bilibili.com", StringComparison.OrdinalIgnoreCase);
+        uri.Host.Equals("live.bilibili.com", StringComparison.OrdinalIgnoreCase)
+        && RoomRegex().IsMatch(uri.AbsolutePath);
 
     public async Task<LinkParseResult?> ParseAsync(Uri uri, HttpClient http, LinkReaderOptions options, CancellationToken ct)
     {
@@ -95,15 +96,17 @@ public sealed partial class BilibiliDynamicSiteParser : ILinkSiteParser
 {
     public string SiteName => "Bilibili";
 
-    [GeneratedRegex(@"/(?:opus/)?(?<id>\d{15,22})", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    [GeneratedRegex(@"/(?:(?:opus|dynamic)/)?(?<id>\d{15,22})", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex DynIdRegex();
 
     public bool CanHandle(Uri uri)
     {
         string h = uri.Host.ToLowerInvariant();
-        if (h == "t.bilibili.com") return true;
+        if (h == "t.bilibili.com") return DynIdRegex().IsMatch(uri.AbsolutePath);
         return (h == "www.bilibili.com" || h == "m.bilibili.com" || h == "bilibili.com")
-            && uri.AbsolutePath.StartsWith("/opus/", StringComparison.OrdinalIgnoreCase);
+            && (uri.AbsolutePath.StartsWith("/opus/", StringComparison.OrdinalIgnoreCase)
+                || uri.AbsolutePath.StartsWith("/dynamic/", StringComparison.OrdinalIgnoreCase))
+            && DynIdRegex().IsMatch(uri.AbsolutePath);
     }
 
     public async Task<LinkParseResult?> ParseAsync(Uri uri, HttpClient http, LinkReaderOptions options, CancellationToken ct)
@@ -351,7 +354,8 @@ public sealed partial class SteamStoreSiteParser : ILinkSiteParser
     private static partial Regex AppIdRegex();
 
     public bool CanHandle(Uri uri) =>
-        uri.Host.Equals("store.steampowered.com", StringComparison.OrdinalIgnoreCase);
+        uri.Host.Equals("store.steampowered.com", StringComparison.OrdinalIgnoreCase)
+        && AppIdRegex().IsMatch(uri.AbsolutePath);
 
     public async Task<LinkParseResult?> ParseAsync(Uri uri, HttpClient http, LinkReaderOptions options, CancellationToken ct)
     {
@@ -442,30 +446,29 @@ public sealed partial class YouTubeSiteParser : ILinkSiteParser
     [GeneratedRegex(@"[?&]v=(?<id>[A-Za-z0-9_-]{11})", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex QueryVideoRegex();
 
+    private static string? ExtractVideoId(Uri uri)
+    {
+        if (uri.Host.Equals("youtu.be", StringComparison.OrdinalIgnoreCase))
+        {
+            string seg = uri.AbsolutePath.Trim('/').Split('/')[0];
+            return seg.Length == 11 ? seg : null;
+        }
+        var qm = QueryVideoRegex().Match(uri.Query);
+        if (qm.Success) return qm.Groups["id"].Value;
+        var pm = PathVideoRegex().Match(uri.AbsolutePath);
+        return pm.Success ? pm.Groups["id"].Value : null;
+    }
+
     public bool CanHandle(Uri uri)
     {
         string h = uri.Host.ToLowerInvariant();
-        return h == "youtu.be" || h == "youtube.com" || h.EndsWith(".youtube.com", StringComparison.OrdinalIgnoreCase);
+        bool hostOk = h == "youtu.be" || h == "youtube.com" || h.EndsWith(".youtube.com", StringComparison.OrdinalIgnoreCase);
+        return hostOk && ExtractVideoId(uri) is not null;
     }
 
     public async Task<LinkParseResult?> ParseAsync(Uri uri, HttpClient http, LinkReaderOptions options, CancellationToken ct)
     {
-        string? videoId = null;
-        if (uri.Host.Equals("youtu.be", StringComparison.OrdinalIgnoreCase))
-        {
-            string seg = uri.AbsolutePath.Trim('/').Split('/')[0];
-            if (seg.Length == 11) videoId = seg;
-        }
-        else
-        {
-            var qm = QueryVideoRegex().Match(uri.Query);
-            if (qm.Success) videoId = qm.Groups["id"].Value;
-            else
-            {
-                var pm = PathVideoRegex().Match(uri.AbsolutePath);
-                if (pm.Success) videoId = pm.Groups["id"].Value;
-            }
-        }
+        string? videoId = ExtractVideoId(uri);
         if (string.IsNullOrWhiteSpace(videoId)) return null;
 
         string canonical = $"https://www.youtube.com/watch?v={videoId}";
@@ -508,7 +511,8 @@ public sealed partial class AfdianSiteParser : ILinkSiteParser
     public bool CanHandle(Uri uri)
     {
         string h = uri.Host.ToLowerInvariant();
-        return h is "afdian.com" or "www.afdian.com" or "afdian.net" or "www.afdian.net";
+        return (h is "afdian.com" or "www.afdian.com" or "afdian.net" or "www.afdian.net")
+            && PostIdRegex().IsMatch(uri.AbsolutePath);
     }
 
     public async Task<LinkParseResult?> ParseAsync(Uri uri, HttpClient http, LinkReaderOptions options, CancellationToken ct)
@@ -595,8 +599,9 @@ public sealed partial class TelegramSiteParser : ILinkSiteParser
     private static partial Regex HtmlTagRegex();
 
     public bool CanHandle(Uri uri) =>
-        uri.Host.Equals("t.me", StringComparison.OrdinalIgnoreCase)
-        || uri.Host.Equals("telegram.me", StringComparison.OrdinalIgnoreCase);
+        (uri.Host.Equals("t.me", StringComparison.OrdinalIgnoreCase)
+            || uri.Host.Equals("telegram.me", StringComparison.OrdinalIgnoreCase))
+        && PostRegex().IsMatch(uri.AbsolutePath);
 
     public async Task<LinkParseResult?> ParseAsync(Uri uri, HttpClient http, LinkReaderOptions options, CancellationToken ct)
     {
